@@ -321,15 +321,13 @@ class _TouristQrCheckInScreenState extends State<TouristQrCheckInScreen> {
     } catch (e) {
       if (!mounted) return;
       if (e is ApiException && e.isUnauthorized) {
-        final prefs = await SharedPreferences.getInstance();
-        await setStaffSessionToken(prefs, null);
-        await prefs.remove(staffAuthRoleKey);
-        await prefs.remove(staffAuthUsernameKey);
-        if (!mounted) return;
+        if (!await expireRejectedStaffSession(e) || !mounted ||
+            !e.targetsCurrentStaffSession) return;
         Navigator.of(context).pop();
         showAppMessage(context, 'Your session expired, please sign in again.');
         return;
       }
+      if (e is ApiException && e.statusCode == 409) return;
       final refusal = staffRefusalMessage(e);
       if (refusal != null) {
         showAppMessage(context, refusal);
@@ -478,15 +476,13 @@ class _TouristQrCheckInScreenState extends State<TouristQrCheckInScreen> {
       setState(() => _exporting = false);
 
       if (e is ApiException && e.isUnauthorized) {
-        final prefs = await SharedPreferences.getInstance();
-        await setStaffSessionToken(prefs, null);
-        await prefs.remove(staffAuthRoleKey);
-        await prefs.remove(staffAuthUsernameKey);
-        if (!mounted) return;
+        if (!await expireRejectedStaffSession(e) || !mounted ||
+            !e.targetsCurrentStaffSession) return;
         Navigator.of(context).pop();
         showAppMessage(context, 'Your session expired, please sign in again.');
         return;
       }
+      if (e is ApiException && e.statusCode == 409) return;
       final refusal = staffRefusalMessage(e);
       if (refusal != null) {
         showAppMessage(context, refusal);
@@ -809,16 +805,14 @@ class _TouristHistoryLogScreenState extends State<TouristHistoryLogScreen> {
     } catch (e) {
       if (!mounted) return;
       if (e is ApiException && e.isUnauthorized) {
-        final prefs = await SharedPreferences.getInstance();
-        await setStaffSessionToken(prefs, null);
-        await prefs.remove(staffAuthRoleKey);
-        await prefs.remove(staffAuthUsernameKey);
-        if (!mounted) return;
+        if (!await expireRejectedStaffSession(e) || !mounted ||
+            !e.targetsCurrentStaffSession) return;
         Navigator.of(context).pop();
         Navigator.of(context).pop();
         showAppMessage(context, 'Your session expired, please sign in again.');
         return;
       }
+      if (e is ApiException && e.statusCode == 409) return;
       final refusal = staffRefusalMessage(e);
       if (refusal != null) {
         showAppMessage(context, refusal);
@@ -1258,16 +1252,14 @@ class _ScannedTouristRecordSheetState extends State<ScannedTouristRecordSheet> {
     } catch (e) {
       if (!mounted) return;
       if (e is ApiException && e.isUnauthorized) {
-        final prefs = await SharedPreferences.getInstance();
-        await setStaffSessionToken(prefs, null);
-        await prefs.remove(staffAuthRoleKey);
-        await prefs.remove(staffAuthUsernameKey);
-        if (!mounted) return;
+        if (!await expireRejectedStaffSession(e) || !mounted ||
+            !e.targetsCurrentStaffSession) return;
         Navigator.of(context).pop();
         Navigator.of(context).pop();
         showAppMessage(context, 'Your session expired, please sign in again.');
         return;
       }
+      if (e is ApiException && e.statusCode == 409) return;
       final refusal = staffRefusalMessage(e);
       if (refusal != null) {
         showAppMessage(context, refusal);

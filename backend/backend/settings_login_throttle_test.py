@@ -129,7 +129,7 @@ def configure(descriptor):
         PASSWORD_HASHERS=['django.contrib.auth.hashers.MD5PasswordHasher'],
         CACHES={'default': {'BACKEND':'django.core.cache.backends.locmem.LocMemCache'},
             'throttle':{'BACKEND':'django.core.cache.backends.db.DatabaseCache','LOCATION':'api_throttle_cache'}},
-        REST_FRAMEWORK={'DEFAULT_AUTHENTICATION_CLASSES':['rest_framework.authentication.TokenAuthentication'],
+        REST_FRAMEWORK={'DEFAULT_AUTHENTICATION_CLASSES':['api.authentication.ExpiringTokenAuthentication'],
             'DEFAULT_PERMISSION_CLASSES':['rest_framework.permissions.IsAuthenticated'],
             'NUM_PROXIES':0,'DEFAULT_THROTTLE_RATES':{'review_visit_ip':'10/hour'}})
 

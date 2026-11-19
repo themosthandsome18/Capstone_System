@@ -1012,16 +1012,9 @@ class _HouseholdSurveyPageState extends State<HouseholdSurveyPage> {
       }
     } catch (error) {
       if (!mounted) return;
-      if (!_checkHouseholdSession()) return;
       if (error is ApiException && error.isUnauthorized) {
-        final prefs = _sessionPrefs!;
-        // Clear only the validated session before yielding, as in inspections.
-        await Future.wait([
-          setStaffSessionToken(prefs, null),
-          prefs.remove(staffAuthRoleKey),
-          prefs.remove(staffAuthUsernameKey),
-        ]);
-        if (!mounted || prefs.getString(staffAuthTokenKey) != null) return;
+        if (!await expireRejectedStaffSession(error) || !mounted ||
+            !error.targetsCurrentStaffSession) return;
         Navigator.of(context).pop();
         if (widget.onSessionExpired != null) {
           widget.onSessionExpired!();
@@ -1031,6 +1024,7 @@ class _HouseholdSurveyPageState extends State<HouseholdSurveyPage> {
         }
         return;
       }
+      if (!_checkHouseholdSession()) return;
 
       if (error is ApiException && error.isForbidden) {
         showAppMessage(
@@ -2488,21 +2482,20 @@ class _SanitationMobileShellState extends State<SanitationMobileShell> {
       setState(() => _identity = SanitationStaffIdentity.fromJson(data));
     } catch (error) {
       if (!mounted || _sessionExpired) return;
+      if (error is ApiException && error.statusCode == 409) return;
       if (error is ApiException && error.isUnauthorized) {
-        await _expireSession();
+        await _expireSession(error);
       } else {
         showAppMessage(context, 'Could not load staff identity.');
       }
     }
   }
 
-  Future<void> _expireSession() async {
+  Future<void> _expireSession(ApiException error) async {
     if (_sessionExpired) return;
+    if (!await expireRejectedStaffSession(error) || !mounted || _sessionExpired ||
+        !error.targetsCurrentStaffSession) return;
     _sessionExpired = true;
-    final prefs = await SharedPreferences.getInstance();
-    await setStaffSessionToken(prefs, null);
-    await prefs.remove(staffAuthRoleKey);
-    await prefs.remove(staffAuthUsernameKey);
     if (!mounted) return;
     setState(() => _identity = const SanitationStaffIdentity());
     if (widget.onSessionExpired != null) {
@@ -2528,16 +2521,17 @@ class _SanitationMobileShellState extends State<SanitationMobileShell> {
         setState(() => _dashboard = state);
         final error = state.error;
         if (error is ApiException && error.isUnauthorized) {
-          await _expireSession();
+          await _expireSession(error);
           return false;
         }
       }
       return true;
     } catch (error) {
       if (!mounted || _sessionExpired || load != _dashboardLoad) return false;
+      if (error is ApiException && error.statusCode == 409) return false;
       setState(() => _dashboard = SanitationDashboardState.unavailable(error));
       if (error is ApiException && error.isUnauthorized) {
-        await _expireSession();
+        await _expireSession(error);
       } else if (error is ApiException && error.isForbidden) {
         showAppMessage(context, 'This account cannot load sanitation records.');
       } else {
@@ -3070,7 +3064,7 @@ class _SanitationMobileShellState extends State<SanitationMobileShell> {
       if (!mounted || _sessionExpired) return;
       ++_dashboardLoad;
       setState(() => _dashboard = SanitationDashboardState.unavailable(error));
-      if (error is ApiException && error.isUnauthorized) await _expireSession();
+      if (error is ApiException && error.isUnauthorized) await _expireSession(error);
     } finally {
       if (mounted) setState(() => _refreshing = false);
     }
@@ -5495,12 +5489,16 @@ class _SanitationInspectionPageState extends State<SanitationInspectionPage> {
     return false;
   }
 
-  Future<void> _expireIdentitySession() async {
+  Future<void> _expireIdentitySession([ApiException? error]) async {
     if (!mounted ||
         _identityInvalid ||
-        _identityPrefs?.getString(staffAuthTokenKey) != _identityToken) {
+        (error == null && _identityPrefs?.getString(staffAuthTokenKey) != _identityToken)) {
       return;
     }
+    final rejection = error ?? const ApiException(statusCode: 401,
+      message: 'Your session expired, please sign in again.');
+    if (!await expireRejectedStaffSession(rejection) || !mounted ||
+        !rejection.targetsCurrentStaffSession) return;
     setState(() {
       _identityInvalid = true;
       _identityLoading = false;
@@ -5509,12 +5507,6 @@ class _SanitationInspectionPageState extends State<SanitationInspectionPage> {
       _clearRequirements();
     });
     final prefs = _identityPrefs!;
-    // Clear this session synchronously in the preference cache before yielding.
-    await Future.wait([
-      setStaffSessionToken(prefs, null),
-      prefs.remove(staffAuthRoleKey),
-      prefs.remove(staffAuthUsernameKey),
-    ]);
     if (!mounted || prefs.getString(staffAuthTokenKey) != null) return;
     Navigator.of(context).pop();
     if (widget.onSessionExpired != null) {
@@ -5571,13 +5563,14 @@ class _SanitationInspectionPageState extends State<SanitationInspectionPage> {
       });
       if (_identityReady) await _loadRequirements();
     } catch (error) {
-      if (!mounted || request != _identityRequest || !_checkIdentitySession()) {
+      if (!mounted || request != _identityRequest) {
         return;
       }
       if (error is ApiException && error.isUnauthorized) {
-        await _expireIdentitySession();
+        await _expireIdentitySession(error);
         return;
       }
+      if (!_checkIdentitySession()) return;
       setState(() {
         _identityLoading = false;
         _identityError = 'Could not load inspector identity.';
@@ -5805,11 +5798,11 @@ class _SanitationInspectionPageState extends State<SanitationInspectionPage> {
       }
     } catch (error) {
       if (!mounted) return;
-      if (!_checkIdentitySession()) return;
       if (error is ApiException && error.isUnauthorized) {
-        await _expireIdentitySession();
+        await _expireIdentitySession(error);
         return;
       }
+      if (!_checkIdentitySession()) return;
 
       if (error is ApiException && error.isForbidden) {
         showAppMessage(
@@ -6467,10 +6460,12 @@ class _SanitationAccessGatewayState extends State<SanitationAccessGateway> {
   Future<void> _handleSessionExpired() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      await setStaffSessionToken(prefs, null);
-      await prefs.remove(staffAuthRoleKey);
-      await prefs.remove(staffAuthUsernameKey);
+      // The failed request already cleared its own session. A later login wins.
+      if (prefs.getString(staffAuthTokenKey) != null) return;
+      final revision = staffSessionRevision.value;
       await prefs.remove(establishmentDataKey);
+      if (prefs.getString(staffAuthTokenKey) != null ||
+          revision != staffSessionRevision.value) return;
     } catch (_) {}
     if (!mounted) return;
     setState(() {

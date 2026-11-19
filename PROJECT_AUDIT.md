@@ -3389,14 +3389,14 @@ Owner approved a local-only command. Removed bundled credentials; require explic
 
 Isolated verification entry point, from `backend/`: `venv/Scripts/python.exe -m backend.settings_default_users_test`. This standalone runner uses in-memory SQLite, refuses normal project settings and `.env` reads, and blocks network connections. Its fast password hasher is test-only. Four focused security regressions failed against the original command before implementation. Final verification results are recorded in PROGRESS.md.
 
-## Security Master Checklist - local batch status (2026-11-19)
+## Security Master Checklist - local batch status (2026-11-20)
 
 | Task | Implemented locally | Tested locally | Local commit | Pushed | Deployed | Production verified |
 | --- | --- | --- | --- | --- | --- | --- |
 | SEC-NEW-1 | Yes | 130/130 prior security/account regressions | `1f774105d35d09e895c022f5a1dccc8b9186453c` | No | No | No |
-| SEC-NEW-2 | Yes | 14 connection-free tests and 130 existing regressions; isolation self-check passed | This change; exact SHA in Git history/task report | No | No | No |
-| SEC-NEW-3 | Implemented locally; production ingress BLOCKED | 35 focused + 130 existing + 14 SEC-NEW-2 probes; 16 owned PostgreSQL HTTP cases | None; local review only | No | No | No |
-| SEC-NEW-4 | Approved policy; implementation pending prior batch gates | Not run | None | No | No | No |
+| SEC-NEW-2 | Yes | 14 connection-free probes rerun; account regressions preserved | `8d0288b8adf077db55b6ccd8da6a94c0200540ba` | No | No | No |
+| SEC-NEW-3 | Implemented locally; production ingress BLOCKED | 35 focused +130 existing retained; 16 owned PostgreSQL HTTP cases rerun | `411f12eea317db5543a21441f3416a2ba8e918cc` | No | No | No |
+| SEC-NEW-4 | Yes; local implementation only | 196 backend +14 safety +11 token HTTP +16 throttle HTTP; React 86; Flutter 192 | None; ready for local commit review | No | No | No |
 
 SEC-NEW-2 validates every effective database alias in normal settings, after the existing test override. Local SQLite is allowed; all local non-SQLite databases are rejected regardless of DEBUG. Supported PostgreSQL configurations require the exact process variable `RENDER=true`, read directly from `os.environ`; values loaded from `.env` do not authorize access. Missing/invalid configuration errors omit connection details. No local production bypass, hostname guessing, new dependency, schema migration, management entrypoint or deployment-script change.
 
@@ -3421,3 +3421,16 @@ Owner-approved next policies remain 5 failed attempts/account and 30/verified-IP
 SEC-NEW-3 final HTTP receipt (owned-only probe module after discovery integration review): 16/16 passed, 36.169 seconds, zero failures/errors. PostgreSQL PID 3400 on 127.0.0.1:64337; independent HTTP workers 6076:64355 and 2424:64362. All owned processes stopped. Same-account 16 requests: 5 admitted/401 and 11 throttled/429; same-IP 42 requests: 30 admitted/401 and 12 throttled/429; alias requests 14: 5 admitted/401 and 9 throttled/429. Mixed parallel 18: 1 success, 5 failures, 12 throttled. Across all 16 cases: 177 HTTP starts, 176 responses and one intentional interrupted connection; statuses 200x6, 401x107, 429x58, 503x5, with 115 independently counted authentication-admission request markers. PostgreSQL lock waiting was observed; two actual 55P03 timeouts produced bounded 503 at 1.285 seconds and subsequent recovery. An injected real PostgreSQL 40P01 transaction abort retried successfully (not a claim of observing an actual deadlock cycle).
 
 Evidence retained outside the repository: `C:/Users/THINKPAD T480S/AppData/Local/Temp/capstone-login-owned-qaekw580/verification-evidence.json`, SHA-256 `9ec661c444f975802b3982f77195257f8e9ed475eeac300b87eaae679d1b221b`; sibling `http-case-evidence.jsonl` records per-case/test counts. Earlier RED and harness-correction receipts are retained. No production acceptance, ingress attestation, commit, staging or deployment is implied.
+
+
+## SEC-NEW-4: local token lifecycle verification (2026-11-20; UNCOMMITTED)
+
+DRF tokens now expire at created +24 hours (inclusive boundary), never slide, and are replaced only on successful reauthentication when expired. Valid tokens are reused. Password changes through supported runtime User.save paths atomically revoke the shared account token; login issuance serializes on the same User row and rejects stale authenticated hashes. The runtime adapter covers sanitation/resort staff APIs, admin password forms and changepassword. Equivalent sync/async automatic hash upgrades preserve valid tokens and cannot overwrite a newer password. Unrelated user saves preserve tokens. Registration and logout retain their existing authorization contracts.
+
+Verification: original RED 4; additional hash-upgrade RED 2. Final GREEN 196/196 backend (31 new +165 regressions), SEC-NEW-2 probes 14/14, owned two-worker token PostgreSQL HTTP 11/11, and prior owned two-worker throttling HTTP 16/16; zero skips. Exact expiry, no sliding, reauthentication, two-device revocation, unauthorized403, logout and both concurrent password-change/login orderings passed, including observed PostgreSQL row-lock waiting. A secure403-versus401 HTTP mismatch was corrected without relaxing assertions; stale credential401 leaves pending admission state after rollback. React 86/86 and Flutter 192/192 focused/affected tests passed. Test harness isolation and receipt details are in PROGRESS.md. No schema migration or new dependency.
+
+Direct SQL, bulk updates, save_base/raw fixtures and historical migration models bypass the adapter and require explicit token revocation. Already authenticated in-flight requests are not cancelled; a concurrent response can carry an already-revoked token. Unknown COMMIT outcome is not proof of rollback. Django cookie sessions and client storage mechanisms retain their existing policies. Client acceptance here uses mocked transport/widget tests, not a browser, emulator, device or production APK.
+
+SEC-NEW-1 provisioning protections and SEC-NEW-2 database guard are unchanged. SEC-NEW-3 admission schema, limits, lock order, client-IP restrictions and production gate remain intact; its 16 real HTTP cases passed again with token expiry enabled. Production credential login STILL RETURNS HTTP 503 until actual Render ingress is verified and a separately approved trust/rollout change is made. This batch is NOT production-ready. Existing tokens aged 24 hours or more will require re-login immediately upon eventual deployment; password changes/logouts affect all devices sharing the token. No SEC-NEW-4 migration is needed; prior migration 0079 must precede its own activation. Rollback to stock token authentication removes expiry enforcement for retained rows.
+
+All 31 unrelated owner files preserved, nothing staged or committed, no push/merge/deployment, no .env reads or production access. SEC-NEW-4 is ready for LOCAL COMMIT REVIEW only. Full application suites and production acceptance remain unrun.

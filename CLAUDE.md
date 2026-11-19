@@ -89,7 +89,7 @@ Delete `.eslintcache` first, every time.
   (`src/sanitation/pages/PublicCommunityReport.test.js`) failed once and passed alone.
 - While fixing something, run only the tests it touches. Run the whole suite once, before pushing.
 
-## SEC-NEW-3 local login throttling (UNCOMMITTED; production ingress BLOCKED)
+## SEC-NEW-3 local login throttling (locally committed; production ingress BLOCKED)
 
 The dedicated `api_login_admission_bucket` table is independent of DatabaseCache. Migration `0079_login_admission_bucket` depends on `0078_apply_client_requirement_list`; it adds only the table and expiry index. The policy is 5 failed attempts per canonical account and 30 per verified client IP per 900 seconds. Sanitation administrator aliases share a key; ordinary case-sensitive username behavior is preserved.
 
@@ -107,4 +107,25 @@ venv/Scripts/python.exe -m backend.settings_login_throttle_test
 
 This standalone runner never loads normal settings/.env, creates a fresh owned loopback cluster and synthetic data, attests PostgreSQL PID/data directory/listener and each connection, and starts two independently owned HTTP processes. It shuts down owned processes and retains its temporary evidence folder. Do not substitute an existing database or the ordinary manage.py environment. SQLite focused tests use `venv/Scripts/python.exe -m backend.settings_default_users_test api.test_login_admission`; SEC-NEW-2 probes remain `venv/Scripts/python.exe -m unittest backend.test_database_safety`.
 
-Before production IP trust can be reviewed, obtain non-secret dashboard details only: service type and compute plan, native/Docker runtime and start command/bound ports, public/custom-domain proxy paths, private-network reachability and environment isolation, and which services can reach the backend's internal HTTP port. Do not share environment values, credentials or private connection strings. Render's public-edge CF-Connecting-IP guidance alone does not prove that private/direct ingress is trusted. SEC-NEW-4 is not implemented by this change.
+Before production IP trust can be reviewed, obtain non-secret dashboard details only: service type and compute plan, native/Docker runtime and start command/bound ports, public/custom-domain proxy paths, private-network reachability and environment isolation, and which services can reach the backend's internal HTTP port. Do not share environment values, credentials or private connection strings. Render's public-edge CF-Connecting-IP guidance alone does not prove that private/direct ingress is trusted.
+
+## SEC-NEW-4 token lifecycle (local implementation; UNCOMMITTED)
+
+DRF tokens expire absolutely at `created + 24 hours`, including the exact boundary. Authenticated requests never extend that timestamp. Credential login reuses a valid token or replaces an expired one after reauthentication. Password changes revoke the account's shared token across devices; logout also revokes that shared token. Django cookie sessions retain Django's own session policy.
+
+`ApiConfig.ready()` installs the runtime User save adapter in `api.services.token_lifecycle`. It locks the User row, persists the password and deletes its token in one transaction. Signals alone would leave an autocommit gap. Login issuance takes the same row lock and checks that the authenticated password hash still matches persisted state. Ordinary unrelated saves and equivalent automatic password-hash upgrades preserve tokens; stale upgrades cannot overwrite a newer password. A concurrent equivalent upgrade can conservatively reject a login, requiring another attempt. Supported paths include sanitation/resort staff APIs, Django admin password forms and `changepassword`.
+
+Raw SQL, `QuerySet.update`, bulk writes, `save_base`/raw fixtures and historical migration models bypass this runtime adapter. They are unsupported password-management paths and require explicit token revocation. Requests authenticated before revocation are not retroactively cancelled. A token issued before a racing password change can reach the client already revoked; the next authenticated request returns 401. A stale credential snapshot returns explicit login 401 after finalization rolls back, retaining its conservative admission reservation. Database uncertainty never returns a token-bearing success, but an unknown COMMIT outcome is not proof of rollback.
+
+React and Flutter clear rejected current tokens on protected 401 responses and permit re-login without retry loops. Delayed responses must not clear a replacement session. Permission 403 and storage/outage 503 responses retain valid sessions. Existing client token storage mechanisms are unchanged.
+
+Standalone verification from `backend/` (never substitute normal settings):
+
+```
+venv/Scripts/python.exe -m backend.settings_token_lifecycle_test --unit
+venv/Scripts/python.exe -m backend.settings_token_lifecycle_test
+```
+
+The first uses disposable SQLite and blocks new network connections, with bounded attested local IPC for Windows async tests. The second owns and attests a fresh loopback PostgreSQL cluster and two HTTP worker processes, then stops them. Both derive authentication classes from source syntax without importing normal settings or reading `.env`. HTTP clock/race controls exist only in the isolated harness, never production URLs or settings.
+
+No SEC-NEW-4 migration is required. Eventual deployment immediately rejects existing tokens aged 24 hours or more; password changes invalidate all devices sharing the token. Rollback to stock DRF authentication would restore acceptance of retained expired tokens. SEC-NEW-3 migration 0079 and its production ingress gate remain separate release prerequisites. Production credential login still returns HTTP 503; do not deploy this batch until ingress verification and a separately approved trust configuration/rollout are complete. Local verification receipts are in PROGRESS.md and PROJECT_AUDIT.md.

@@ -13,7 +13,7 @@ import {
   login as requestLogin,
   logout as requestLogout,
 } from "./authApi";
-import { getStoredAuthToken, setStoredAuthToken } from "../shared/apiClient";
+import { clearStoredAuthTokenIfCurrent, getStoredAuthToken, setStoredAuthToken } from "../shared/apiClient";
 import { MOBILE_ONLY_MESSAGE, canReachAnyPage } from "./roleAccess";
 
 
@@ -40,7 +40,10 @@ export function AuthProvider({ children }) {
   const mountedRef = useRef(true);
 
   const restoreSession = useCallback(async () => {
-    if (!getStoredAuthToken()) {
+    const expectedToken = getStoredAuthToken();
+    if (!expectedToken) {
+      setUser(null);
+      setSessionError("");
       setLoading(false);
       return;
     }
@@ -50,6 +53,9 @@ export function AuthProvider({ children }) {
 
     try {
       const currentUser = await getCurrentUser();
+      if (getStoredAuthToken() !== expectedToken) {
+        return;
+      }
       if (!canReachAnyPage(currentUser?.profile?.role)) {
         // A token kept from before, of an account that reaches nothing here: forget it (on this browser only) and say why at the login page.
         setStoredAuthToken("");
@@ -60,13 +66,20 @@ export function AuthProvider({ children }) {
         setUser(currentUser);
       }
     } catch (error) {
+      if (getStoredAuthToken() !== expectedToken) {
+        return;
+      }
       if (isRejectedToken(error)) {
-        setStoredAuthToken("");
+        clearStoredAuthTokenIfCurrent(expectedToken);
+        if (mountedRef.current) {
+          setUser(null);
+          setSessionError("");
+        }
       } else if (mountedRef.current) {
         setSessionError(SESSION_CHECK_FAILED_MESSAGE);
       }
     } finally {
-      if (mountedRef.current) {
+      if (mountedRef.current && (!getStoredAuthToken() || getStoredAuthToken() === expectedToken)) {
         setLoading(false);
       }
     }
@@ -74,10 +87,21 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     mountedRef.current = true;
+    function syncClearedSession() {
+      if (!getStoredAuthToken()) {
+        setUser(null);
+        setSessionError("");
+        setLoading(false);
+      }
+    }
+    window.addEventListener("capstone-auth-changed", syncClearedSession);
+    window.addEventListener("storage", syncClearedSession);
     restoreSession();
 
     return () => {
       mountedRef.current = false;
+      window.removeEventListener("capstone-auth-changed", syncClearedSession);
+      window.removeEventListener("storage", syncClearedSession);
     };
   }, [restoreSession]);
 
@@ -86,12 +110,16 @@ export function AuthProvider({ children }) {
     setSessionError("");
     setNotice("");
     setUser(authenticatedUser);
+    setLoading(false);
     return authenticatedUser;
   }
 
   async function logout() {
+    const expectedToken = getStoredAuthToken();
     await requestLogout();
-    setUser(null);
+    if (!getStoredAuthToken() || getStoredAuthToken() === expectedToken) {
+      setUser(null);
+    }
   }
 
   const value = useMemo(

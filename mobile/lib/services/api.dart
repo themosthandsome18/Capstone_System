@@ -19,6 +19,26 @@ BootstrapFailureKind classifyBootstrapFailure(Object error) {
 
 const _unreadableResponse = 'The server sent a response the app could not read.';
 
+/// UI cleanup may run later than the rejected request. Never clear a newer login.
+Future<bool> expireRejectedStaffSession(ApiException error) async {
+  final entryRevision = staffSessionRevision.value;
+  final prefs = await SharedPreferences.getInstance();
+  if (entryRevision != staffSessionRevision.value || !error.targetsCurrentStaffSession) return false;
+  if (error.rejectedStaffRevision != null) {
+    return prefs.getString(staffAuthTokenKey) == null;
+  }
+  // Compatibility with callers that produce a local, pre-dispatch 401.
+  final writes = [
+    prefs.remove(staffAuthRoleKey),
+    prefs.remove(staffAuthUsernameKey),
+    setStaffSessionToken(prefs, null),
+  ];
+  final revision = staffSessionRevision.value;
+  await Future.wait(writes);
+  return revision == staffSessionRevision.value &&
+      prefs.getString(staffAuthTokenKey) == null;
+}
+
 /// The bootstrap as the server sent it: the JSON text, and a time in epoch
 /// milliseconds. Public data only (destinations, reference lists, barangays,
 /// public notices, theme colours); there is no visitor record in it.
@@ -178,13 +198,7 @@ class TourismApi {
         message: 'Staff session changed. Reopen the inspection form.',
       );
     }
-    final token = expectedSessionToken ?? activeToken;
-    if (token == null || token.isEmpty) {
-      throw const ApiException(
-        statusCode: 401,
-        message: 'Your session expired, please sign in again.',
-      );
-    }
+    final token = _requireStaffToken(expectedSessionToken ?? activeToken);
     return _getWithQuery(
       '/auth/me/',
       const {},
@@ -239,6 +253,7 @@ class TourismApi {
 
       Future<Object?> getJson(String path) async {
         checkSession();
+        final revision = staffSessionRevision.value;
         final response = await http
             .get(
               Uri.parse('$apiBaseUrl$path'),
@@ -246,6 +261,7 @@ class TourismApi {
             )
             .timeout(_requestTimeout);
         checkSession();
+        if (response.statusCode == 401) await _rejectStaffResponse(response, token, revision);
         if (response.statusCode != 200) {
           throw ApiException(
             statusCode: response.statusCode,
@@ -324,6 +340,7 @@ class TourismApi {
     final response = await http.get(Uri.parse('$apiBaseUrl/sanitation/complaints/'),
       headers: {'Authorization': 'Token $expectedSessionToken'}).timeout(_requestTimeout);
     checkSession();
+    if (response.statusCode == 401) await _rejectStaffResponse(response, expectedSessionToken, revision);
     if (response.statusCode != 200) {
       throw ApiException(statusCode: response.statusCode, message: 'Reports retrieval failed.');
     }
@@ -344,10 +361,13 @@ class TourismApi {
 
   /// This endpoint returns an uncapped JSON array, unlike the shared object decoder.
   Future<List<Map<String, dynamic>>> fetchSanitationDashboardInspections() async {
+    final headers = await _sanitationDashboardHeaders();
+    final revision = staffSessionRevision.value;
     final response = await http.get(
       Uri.parse('$apiBaseUrl/sanitation/inspections/'),
-      headers: await _sanitationDashboardHeaders(),
+      headers: headers,
     ).timeout(_requestTimeout);
+    if (response.statusCode == 401) await _rejectStaffResponse(response, headers['Authorization']!.replaceFirst('Token ', ''), revision);
     if (response.statusCode < 200 || response.statusCode >= 300) {
       _decode(response); // Preserve existing ApiException/401 behavior on errors.
     }
@@ -654,7 +674,7 @@ class TourismApi {
     final response = await (changes == null ? http.get(uri, headers: headers)
         : http.patch(uri, headers: headers, body: jsonEncode(changes))).timeout(_requestTimeout);
     checkSession();
-    return _decode(response);
+    return _decodeProtected(response, expectedSessionToken, revision);
   }
 
   Future<List<SanitationSitioChoice>> fetchSanitationSitios(int barangayId, {
@@ -754,7 +774,7 @@ class TourismApi {
     }
     // Validate before the no-change return as well as POST/PATCH dispatch.
     // No await before dispatch; never substitute a replacement session.
-    final token = expectedSessionToken ?? activeToken;
+    final token = _requireStaffToken(expectedSessionToken ?? activeToken);
     if (originalHousehold != null) {
       final problem = originalHousehold.editIncompatibility;
       if (problem != null || householdCode != originalHousehold.householdCode) {
@@ -777,6 +797,7 @@ class TourismApi {
         changes['longitude'] = double.parse(longitude);
       }
       if (changes.isEmpty) return {...stored, 'status': originalHousehold.status};
+      final revision = staffSessionRevision.value;
       final response = await http.patch(
         Uri.parse('$apiBaseUrl/households/records/${stored['id']}/'),
         headers: {
@@ -785,7 +806,7 @@ class TourismApi {
         },
         body: jsonEncode(changes),
       ).timeout(_requestTimeout);
-      return _decode(response);
+      return _decodeProtected(response, token, revision);
     }
     return _post(
       '/mobile/sanitation/household-surveys/',
@@ -817,7 +838,7 @@ class TourismApi {
       );
     }
     // No await between validation and dispatch; never substitute another session.
-    final token = expectedSessionToken ?? activeToken;
+    final token = _requireStaffToken(expectedSessionToken ?? activeToken);
     return _post(
       '/mobile/sanitation/inspections/',
       {
@@ -846,12 +867,43 @@ class TourismApi {
   }
 
   Future<String?> _getStaffAuthToken() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      return prefs.getString(staffAuthTokenKey);
-    } catch (_) {
-      return null;
+    final prefs = await SharedPreferences.getInstance();
+    return _requireStaffToken(prefs.getString(staffAuthTokenKey));
+  }
+
+  String _requireStaffToken(String? token) {
+    if (token == null || token.isEmpty) {
+      throw ApiException(statusCode: 401,
+        message: 'Your session expired, please sign in again.',
+        rejectedStaffRevision: staffSessionRevision.value);
     }
+    return token;
+  }
+
+  Future<void> _rejectStaffResponse(http.Response response, String? token, int revision) async {
+    if (response.statusCode != 401 || token == null) return;
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getString(staffAuthTokenKey) != token || staffSessionRevision.value != revision) {
+      throw const ApiException(statusCode: 409, message: 'Staff session changed. Reopen this screen.');
+    }
+    // Update all cached keys before yielding; do not erase a concurrent new login.
+    final writes = [prefs.remove(staffAuthRoleKey), prefs.remove(staffAuthUsernameKey),
+      setStaffSessionToken(prefs, null)];
+    final rejectedRevision = staffSessionRevision.value;
+    await Future.wait(writes);
+    if (staffSessionRevision.value != rejectedRevision || prefs.getString(staffAuthTokenKey) != null) {
+      throw const ApiException(statusCode: 409, message: 'Staff session changed. Reopen this screen.');
+    }
+    throw ApiException(statusCode: 401,
+      message: 'Your session expired, please sign in again.',
+      rejectedStaffRevision: rejectedRevision);
+  }
+
+  Future<Map<String, dynamic>> _decodeProtected(http.Response response, String? token, int revision) async {
+    if (response.statusCode == 401 && token != null) {
+      await _rejectStaffResponse(response, token, revision);
+    }
+    return _decode(response);
   }
 
   void _checkPhotoSession(String expectedToken, SharedPreferences prefs, [String kind = 'household']) {
@@ -865,9 +917,11 @@ class TourismApi {
     if (id <= 0) throw ApiException(statusCode: 400, message: '${kind[0].toUpperCase()}${kind.substring(1)} photo is unavailable.');
     final prefs = await SharedPreferences.getInstance();
     _checkPhotoSession(expectedSessionToken, prefs, kind);
+    final revision = staffSessionRevision.value;
     final response = await http.get(Uri.parse('$apiBaseUrl$path'),
       headers: {'Authorization': 'Token $expectedSessionToken'}).timeout(_requestTimeout);
     _checkPhotoSession(expectedSessionToken, prefs, kind);
+    if (response.statusCode == 401) await _rejectStaffResponse(response, expectedSessionToken, revision);
     if (response.statusCode == 404) return null;
     if (response.statusCode != 200) { _decode(response); }
     final mime = response.headers['content-type']?.split(';').first;
@@ -886,13 +940,14 @@ class TourismApi {
     if (!png && !jpeg) throw const ApiException(statusCode: 400, message: 'Choose a JPEG or PNG up to 5 MiB.');
     final prefs = await SharedPreferences.getInstance();
     _checkPhotoSession(expectedSessionToken, prefs, kind);
+    final revision = staffSessionRevision.value;
     final request = http.MultipartRequest('PUT', Uri.parse('$apiBaseUrl$path'))
       ..headers['Authorization'] = 'Token $expectedSessionToken'
       ..files.add(http.MultipartFile.fromBytes('photo', bytes, filename: png ? 'front.png' : 'front.jpg',
         contentType: MediaType('image', png ? 'png' : 'jpeg')));
     final response = await http.Response.fromStream(await request.send().timeout(_uploadTimeout)).timeout(_uploadTimeout);
     _checkPhotoSession(expectedSessionToken, prefs, kind);
-    final result = _decode(response);
+    final result = await _decodeProtected(response, expectedSessionToken, revision);
     if (result['has_front_photo'] != true) throw const ApiException(statusCode: 200, message: 'Photo save could not be confirmed. Reload the profile.');
     return result['cleanup_pending'] == true;
   }
@@ -922,10 +977,11 @@ class TourismApi {
     Map<String, String>? headers,
   }) async {
     final uri = Uri.parse('$apiBaseUrl$path').replace(queryParameters: query);
+    final revision = staffSessionRevision.value;
     final response = await http
         .get(uri, headers: headers)
         .timeout(_requestTimeout);
-    return _decode(response);
+    return _decodeProtected(response, headers?['Authorization']?.replaceFirst('Token ', ''), revision);
   }
 
   Future<Map<String, dynamic>> _post(
@@ -933,6 +989,7 @@ class TourismApi {
     Map<String, Object?> body, {
     Map<String, String>? headers,
   }) async {
+    final revision = staffSessionRevision.value;
     final response = await http
         .post(
           Uri.parse('$apiBaseUrl$path'),
@@ -943,7 +1000,7 @@ class TourismApi {
           body: jsonEncode(body),
         )
         .timeout(_requestTimeout);
-    return _decode(response);
+    return _decodeProtected(response, headers?['Authorization']?.replaceFirst('Token ', ''), revision);
   }
 
   Future<Map<String, dynamic>> _multipartPost(
@@ -1037,14 +1094,18 @@ class TourismApi {
 class ApiException implements Exception {
   final int statusCode;
   final String message;
+  final int? rejectedStaffRevision;
 
   const ApiException({
     required this.statusCode,
     required this.message,
+    this.rejectedStaffRevision,
   });
 
   bool get isUnauthorized => statusCode == 401;
   bool get isForbidden => statusCode == 403;
+  bool get targetsCurrentStaffSession => rejectedStaffRevision == null ||
+      rejectedStaffRevision == staffSessionRevision.value;
 
   @override
   String toString() => message;

@@ -1,4 +1,4 @@
-import { apiRequest, setStoredAuthToken } from "../shared/apiClient";
+import { apiRequest, clearStoredAuthTokenIfCurrent, getStoredAuthToken, setStoredAuthToken } from "../shared/apiClient";
 import { AccountRefusedError, canReachAnyPage } from "./roleAccess";
 
 
@@ -27,6 +27,7 @@ export async function getCurrentUser() {
 
 
 export async function logout() {
+  const expectedToken = getStoredAuthToken();
   try {
     await apiRequest("/auth/logout/", {
       method: "POST",
@@ -34,6 +35,6 @@ export async function logout() {
   } catch (error) {
     console.warn("API logout request failed, clearing local token anyway:", error);
   } finally {
-    setStoredAuthToken("");
+    clearStoredAuthTokenIfCurrent(expectedToken);
   }
 }

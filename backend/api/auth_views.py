@@ -1,17 +1,17 @@
 from django.contrib.auth import authenticate
 from django.contrib.auth.models import User
 from rest_framework import status
-from rest_framework.authtoken.models import Token
 from rest_framework.decorators import api_view, authentication_classes, permission_classes
+from rest_framework.exceptions import AuthenticationFailed
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from django.contrib.auth.models import update_last_login
 from django.db import DatabaseError, OperationalError, connection
 from .models import ROLE_ADMIN, ROLE_TOURIST, UserProfile
 from .serializers import AuthUserSerializer
 from .services import login_admission
 from .services.login_client_ip import client_ip
+from .services.token_lifecycle import issue_token_for, revoke_user_tokens
 
 
 def get_or_create_profile(user):
@@ -104,12 +104,17 @@ def login_view(request):
         )
 
     def success_payload():
-        update_last_login(None, user)
-        token, _ = Token.objects.get_or_create(user=user)
-        return Response(serialize_auth_payload(user, token))
+        current_user, token = issue_token_for(user, record_login=True)
+        return Response(serialize_auth_payload(current_user, token))
 
     # No credential-bearing response escapes before finalization COMMIT succeeds.
-    return login_admission.finalize(reservation, True, on_success=success_payload)
+    try:
+        return login_admission.finalize(reservation, True, on_success=success_payload)
+    except AuthenticationFailed as error:
+        # Prior-token authentication is disabled here. Return 401 explicitly:
+        # DRF would otherwise convert this credential race to a permission 403.
+        # Finalization has rolled back; its conservative reservation remains.
+        return Response({"detail": error.detail}, status=status.HTTP_401_UNAUTHORIZED)
 
 
 @api_view(["POST"])
@@ -164,8 +169,8 @@ def tourist_register_view(request):
     profile.role = ROLE_TOURIST
     profile.save()
 
-    token, _ = Token.objects.get_or_create(user=user)
-    payload = serialize_auth_payload(user, token)
+    current_user, token = issue_token_for(user)
+    payload = serialize_auth_payload(current_user, token)
     payload["user"]["contact_number"] = contact_number
     payload["message"] = f"Account created successfully for {full_name or username}!"
     return Response(payload, status=status.HTTP_201_CREATED)
@@ -178,6 +183,6 @@ def current_user_view(request):
 
 @api_view(["POST"])
 def logout_view(request):
-    Token.objects.filter(user=request.user).delete()
+    revoke_user_tokens(request.user)
     return Response(status=status.HTTP_204_NO_CONTENT)
 

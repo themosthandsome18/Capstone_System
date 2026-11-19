@@ -104,6 +104,14 @@ class _FrontPhotoPanelState extends State<FrontPhotoPanel> {
   }
 
   void _failure(Object error, int generation) {
+    // Transport invalidation already hid the photo and disabled all controls.
+    // Preserve its specific expiry message only while that rejection is current.
+    if (mounted && error is ApiException && error.isUnauthorized &&
+        error.rejectedStaffRevision != null && error.targetsCurrentStaffSession &&
+        _prefs?.getString(staffAuthTokenKey) == null) {
+      setState(() => _error = _message(error));
+      return;
+    }
     if (!_current(generation)) return;
     if (error is ApiException && [401, 403, 409].contains(error.statusCode)) {
       // Only a current-session authentication rejection invalidates all panels.

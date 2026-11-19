@@ -27,6 +27,15 @@ export function setStoredAuthToken(token) {
 }
 
 
+export function clearStoredAuthTokenIfCurrent(expectedToken) {
+  if (!expectedToken || getStoredAuthToken() !== expectedToken) {
+    return false;
+  }
+  setStoredAuthToken("");
+  return true;
+}
+
+
 export function buildQueryString(params = {}) {
   const query = new URLSearchParams();
 
@@ -48,19 +57,25 @@ export async function apiRequest(endpoint, options = {}) {
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
+  const requestOptions = {
+    headers: {
+      ...(isFormData ? {} : { "Content-Type": "application/json" }),
+      ...(token ? { Authorization: `Token ${token}` } : {}),
+      "Accept-Encoding": "gzip, deflate, br",
+      ...(fetchOptions.headers || {}),
+    },
+    signal: fetchOptions.signal || controller.signal,
+    ...fetchOptions,
+  };
+  const requestHeaders = requestOptions.headers || {};
+  const authorization = typeof requestHeaders.get === "function"
+    ? requestHeaders.get("Authorization")
+    : (Array.isArray(requestHeaders) ? requestHeaders : Object.entries(requestHeaders))
+      .find(([name]) => name.toLowerCase() === "authorization")?.[1];
 
   let response;
   try {
-    response = await fetch(`${API_BASE_URL}${endpoint}`, {
-      headers: {
-        ...(isFormData ? {} : { "Content-Type": "application/json" }),
-        ...(token ? { Authorization: `Token ${token}` } : {}),
-        "Accept-Encoding": "gzip, deflate, br",
-        ...(fetchOptions.headers || {}),
-      },
-      signal: fetchOptions.signal || controller.signal,
-      ...fetchOptions,
-    });
+    response = await fetch(`${API_BASE_URL}${endpoint}`, requestOptions);
   } catch (requestError) {
     if (requestError.name === "AbortError") {
       const error = new Error(
@@ -81,6 +96,9 @@ export async function apiRequest(endpoint, options = {}) {
   }
 
   if (!response.ok) {
+    if (response.status === 401 && auth && authorization === `Token ${token}`) {
+      clearStoredAuthTokenIfCurrent(token);
+    }
     const responseText = await response.text();
     const details = parseResponseDetails(responseText);
     const message =
