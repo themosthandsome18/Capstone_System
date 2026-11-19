@@ -1,7 +1,11 @@
+import os
 from pathlib import Path
 
-from decouple import Config, RepositoryEnv, config as default_config
+from decouple import Config, RepositoryEnv, UndefinedValueError, config as default_config
 import dj_database_url
+from django.core.exceptions import ImproperlyConfigured
+
+from .database_safety import DATABASE_CONFIGURATION_ERROR, validate_database_access
 
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -140,40 +144,46 @@ DB_ENGINE = config("DB_ENGINE", default="postgresql").strip().lower()
 # the shared Supabase session pool until it expires.
 CONN_MAX_AGE = 0 if DEBUG else 600
 
-if DATABASE_URL:
-    DATABASES = {
-        "default": dj_database_url.parse(
-            DATABASE_URL,
-            conn_max_age=CONN_MAX_AGE,
-            ssl_require=True,
-        )
-    }
-elif DB_ENGINE == "sqlite":
-    DATABASES = {
-        "default": {
-            "ENGINE": "django.db.backends.sqlite3",
-            "NAME": config("SQLITE_DB_PATH", default=str(BASE_DIR / "db.sqlite3")),
+try:
+    if DATABASE_URL:
+        DATABASES = {
+            "default": dj_database_url.parse(
+                DATABASE_URL,
+                conn_max_age=CONN_MAX_AGE,
+                ssl_require=True,
+            )
         }
-    }
-else:
-    DATABASE_OPTIONS = {}
-    DB_SSLMODE = config("DB_SSLMODE", default="")
-
-    if DB_SSLMODE:
-        DATABASE_OPTIONS["sslmode"] = DB_SSLMODE
-
-    DATABASES = {
-        "default": {
-            "ENGINE": "django.db.backends.postgresql",
-            "NAME": config("DB_NAME"),
-            "USER": config("DB_USER"),
-            "PASSWORD": config("DB_PASSWORD"),
-            "HOST": config("DB_HOST", default="localhost"),
-            "PORT": config("DB_PORT", default="5433"),
-            "OPTIONS": DATABASE_OPTIONS,
-            "CONN_MAX_AGE": CONN_MAX_AGE,
+    elif DB_ENGINE == "sqlite":
+        DATABASES = {
+            "default": {
+                "ENGINE": "django.db.backends.sqlite3",
+                "NAME": config("SQLITE_DB_PATH", default=str(BASE_DIR / "db.sqlite3")),
+            }
         }
-    }
+    elif DB_ENGINE == "postgresql":
+        DATABASE_OPTIONS = {}
+        DB_SSLMODE = config("DB_SSLMODE", default="")
+
+        if DB_SSLMODE:
+            DATABASE_OPTIONS["sslmode"] = DB_SSLMODE
+
+        DATABASES = {
+            "default": {
+                "ENGINE": "django.db.backends.postgresql",
+                "NAME": config("DB_NAME"),
+                "USER": config("DB_USER"),
+                "PASSWORD": config("DB_PASSWORD"),
+                "HOST": config("DB_HOST", default="localhost"),
+                "PORT": config("DB_PORT", default="5433"),
+                "OPTIONS": DATABASE_OPTIONS,
+                "CONN_MAX_AGE": CONN_MAX_AGE,
+            }
+        }
+    else:
+        raise ImproperlyConfigured(DATABASE_CONFIGURATION_ERROR)
+except (ValueError, TypeError, UndefinedValueError):
+    # Parser errors may contain fragments of a connection URL. Never echo them.
+    raise ImproperlyConfigured(DATABASE_CONFIGURATION_ERROR) from None
 
 
 # Test-run guard: the database configured above is the live Supabase instance
@@ -190,6 +200,11 @@ if sys.argv[1:2] in (["test"], ["testserver"]):
             "NAME": ":memory:",
         }
     }
+
+
+# A settings-level boundary also protects python -m django, WSGI/ASGI, and
+# scripts using django.setup(). Never authorize Render through config/.env.
+validate_database_access(DATABASES, os.environ)
 
 
 CACHES = {

@@ -2,11 +2,19 @@
 
 ## Backend (from `backend/`)
 
-### WARNING: `backend/.env` points at the LIVE Supabase database
+### Local database safety (SEC-NEW-2; local implementation, not deployed)
 
-A plain `manage.py runserver` or `manage.py migrate` hits LIVE, not `local_dev.sqlite3`. `.env` says `DB_ENGINE=postgresql` with the
-Supabase pooler host, and `settings.py` only forces SQLite for `test` and `testserver`; there is no guard for anything else. Environment
-variables in the shell win over `.env`, so the override below is the only thing that points a command at the local file.
+Treat `backend/.env` as production-connected. Do not read or print its credentials. Normal project settings now reject local non-SQLite
+databases before Django application initialization, regardless of DEBUG. Every effective database alias is checked after the existing
+`test`/`testserver` SQLite override. This also covers `python -m django`, WSGI/ASGI and scripts using normal settings with `django.setup()`.
+There is no local production bypass, including for `changepassword`. Deliberate production administration belongs in the authorized Render environment.
+
+PostgreSQL is permitted only when the exact process environment variable `RENDER=true` is present; a value in `.env` does not authorize it.
+Render build/runtime commands keep their existing database configuration. Malformed or missing database settings fail safely without
+printing connection details. This is accidental-access prevention, not protection against deliberate settings/code changes or forged process variables.
+
+Environment variables in the shell win over `.env`. The SQLite overrides below remain mandatory for local commands: a nonempty
+`DATABASE_URL` still takes precedence over `DB_ENGINE=sqlite`, so it must be cleared. The correct local file is `backend/data/local_dev.sqlite3`.
 
 This has already happened: on 13 Nov 2026 migration 0072 was applied to LIVE from the owner's machine, because a plain `migrate` was used.
 
@@ -39,6 +47,18 @@ It must print `django.db.backends.sqlite3 C:/Capstone_System/backend/data/local_
 prefix is not in effect: stop.
 
 ### The tests
+
+Connection-free SEC-NEW-2 tests (synthetic configuration; no real `.env` reads, database access or network):
+
+```
+venv/Scripts/python.exe -m unittest backend.test_database_safety
+```
+
+SEC-NEW-1 standalone security runner (in-memory SQLite; no normal settings or `.env` reads):
+
+```
+venv/Scripts/python.exe -m backend.settings_default_users_test
+```
 
 ```
 DB_ENGINE=sqlite SQLITE_DB_PATH=C:/Capstone_System/backend/data/local_dev.sqlite3 DATABASE_URL= DEBUG=true SECRET_KEY=x .venv/Scripts/python.exe manage.py test --parallel 8

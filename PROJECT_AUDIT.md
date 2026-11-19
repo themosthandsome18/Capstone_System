@@ -2583,7 +2583,7 @@ flutter run -d emulator --dart-define=API_BASE_URL=http://10.0.2.2:8000/api
     - There is no separate development database. `backend/.env` points every local `manage.py` command at the live Supabase Postgres instance.
     - `manage.py flush` would empty every table of the live database. `migrate` (including `migrate api zero`) and `dbshell` also act directly on it.
     - The custom management commands (`create_default_users`, `evaluate_due_notifications`, the `import_*` commands, `purge_demo_households`) read and write live data when run locally; `purge_demo_households --confirm` deletes rows.
-    - Only test runs are guarded: `backend/backend/settings.py` forces `manage.py test` and `testserver` onto an in-memory SQLite database. Nothing else is.
+    - Historical behavior: only test runs were guarded. SEC-NEW-2 now rejects local non-SQLite configurations in normal settings and preserves the in-memory SQLite test override (implemented/tested locally; not deployed).
     - Fix, as a separate piece of work: a development database, or at minimum a second `.env` that local work points at instead of production.
 14. **Known Local-Only Test Flake: `CommunityReportConcurrentSubmitTests`** (recorded October 3, 2026):
     - `test_concurrent_duplicates_create_exactly_one_row` fails in a full `manage.py test` run from the usual `backend/` working folder: two threaded requests get an HTML 500 instead of JSON, and threads log `no such table: api_sanitaryestablishment`.
@@ -3388,3 +3388,20 @@ Investigated on branch `sanitation/inspection-followups`. No code, migration or 
 Owner approved a local-only command. Removed bundled credentials; require explicit `--local-demo`, development SQLite settings without routers, and all eight environment credentials validated before database access. Existing users, profiles, flags and ownership links are preserved. New account batches are atomic; owner links only use unowned records. Credential examples above were redacted without removing the historical incident record. No general management-command guard (SEC-NEW-2), migration, production operation or deployment is included.
 
 Isolated verification entry point, from `backend/`: `venv/Scripts/python.exe -m backend.settings_default_users_test`. This standalone runner uses in-memory SQLite, refuses normal project settings and `.env` reads, and blocks network connections. Its fast password hasher is test-only. Four focused security regressions failed against the original command before implementation. Final verification results are recorded in PROGRESS.md.
+
+## Security Master Checklist - local batch status (2026-11-19)
+
+| Task | Implemented locally | Tested locally | Local commit | Pushed | Deployed | Production verified |
+| --- | --- | --- | --- | --- | --- | --- |
+| SEC-NEW-1 | Yes | 130/130 prior security/account regressions | `1f774105d35d09e895c022f5a1dccc8b9186453c` | No | No | No |
+| SEC-NEW-2 | Yes | 14 connection-free tests and 130 existing regressions; isolation self-check passed | This change; exact SHA in Git history/task report | No | No | No |
+| SEC-NEW-3 | Pending storage and verified client-IP prerequisites | Not run | None | No | No | No |
+| SEC-NEW-4 | Approved policy; implementation pending prior batch gates | Not run | None | No | No | No |
+
+SEC-NEW-2 validates every effective database alias in normal settings, after the existing test override. Local SQLite is allowed; all local non-SQLite databases are rejected regardless of DEBUG. Supported PostgreSQL configurations require the exact process variable `RENDER=true`, read directly from `os.environ`; values loaded from `.env` do not authorize access. Missing/invalid configuration errors omit connection details. No local production bypass, hostname guessing, new dependency, schema migration, management entrypoint or deployment-script change.
+
+The settings boundary also covers ordinary `python -m django`, WSGI/ASGI and direct `django.setup()` paths using project settings. Separate disposable test settings remain independent. Custom settings/code or deliberately forged process markers are outside this accidental-access protection. Authorized production administration must use the Render environment. Existing build commands (`collectstatic`, `migrate`) are unchanged; their synthetic Render settings probes pass without connecting. Actual Render configuration/runtime was not accessed or verified.
+
+Verification: four RED methods produced five expected failed assertions against the pre-fix settings (both DEBUG values, URL precedence, direct setup and Django CLI). GREEN: 14/14 standard-library tests, including subprocess settings/entrypoint probes, passed with database/network calls trapped and fake environment repositories. Existing standalone security/account regressions passed 130/130, no skips; real `.env` reads/network were blocked. Owner-throttle discovery self-check also passed: its intentional rejection suite reports one expected error, then asserts zero aliases, driver connections, database creations and migrations. Its simulation now uses the actual `manage.py test` argv so the existing SQLite override applies.
+
+Owner-approved next policies remain 5 failed attempts/account and 30/verified-IP per 15 minutes, plus absolute 24-hour shared tokens and password-change revocation. These are not implemented by SEC-NEW-2. No production completeness is claimed.

@@ -171,6 +171,8 @@ def _discovery_guard_check():
                                       (BaseDatabaseCreation, "create_test_db"), (Migrate, "handle"))]
         stack.enter_context(patch("decouple.RepositoryEnv", return_value={}))
         stack.enter_context(patch("decouple.Config.__call__", config))
+        # Exercise actual ordinary test semantics, including the SQLite override.
+        stack.enter_context(patch.object(sys, "argv", ["manage.py", "test"]))
         os.environ["DJANGO_SETTINGS_MODULE"] = "backend.settings"
         import django
         django.setup()
