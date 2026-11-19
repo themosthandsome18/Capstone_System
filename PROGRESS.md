@@ -649,7 +649,7 @@ This project is being developed with Claude-based and ChatGPT-based planners/rev
 - **Auth Resilience & Resort Staff Check-in Gateway Updates** (`2e186ab`)
   - Added `sanitary_admin` user provisioning in `backend/api/management/commands/create_default_users.py` and automatic alias fallback in `login_view` (`backend/api/auth_views.py`) with connection pooler reconnect retry handling for `OperationalError`.
   - Updated Tourism gateway wording from "I'm Tourism Staff" to "I'm Resort Staff" with descriptive subtitle and card context for front-desk check-in personnel (`mobile/lib/screens/common_screens.dart`).
-  - Updated `StaffAuthGateDialog` in `mobile/lib/screens/tourist_qr_checkin_screens.dart` with debug auto-prefill for staff credentials (`tourism_admin / Tourism@123`) and a "Quick Demo Access" card with auto-fill and direct scanner preview bypass.
+  - Updated `StaffAuthGateDialog` in `mobile/lib/screens/tourist_qr_checkin_screens.dart` with debug auto-prefill for staff credentials (`tourism_admin / [exposed credential removed]`) and a "Quick Demo Access" card with auto-fill and direct scanner preview bypass.
   - Verified 39/39 backend tests passing and 0 Flutter analyzer issues.
 - **Sanitation Mobile UX Polish & Web Branding Persistence** (`0d4fd99`)
   - **Quick Actions Realigned**: Updated `SanitationDashboardPage` to prioritize direct operational field workflows instead of duplicating bottom navigation tabs:
@@ -669,7 +669,7 @@ This project is being developed with Claude-based and ChatGPT-based planners/rev
   - **Remediation**:
     * Removed all "Quick Demo Access" containers, clear-text credential labels, and unauthenticated bypass buttons (`Direct Preview Inspector Shell (Bypass Login)` and `Direct Preview Scanner (Bypass Login)`).
     * Restored exact form spacing and layout to pre-incident state.
-    * Removed all `kDebugMode` controller auto-prefills (`sanitary_admin / Sanitation@123` and `tourism_admin / Tourism@123`) from `initState`.
+    * Removed all `kDebugMode` controller auto-prefills (`sanitary_admin / [exposed credential removed]` and `tourism_admin / [exposed credential removed]`) from `initState`.
     * Conducted repository-wide audit confirming zero bypass buttons, zero credential reveals, and zero demo shortcuts remain in the app.
     * Re-verified database hygiene: deleted temporary preview establishment (`id=445`, `Mauban Seafood & Grill (Preview)`) created for UI verification, returning `SanitaryEstablishment` count back to clean 0.
   - **Policy Reaffirmed**: Real authentication only across all roles (Tourist, Resort Staff, Sanitary Inspector, Establishment Owner, Admin) with full server validation — no bypasses or shortcuts.
@@ -1599,3 +1599,13 @@ Branched from `0ff406b`. Five fixes, each with its own commit and its own red-th
 - Render Auto-Deploy is back ON for both services. Future releases that include migrations stay manual, with a fresh backup first.
 - Rollback: set `SANITATION_NATIVE_PHOTO_UPLOADS_ENABLED=false` and `SANITATION_PHOTO_WRITE_PROVIDER=S3`, keep reads on, redeploy. Never delete stored photos or the native photo-attempt journal by hand.
 - Not yet: the Flutter Photos APK (separate release).
+
+## SEC-NEW-1: explicit local demo credentials (2026-11-19; uncommitted)
+
+- Aligned existing main to owner-reported `c7fdb29` after remote verification and Git preservation checks; PR #122 is merged. All 31 pre-existing dirty/untracked files were preserved byte-for-byte.
+- Removed eight bundled passwords. Local demo flag, development SQLite settings without routers, and all eight validated environment credentials are mandatory. Existing accounts and related records are skipped; new accounts are created atomically and only unowned demo records are linked. No credential output or fallback.
+- RED: four security tests failed as intended against the original implementation (missing credentials accepted, existing user fields overwritten, non-development and PostgreSQL-shaped configurations accepted). An initial isolated setup error required the existing throttle cache setting; it was corrected before this RED run.
+- Historical incident records retained; exposed credential examples redacted. Rotation remains owner-reported; no production verification was attempted. No SEC-NEW-2 work, migration, commit, push or deployment.
+- GREEN: 130/130 passed with zero skips: 17 SEC-NEW-1 tests plus 113 existing tests across inspector authorization, default-deny/review replies, administration access, resort staff roles, resort staff APIs and resort scope. In-memory SQLite only; normal settings imports, `.env` reads and network connections were blocked. Standalone fixture setup was corrected for the API route prefix and existing throttle rates; no application changes were needed for those fixture errors.
+- Existing-account tests preserve complete User/Profile rows, password hashes, privilege flags and ownership links; a missing profile is not repaired. Reruns with different supplied credentials preserve existing rows. New demo owners cannot take already-owned records. A synthetic late failure rolls the account batch back without success output.
+- Credential checks: no supplied synthetic values in stdout/stderr/log capture (including validation failures); no exposed baseline values remain in the five changed files or added diff lines. Diff review redacted deleted exposed values. `git diff --check` passed. No migration files changed. The full backend suite was not run; no push is planned at this stage. Ready for LOCAL COMMIT REVIEW only.

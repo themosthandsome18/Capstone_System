@@ -2367,14 +2367,14 @@ All routes are prefixed with `/api/`.
 - **`mobile/lib/screens/sanitation_screens.dart` (lines 5244-5249)**:
   Plain-text credential disclosure banner in the Establishment portal login UI:
   ```dart
-  'Default Demo Account:\nUsername: establishment_owner\nPassword: Establishment@123'
+  'Default Demo Account:\nUsername: establishment_owner\nPassword: [exposed credential removed]'
   ```
 - **`mobile/lib/screens/sanitation_screens.dart` (lines 5160-5185)**:
   "Quick Demo Establishments" interactive chips that bypass password login by invoking `_accessEstablishmentByCode()` using the first 3 establishments returned in bootstrap data.
 - **`frontend/src/sanitation/pages/EstablishmentRecords.js` (line 894)**:
   UI helper string hardcodes demo credentials:
   ```javascript
-  "...or use demo account (establishment_owner / Establishment@123)."
+  "...or use demo account (establishment_owner / [exposed credential removed])."
   ```
 
 ### Hardcoded Production URL in Mobile Fallback
@@ -2466,8 +2466,9 @@ pip install -r requirements.txt
 # Run migrations
 python manage.py migrate
 
-# Create default demo user accounts
-python manage.py create_default_users
+# Local demo only: first apply the SQLite/development overrides in CLAUDE.md
+# and provision all CAPSTONE_DEMO_PASSWORD_<USERNAME> variables securely.
+python manage.py create_default_users --local-demo
 
 # Run local development server (Port 8000)
 python manage.py runserver 0.0.0.0:8000
@@ -2504,14 +2505,16 @@ flutter run -d emulator --dart-define=API_BASE_URL=http://10.0.2.2:8000/api
 ---
 
 ### Seed & Maintenance Commands
-- `python manage.py create_default_users`: Provisions fixed system accounts:
-  - `system_admin` / `Admin@123` (Admin)
-  - `tourism_admin` / `Tourism@123` (Tourism Staff)
-  - `sanitation_admin` / `Sanitation@123` (Sanitary Section)
-  - `inspector_juan` / `Inspector@123` (Sanitary Inspector)
-  - `inspector_maria` / `Inspector@123` (Sanitary Inspector)
-  - `establishment_owner` / `Establishment@123` (Business Owner)
-  - `resort_owner` / `Resort@123` (Resort Owner)
+- `python manage.py create_default_users --local-demo`: Local demo provisioning only; never use for production. Requires `DEBUG=True`, SQLite for every configured database, no database routers, and all eight explicit process environment variables below. No credential has a fallback. Apply the `CLAUDE.md` local SQLite overrides first, including an empty `DATABASE_URL`, and set `DEBUG=true`.
+  - `CAPSTONE_DEMO_PASSWORD_TOURISM_ADMIN`
+  - `CAPSTONE_DEMO_PASSWORD_SANITATION_ADMIN`
+  - `CAPSTONE_DEMO_PASSWORD_SANITARY_ADMIN`
+  - `CAPSTONE_DEMO_PASSWORD_SYSTEM_ADMIN`
+  - `CAPSTONE_DEMO_PASSWORD_INSPECTOR_JUAN`
+  - `CAPSTONE_DEMO_PASSWORD_INSPECTOR_MARIA`
+  - `CAPSTONE_DEMO_PASSWORD_ESTABLISHMENT_OWNER`
+  - `CAPSTONE_DEMO_PASSWORD_RESORT_OWNER`
+  Supply fresh, distinct passwords through a trusted secret manager or hidden input into the process environment; never put values in command arguments, shell history, committed files or logs. Clear these variables after use. All eight are required and validated before database access, including on reruns. Existing usernames are skipped completely; use a separate deliberate administrative workflow for password changes. New accounts are created atomically, and only unowned demo records can be linked. Production provisioning is outside this command's purpose.
 - `python manage.py evaluate_due_notifications`: Scans expiring permits ($\le 30$ days) and inspections ($\le 7$ days) and dispatches staff alerts.
 - `python manage.py import_online_bookings <file.xlsx> [--dry-run]`: Imports tourism online booking spreadsheets.
 - `python manage.py import_tourism_excel <file.xlsx> --year=2025`: Imports historical resort arrival monitoring sheets.
@@ -2526,9 +2529,9 @@ flutter run -d emulator --dart-define=API_BASE_URL=http://10.0.2.2:8000/api
 1. **Committed/Exposed Database Credentials in Local `.env`**:
    - `backend/.env` currently contains real active Supabase pooler credentials and passwords. Although `.env` is listed in `backend/.gitignore`, developers must ensure this file is never committed, staged, or exposed in public repositories.
 2. **Hardcoded Passwords and Login Bypasses in Client Code**:
-   - `mobile/lib/screens/sanitation_screens.dart` (line 5244) prints `establishment_owner / Establishment@123` on screen, and lines 5160-5185 render one-click "Quick Demo Establishments" chips that permit unauthenticated portal entry.
+   - `mobile/lib/screens/sanitation_screens.dart` (line 5244) prints `establishment_owner / [exposed credential removed]` on screen, and lines 5160-5185 render one-click "Quick Demo Establishments" chips that permit unauthenticated portal entry.
    - `frontend/src/sanitation/pages/EstablishmentRecords.js` (line 894) exposes the same demo credentials in a helper tooltip.
-   - Default users created by `create_default_users.py` have predictable passwords.
+   - Historical finding: `create_default_users.py` bundled exposed passwords and reset existing accounts. SEC-NEW-1 now restricts it to authorized local SQLite demos, requires explicit validated credentials, and skips existing accounts (local verification; not deployed).
 3. **Public File Uploads Without Rate Limiting**:
    - `POST /api/mobile/sanitation/reports/` (`mobile_sanitation_report_submit`) and `POST /api/mobile/tourism/feedback/` (`mobile_feedback_submit`) are `AllowAny` endpoints accepting multipart file uploads up to 5MB. While MIME types and extensions are validated in `upload.py`, there is no rate limiting, CAPTCHA, or IP throttling, making these endpoints susceptible to storage exhaustion or denial of service.
 4. **Development Flags in Configuration**:
@@ -3379,3 +3382,9 @@ Investigated on branch `sanitation/inspection-followups`. No code, migration or 
 - Impact: `last_login` overwritten on the affected accounts, so earlier use cannot be reconstructed; the 500 came after authentication; no data loss.
 - Resolution (owner): all five passwords changed via `manage.py changepassword` (hidden prompts, values only with the owner); their tokens deleted, a read-only re-check shows zero; the old `system_admin` default is rejected on the live web app. The old defaults stay in git history and are permanently exposed.
 - Open backlog (temporary labels, fold into the Master Checklist with non-colliding IDs): SEC-NEW-1 remove or gate hard-coded default passwords (RED-then-GREEN test); SEC-NEW-2 refuse the production database from local `manage.py` commands without explicit confirmation; SEC-NEW-3 login has no throttling or lockout (confirmed in code); SEC-NEW-4 tokens never expire and survive most password changes (confirmed in code); OPS-NEW-1 owner to confirm five other staff/test accounts (names deliberately not recorded here) use non-default passwords.
+
+## SEC-NEW-1: local demo provisioning only (2026-11-19; uncommitted)
+
+Owner approved a local-only command. Removed bundled credentials; require explicit `--local-demo`, development SQLite settings without routers, and all eight environment credentials validated before database access. Existing users, profiles, flags and ownership links are preserved. New account batches are atomic; owner links only use unowned records. Credential examples above were redacted without removing the historical incident record. No general management-command guard (SEC-NEW-2), migration, production operation or deployment is included.
+
+Isolated verification entry point, from `backend/`: `venv/Scripts/python.exe -m backend.settings_default_users_test`. This standalone runner uses in-memory SQLite, refuses normal project settings and `.env` reads, and blocks network connections. Its fast password hasher is test-only. Four focused security regressions failed against the original command before implementation. Final verification results are recorded in PROGRESS.md.

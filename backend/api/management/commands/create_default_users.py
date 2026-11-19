@@ -1,5 +1,11 @@
+import os
+
+from django.conf import settings
+from django.contrib.auth import password_validation
 from django.contrib.auth.models import User
-from django.core.management.base import BaseCommand
+from django.core.exceptions import ValidationError
+from django.core.management.base import BaseCommand, CommandError
+from django.db import transaction
 
 from api.models import (
     ROLE_ADMIN,
@@ -15,7 +21,6 @@ from api.models import (
 DEFAULT_USERS = [
     {
         "username": "tourism_admin",
-        "password": "Tourism@123",
         "first_name": "Tourism",
         "last_name": "Office",
         "role": ROLE_TOURISM,
@@ -23,7 +28,6 @@ DEFAULT_USERS = [
     },
     {
         "username": "sanitation_admin",
-        "password": "Sanitation@123",
         "first_name": "Sanitary",
         "last_name": "Section",
         "role": ROLE_SANITATION,
@@ -31,7 +35,6 @@ DEFAULT_USERS = [
     },
     {
         "username": "sanitary_admin",
-        "password": "Sanitation@123",
         "first_name": "Sanitary",
         "last_name": "Section",
         "role": ROLE_SANITATION,
@@ -39,7 +42,6 @@ DEFAULT_USERS = [
     },
     {
         "username": "system_admin",
-        "password": "Admin@123",
         "first_name": "System",
         "last_name": "Admin",
         "role": ROLE_ADMIN,
@@ -48,7 +50,6 @@ DEFAULT_USERS = [
     },
     {
         "username": "inspector_juan",
-        "password": "Inspector@123",
         "first_name": "Juan",
         "last_name": "Dela Cruz",
         "role": ROLE_SANITATION,
@@ -56,7 +57,6 @@ DEFAULT_USERS = [
     },
     {
         "username": "inspector_maria",
-        "password": "Inspector@123",
         "first_name": "Maria",
         "last_name": "Santos",
         "role": ROLE_SANITATION,
@@ -64,7 +64,6 @@ DEFAULT_USERS = [
     },
     {
         "username": "establishment_owner",
-        "password": "Establishment@123",
         "first_name": "Establishment",
         "last_name": "Owner",
         "role": ROLE_ESTABLISHMENT,
@@ -72,7 +71,6 @@ DEFAULT_USERS = [
     },
     {
         "username": "resort_owner",
-        "password": "Resort@123",
         "first_name": "Resort",
         "last_name": "Owner",
         "role": ROLE_ESTABLISHMENT,
@@ -82,51 +80,78 @@ DEFAULT_USERS = [
 
 
 class Command(BaseCommand):
-    help = "Create the fixed demo login accounts for the capstone system."
+    help = "Create missing local demo accounts with explicitly supplied credentials."
+    # Safety checks belong before any database-dependent system checks.
+    requires_system_checks = []
+
+    def add_arguments(self, parser):
+        parser.add_argument(
+            "--local-demo", action="store_true",
+            help="Authorize demo provisioning in a development SQLite database only.",
+        )
 
     def handle(self, *args, **options):
+        if options.get("local_demo") is not True:
+            raise CommandError("Explicit --local-demo authorization is required.")
+        if settings.DEBUG is not True or settings.DATABASE_ROUTERS or any(
+            database.get("ENGINE") != "django.db.backends.sqlite3"
+            for database in settings.DATABASES.values()
+        ):
+            raise CommandError("Demo provisioning requires development SQLite settings without database routers.")
+
+        # Validate the entire batch before any database access, even on a rerun.
+        credentials = {}
         for account in DEFAULT_USERS:
-            role = account["role"]
-            password = account["password"]
             username = account["username"]
-
-            user, created = User.objects.get_or_create(
-                username=username,
-                defaults={
-                    "first_name": account["first_name"],
-                    "last_name": account["last_name"],
-                    "is_staff": account.get("is_staff", False),
-                    "is_superuser": account.get("is_superuser", False),
-                },
+            variable = "CAPSTONE_DEMO_PASSWORD_" + username.upper()
+            password = os.environ.get(variable)
+            if not password or not password.strip():
+                raise CommandError(f"Required demo credential is missing: {variable}.")
+            candidate = User(
+                username=username, first_name=account["first_name"], last_name=account["last_name"],
             )
+            try:
+                password_validation.validate_password(password, user=candidate)
+            except ValidationError:
+                # Custom validators may include the supplied value in their messages.
+                raise CommandError(f"Demo credential failed password validation: {variable}.") from None
+            credentials[username] = password
 
-            user.first_name = account["first_name"]
-            user.last_name = account["last_name"]
-            user.is_staff = account.get("is_staff", False)
-            user.is_superuser = account.get("is_superuser", False)
-            user.set_password(password)
-            user.save()
+        messages = []
+        with transaction.atomic():
+            for account in DEFAULT_USERS:
+                username = account["username"]
+                user, created = User.objects.get_or_create(
+                    username=username,
+                    defaults={
+                        "first_name": account["first_name"],
+                        "last_name": account["last_name"],
+                        "is_staff": account.get("is_staff", False),
+                        "is_superuser": account.get("is_superuser", False),
+                    },
+                )
+                if not created:
+                    messages.append(f"{username} already exists; skipped.")
+                    continue
 
-            UserProfile.objects.update_or_create(
-                user=user,
-                defaults={"role": role},
-            )
+                user.set_password(credentials[username])
+                user.save(update_fields=["password"])
+                UserProfile.objects.create(user=user, role=account["role"])
 
-            # Link demo establishment owner if available
-            if username == "establishment_owner":
-                sample_est = SanitaryEstablishment.objects.filter(permit_number__gt="").first() or SanitaryEstablishment.objects.first()
-                if sample_est:
-                    sample_est.user = user
-                    sample_est.save()
+                # Only unowned demo records may be linked; never take an existing owner's records.
+                if username == "establishment_owner":
+                    unowned = SanitaryEstablishment.objects.filter(user__isnull=True)
+                    sample = unowned.filter(permit_number__gt="").first() or unowned.first()
+                    if sample:
+                        sample.user = user
+                        sample.save(update_fields=["user"])
+                if username == "resort_owner":
+                    sample = Resort.objects.filter(user__isnull=True).first()
+                    if sample:
+                        sample.user = user
+                        sample.save(update_fields=["user"])
 
-            # Link demo resort owner if available
-            if username == "resort_owner":
-                sample_resort = Resort.objects.first()
-                if sample_resort:
-                    sample_resort.user = user
-                    sample_resort.save()
+                messages.append(f"{username} created with role {account['role']}.")
 
-            action = "created" if created else "updated"
-            self.stdout.write(
-                self.style.SUCCESS(f"{username} {action} with role {role}.")
-            )
+        for message in messages:
+            self.stdout.write(self.style.SUCCESS(message))
