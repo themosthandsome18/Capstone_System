@@ -206,6 +206,15 @@ if sys.argv[1:2] in (["test"], ["testserver"]):
 # scripts using django.setup(). Never authorize Render through config/.env.
 validate_database_access(DATABASES, os.environ)
 
+# Production ingress trust has NOT been verified. Production login deliberately
+# returns 503 until a separately reviewed trusted-IP policy is implemented.
+LOGIN_LOCAL_TEST_MODE = False  # Never configurable via .env or process variables.
+LOGIN_CLIENT_IP_MODE = (
+    "direct" if os.environ.get("RENDER") != "true" and all(
+        database["ENGINE"] == "django.db.backends.sqlite3" for database in DATABASES.values()
+    ) else "unverified"
+)
+
 
 CACHES = {
     "default": {

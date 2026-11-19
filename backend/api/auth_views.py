@@ -2,14 +2,16 @@ from django.contrib.auth import authenticate
 from django.contrib.auth.models import User
 from rest_framework import status
 from rest_framework.authtoken.models import Token
-from rest_framework.decorators import api_view, permission_classes
+from rest_framework.decorators import api_view, authentication_classes, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from django.contrib.auth.models import update_last_login
-from django.db import OperationalError, connection
+from django.db import DatabaseError, OperationalError, connection
 from .models import ROLE_ADMIN, ROLE_TOURIST, UserProfile
 from .serializers import AuthUserSerializer
+from .services import login_admission
+from .services.login_client_ip import client_ip
 
 
 def get_or_create_profile(user):
@@ -60,46 +62,54 @@ def serialize_auth_payload(user, token=None):
 
 
 @api_view(["POST"])
+@authentication_classes([])
 @permission_classes([AllowAny])
 def login_view(request):
-    username = (request.data.get("username") or "").strip()
+    raw_username = request.data.get("username") or ""
     password = request.data.get("password") or ""
-
-    if not username or not password:
+    username = raw_username.strip() if isinstance(raw_username, str) else ""
+    if not username or not isinstance(password, str) or not password:
         return Response(
             {"detail": "Username and password are required."},
             status=status.HTTP_400_BAD_REQUEST,
         )
 
-    try:
-        user = authenticate(request, username=username, password=password)
-    except OperationalError:
-        connection.close()
-        user = authenticate(request, username=username, password=password)
+    reservation = login_admission.reserve(username, client_ip(request))
+    names = [username]
+    if username.lower() == "sanitary_admin":
+        names.append("sanitation_admin")
+    elif username.lower() == "sanitation_admin":
+        names.append("sanitary_admin")
 
-    if not user and username.lower() == "sanitary_admin":
-        try:
-            user = authenticate(request, username="sanitation_admin", password=password)
-        except OperationalError:
-            connection.close()
-            user = authenticate(request, username="sanitation_admin", password=password)
-    elif not user and username.lower() == "sanitation_admin":
-        try:
-            user = authenticate(request, username="sanitary_admin", password=password)
-        except OperationalError:
-            connection.close()
-            user = authenticate(request, username="sanitary_admin", password=password)
+    # Admission has committed. Password checking holds no admission row locks.
+    user = None
+    try:
+        for name in names:
+            try:
+                user = authenticate(request, username=name, password=password)
+            except OperationalError:
+                connection.close()
+                user = authenticate(request, username=name, password=password)
+            if user:
+                break
+    except DatabaseError:
+        # Leave the conservative pending reservation in place; disclose no DB details.
+        raise login_admission.StorageUnavailable() from None
 
     if not user or not user.is_active:
+        login_admission.finalize(reservation, False)
         return Response(
             {"detail": "Invalid username or password."},
             status=status.HTTP_401_UNAUTHORIZED,
         )
 
-    # When this account last came in, for every role: a token login does not go through django.contrib.auth.login, which is what records it.
-    update_last_login(None, user)
-    token, _ = Token.objects.get_or_create(user=user)
-    return Response(serialize_auth_payload(user, token))
+    def success_payload():
+        update_last_login(None, user)
+        token, _ = Token.objects.get_or_create(user=user)
+        return Response(serialize_auth_payload(user, token))
+
+    # No credential-bearing response escapes before finalization COMMIT succeeds.
+    return login_admission.finalize(reservation, True, on_success=success_payload)
 
 
 @api_view(["POST"])

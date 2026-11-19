@@ -8,6 +8,18 @@ from django.db import models, router, transaction
 from django.db.models.functions import Cast, Concat, Lower, Trim
 
 
+class LoginAdmissionBucket(models.Model):
+    """Bounded login reservations; deliberately independent of cache eviction."""
+
+    key = models.CharField(max_length=66, primary_key=True)
+    entries = models.JSONField(default=list)
+    expires_at = models.DateTimeField()
+
+    class Meta:
+        db_table = "api_login_admission_bucket"
+        indexes = [models.Index(fields=["expires_at"], name="login_admit_exp_idx")]
+
+
 MAUBAN_BARANGAY_CENTERS = {
     "Abo-abo": (14.225, 121.670),
     "Alitap": (14.140, 121.715),

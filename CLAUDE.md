@@ -88,3 +88,23 @@ Delete `.eslintcache` first, every time.
 - Do not run the backend and the frontend suites at the same time. Under that load one frontend test
   (`src/sanitation/pages/PublicCommunityReport.test.js`) failed once and passed alone.
 - While fixing something, run only the tests it touches. Run the whole suite once, before pushing.
+
+## SEC-NEW-3 local login throttling (UNCOMMITTED; production ingress BLOCKED)
+
+The dedicated `api_login_admission_bucket` table is independent of DatabaseCache. Migration `0079_login_admission_bucket` depends on `0078_apply_client_requirement_list`; it adds only the table and expiry index. The policy is 5 failed attempts per canonical account and 30 per verified client IP per 900 seconds. Sanitation administrator aliases share a key; ordinary case-sensitive username behavior is preserved.
+
+Admission reserves both buckets in a committed transaction before credential checking, using ordered inserts/row locks. Password verification runs outside admission locks. A failure lives 900 seconds from finalization; a pending reservation has a 900-second lease. Success removes only its own reservation. Late, missing or corrupt reservations and unavailable storage fail with generic 503; capacity produces generic 429 and Retry-After. Only confirmed transaction aborts are retried, once. Unknown commit results do not return a successful login/token response; a server-side token row can nevertheless exist after a lost finalization COMMIT acknowledgement. Do not claim that an uncertain commit was rolled back.
+
+`cleanup_login_admission --limit 100` removes only wholly expired buckets with bounded, locked cleanup; login traffic also performs bounded cleanup. No active counters are evicted. With no traffic, expired data is finite and remains until explicit cleanup. Database exhaustion fails closed; there is no arbitrary global-size bound for unlimited distinct identities. HMAC identities use the application secret: all workers need the same secret. Rotating it starts a new counter namespace, so coordinate rotation without a mixed-secret login window; raw identities are not available to rehash old buckets.
+
+Local SQLite and the isolated PostgreSQL runner use socket REMOTE_ADDR and ignore forwarded headers. Normal settings do not enable production header trust. On Render, credential login deliberately returns 503 while ingress trust is unverified. DO NOT PUSH/DEPLOY this implementation as a working production login feature. SEC-NEW-2 is unchanged; never spoof RENDER to run local PostgreSQL through normal settings.
+
+Owned PostgreSQL + real two-process HTTP verification, from `backend/`:
+
+```
+venv/Scripts/python.exe -m backend.settings_login_throttle_test
+```
+
+This standalone runner never loads normal settings/.env, creates a fresh owned loopback cluster and synthetic data, attests PostgreSQL PID/data directory/listener and each connection, and starts two independently owned HTTP processes. It shuts down owned processes and retains its temporary evidence folder. Do not substitute an existing database or the ordinary manage.py environment. SQLite focused tests use `venv/Scripts/python.exe -m backend.settings_default_users_test api.test_login_admission`; SEC-NEW-2 probes remain `venv/Scripts/python.exe -m unittest backend.test_database_safety`.
+
+Before production IP trust can be reviewed, obtain non-secret dashboard details only: service type and compute plan, native/Docker runtime and start command/bound ports, public/custom-domain proxy paths, private-network reachability and environment isolation, and which services can reach the backend's internal HTTP port. Do not share environment values, credentials or private connection strings. Render's public-edge CF-Connecting-IP guidance alone does not prove that private/direct ingress is trusted. SEC-NEW-4 is not implemented by this change.
