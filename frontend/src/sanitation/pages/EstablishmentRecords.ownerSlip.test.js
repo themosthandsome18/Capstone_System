@@ -1,6 +1,7 @@
 /**
- * Owner's Slip: staff issue an establishment's private tracking code and
- * print it. The code goes straight into the print window and is not kept.
+ * Owner's Slip: since SAN-25b the tracking code is printed as part of the
+ * establishment's single Print (see EstablishmentRecords.trackingPrint.test.js).
+ * The separate "Print Owner's Slip" action is gone.
  */
 import React from "react";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -27,11 +28,14 @@ jest.mock("../../shared/csvExport", () => ({
 const mockAuth = { role: "sanitation" };
 jest.mock("../../auth/AuthContext", () => ({ useAuth: () => mockAuth }));
 
-jest.mock("../services/sanitationApi", () => ({ issueOwnerTrackingCode: jest.fn() }));
+jest.mock("../services/sanitationApi", () => ({
+  fetchOwnerTrackingCode: jest.fn(),
+  resetOwnerTrackingCode: jest.fn(),
+}));
 
 import EstablishmentRecords from "./EstablishmentRecords";
-import { issueOwnerTrackingCode } from "../services/sanitationApi";
-import { buildOwnerSlipHtml, ownerSlipStatusText } from "../utils/ownerSlip";
+import { fetchOwnerTrackingCode, resetOwnerTrackingCode } from "../services/sanitationApi";
+import { ownerSlipStatusText, trackingCodeSectionHtml } from "../utils/ownerSlip";
 
 const BASE = {
   id: 701,
@@ -138,7 +142,8 @@ function openView(id) {
 
 beforeEach(() => {
   mockAuth.role = "sanitation";
-  issueOwnerTrackingCode.mockReset();
+  fetchOwnerTrackingCode.mockReset();
+  resetOwnerTrackingCode.mockReset();
   mockCtx.refreshEstablishments.mockReset();
   mockCtx.refreshEstablishments.mockResolvedValue([
     { ...BASE, tracking_code_issued_at: SLIP.issued_at, tracking_code_issued_by_name: "Maria Santos" },
@@ -152,164 +157,51 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-describe("Print Owner's Slip", () => {
-  test("issues a code and writes the slip into a window opened on the click", async () => {
-    issueOwnerTrackingCode.mockResolvedValue(SLIP);
-    const modal = openView(701);
-
-    fireEvent.click(within(modal).getByRole("button", { name: /Print Owner's Slip/ }));
-
-    // Opened synchronously, before the answer, with a placeholder.
-    expect(window.open).toHaveBeenCalledTimes(1);
-    expect(written.join("")).toContain("Generating the Owner's Slip…");
-    expect(issueOwnerTrackingCode).toHaveBeenCalledWith(701);
-
-    await waitFor(() => expect(written.join("")).toContain("MBN-7KQ4-XP2M"));
-    const html = written.join("");
-    expect(html).toContain("SP-2026-0101");
-    expect(html).toContain("This code is PRIVATE. Do not post it. It is different from the permit number.");
-    expect(html).toContain("Mauban Municipal Health Office – Sanitary Section");
-    expect(html).toContain("OWNER'S SLIP");
-    expect(html).toContain("Open the Mauban Sanitary app → Establishment Portal → enter the code.");
-    expect(html).toContain("Date issued");
-    expect(html).toContain("Issued by");
-    expect(html).toContain("Lost this slip? Visit the Sanitary Office for a new code.");
-    expect(html).toContain("Maria Santos");
-    expect(printWindow.close).not.toHaveBeenCalled();
-  });
-
-  test("the record shows the new slip after printing, and the code is not kept on the page", async () => {
-    issueOwnerTrackingCode.mockResolvedValue(SLIP);
-    const modal = openView(701);
-    expect(within(modal).getByText("No Owner's Slip yet")).toBeTruthy();
-
-    fireEvent.click(within(modal).getByRole("button", { name: /Print Owner's Slip/ }));
-
-    await waitFor(() => expect(mockCtx.refreshEstablishments).toHaveBeenCalled());
-    await waitFor(() =>
-      expect(
-        screen.getByText("Owner's Slip issued on September 27, 2026 by Maria Santos")
-      ).toBeTruthy()
-    );
-    expect(document.body.innerHTML).not.toContain("MBN-7KQ4-XP2M");
-    expect(JSON.stringify(window.localStorage)).not.toContain("MBN-7KQ4-XP2M");
-  });
-
-  test("an existing slip asks first, and Cancel makes no call", () => {
-    const modal = openView(702);
-
-    fireEvent.click(within(modal).getByRole("button", { name: /Print Owner's Slip/ }));
-
-    const confirm = screen.getByRole("alertdialog");
-    expect(confirm.textContent).toContain(
-      "A new code will be issued. The old slip issued on September 20, 2026 by Maria Santos will stop working."
-    );
-    fireEvent.click(within(confirm).getByRole("button", { name: "Cancel" }));
-
-    expect(screen.queryByRole("alertdialog")).toBeNull();
-    expect(issueOwnerTrackingCode).not.toHaveBeenCalled();
-    expect(window.open).not.toHaveBeenCalled();
-  });
-
-  test("confirming the replacement issues a new code", async () => {
-    issueOwnerTrackingCode.mockResolvedValue({ ...SLIP, establishment: { ...SLIP.establishment, id: 702 } });
-    const modal = openView(702);
-
-    fireEvent.click(within(modal).getByRole("button", { name: /Print Owner's Slip/ }));
-    fireEvent.click(
-      within(screen.getByRole("alertdialog")).getByRole("button", { name: /Issue new code/ })
-    );
-
-    expect(window.open).toHaveBeenCalledTimes(1);
-    expect(issueOwnerTrackingCode).toHaveBeenCalledWith(702);
-    await waitFor(() => expect(written.join("")).toContain("MBN-7KQ4-XP2M"));
-  });
-
-  test("a failure closes the window and shows the server's message", async () => {
-    const error = new Error("Sanitation API request failed.");
-    error.status = 503;
-    error.details = {
-      detail:
-        "Tracking codes are not configured on the server (TRACKING_CODE_KEY is not set).",
-    };
-    issueOwnerTrackingCode.mockRejectedValue(error);
-    const modal = openView(701);
-
-    fireEvent.click(within(modal).getByRole("button", { name: /Print Owner's Slip/ }));
-
-    await waitFor(() => expect(printWindow.close).toHaveBeenCalled());
-    expect(screen.getByRole("alert").textContent).toContain(
-      "Tracking codes are not configured on the server"
-    );
-    expect(written.join("")).not.toContain("OWNER'S SLIP");
-  });
-
-  test("a blocked pop-up shows a message and makes no call", () => {
-    window.open.mockImplementation(() => null);
-    const modal = openView(701);
-
-    fireEvent.click(within(modal).getByRole("button", { name: /Print Owner's Slip/ }));
-
-    expect(issueOwnerTrackingCode).not.toHaveBeenCalled();
-    expect(screen.getByRole("alert").textContent).toMatch(/pop-up/i);
-  });
-
-  test("the table row has the same action", async () => {
-    issueOwnerTrackingCode.mockResolvedValue(SLIP);
-    render(<EstablishmentRecords />);
-
-    fireEvent.click(within(rowFor(701)).getByTitle("Print Owner's Slip"));
-
-    expect(issueOwnerTrackingCode).toHaveBeenCalledWith(701);
-    await waitFor(() => expect(written.join("")).toContain("MBN-7KQ4-XP2M"));
-  });
-
-  test("only admin and sanitation staff see the action", () => {
-    for (const role of ["tourism", "establishment", "tourist", ""]) {
+describe("Print Owner's Slip is merged into Print", () => {
+  test("neither the record nor the table row has a separate Owner's Slip action", () => {
+    for (const role of ["sanitation", "admin"]) {
       mockAuth.role = role;
       const modal = openView(701);
-      expect(within(modal).queryByRole("button", { name: /Print Owner's Slip/ })).toBeNull();
+      expect(within(modal).queryByRole("button", { name: /Owner's Slip/ })).toBeNull();
       expect(within(rowFor(701)).queryByTitle("Print Owner's Slip")).toBeNull();
+      expect(within(modal).getAllByRole("button", { name: /^Print$/ })).toHaveLength(1);
       cleanup();
     }
-    mockAuth.role = "admin";
-    const modal = openView(701);
-    expect(within(modal).getByRole("button", { name: /Print Owner's Slip/ })).toBeTruthy();
+    expect(window.open).not.toHaveBeenCalled();
+    expect(fetchOwnerTrackingCode).not.toHaveBeenCalled();
+    expect(resetOwnerTrackingCode).not.toHaveBeenCalled();
   });
 });
 
 describe("Owner's Slip text", () => {
-  test("every field is escaped", () => {
-    const html = buildOwnerSlipHtml({
-      tracking_code: "MBN-<b>-&",
-      issued_at: SLIP.issued_at,
-      issued_by: "<script>alert(1)</script>",
-      establishment: {
-        business_name: `Nena's "Best" <img src=x onerror=alert(1)>`,
-        permit_number: "<i>SP</i>",
-        business_type_name: "Food & <Drinks>",
-        barangay: "<Daungan>",
-      },
-    });
+  test("every field of the tracking-code section is escaped", () => {
+    const html = trackingCodeSectionHtml(
+      { tracking_code: "MBN-<b>-&", issued_at: SLIP.issued_at, issued_by: "<script>alert(1)</script>" },
+      { businessName: `Nena's "Best" <img src=x onerror=alert(1)>`, permitNumberText: "<i>SP</i>" }
+    );
 
     expect(html).not.toContain("<script>alert(1)</script>");
     expect(html).not.toContain("<img src=x");
     expect(html).not.toContain("<i>SP</i>");
-    expect(html).not.toContain("<Daungan>");
     expect(html).toContain("Nena&#39;s &quot;Best&quot; &lt;img src=x onerror=alert(1)&gt;");
-    expect(html).toContain("Food &amp; &lt;Drinks&gt;");
     expect(html).toContain("MBN-&lt;b&gt;-&amp;");
     expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+    expect(html).toContain("This code is PRIVATE. Do not post it. It is different from the permit number.");
   });
 
-  test("no permit number says so", () => {
-    const html = buildOwnerSlipHtml({ ...SLIP, establishment: { ...SLIP.establishment, permit_number: "" } });
-    expect(html).toContain("No permit number yet");
+  test("without a code the section says so and prints no code", () => {
+    const html = trackingCodeSectionHtml(null, { businessName: "Aling Nena Carinderia", permitNumberText: "SP-2026-0101" });
+    expect(html).toContain("Tracking code not included");
+    expect(html).not.toContain("print-tracking-code");
+    expect(html).not.toContain("print-qr-code");
   });
 
   test("the date issued is the Manila date", () => {
     // 2026-09-27 17:00 UTC is already September 28 in Manila.
-    const html = buildOwnerSlipHtml({ ...SLIP, issued_at: "2026-09-27T17:00:00Z" });
+    const html = trackingCodeSectionHtml(
+      { ...SLIP, issued_at: "2026-09-27T17:00:00Z" },
+      { businessName: "Aling Nena Carinderia", permitNumberText: "SP-2026-0101" }
+    );
     expect(html).toContain("September 28, 2026");
   });
 

@@ -119,11 +119,23 @@ export function deleteSanitationEstablishment(id) {
 }
 
 
-/** Issues a new private tracking code for the Owner's Slip (the old one stops working). */
-export function issueOwnerTrackingCode(id) {
+/**
+ * The establishment's permanent private tracking code, for printing only
+ * (SAN-25a). 409 `no_reprintable_code` when it has none yet. The caller must
+ * put the code straight into the print window and keep it nowhere else.
+ */
+export function fetchOwnerTrackingCode(id) {
   return request(
-    sanitationPath(`/establishments/${encodeURIComponent(id)}/tracking-code/`),
-    { method: "POST" }
+    sanitationPath(`/establishments/${encodeURIComponent(id)}/tracking-code/`)
+  );
+}
+
+/** Replaces the tracking code; the old code and printed copies stop working. */
+export function resetOwnerTrackingCode(id) {
+  return save(
+    sanitationPath(`/establishments/${encodeURIComponent(id)}/tracking-code/reset/`),
+    "POST",
+    { confirm: true }
   );
 }
 

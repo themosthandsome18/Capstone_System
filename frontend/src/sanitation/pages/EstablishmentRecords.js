@@ -9,9 +9,9 @@ import {
   FiEdit2,
   FiEye,
   FiFileText,
-  FiKey,
   FiPlus,
   FiPrinter,
+  FiRefreshCw,
   FiRotateCcw,
   FiSearch,
   FiTrash2,
@@ -21,12 +21,11 @@ import { datedCsvFilename, exportCsv } from "../../shared/csvExport";
 import { useAuth } from "../../auth/AuthContext";
 import FrontPhoto from "../components/FrontPhoto";
 import { useSanitationData } from "../context/SanitationDataContext";
-import { issueOwnerTrackingCode } from "../services/sanitationApi";
+import { fetchOwnerTrackingCode, resetOwnerTrackingCode } from "../services/sanitationApi";
 import {
-  buildOwnerSlipHtml,
-  ownerSlipGeneratingHtml,
-  ownerSlipReplaceMessage,
   ownerSlipStatusText,
+  printPreparingHtml,
+  trackingCodeSectionHtml,
 } from "../utils/ownerSlip";
 import {
   CLIENT_BUSINESS_TYPE_CATEGORIES,
@@ -129,11 +128,14 @@ function EstablishmentRecords() {
     refreshEstablishments,
   } = useSanitationData();
   const { role } = useAuth();
-  // Owner's Slips (private tracking codes) are for sanitation staff only.
+  // Private tracking codes (printed for the owner) are for sanitation staff only.
   const canIssueOwnerSlips = role === "admin" || role === "sanitation";
-  const [slipConfirmFor, setSlipConfirmFor] = useState(null);
-  const [slipError, setSlipError] = useState("");
-  const [issuingSlipId, setIssuingSlipId] = useState(null);
+  // Dialog/message state never holds a tracking code.
+  const [printMessage, setPrintMessage] = useState("");
+  const [printDialog, setPrintDialog] = useState(null); // null | {type: "generate"} | {type: "unavailable", message}
+  const [resetDialog, setResetDialog] = useState(null); // null | {stage: "confirm" | "done", error}
+  const [codeBusy, setCodeBusy] = useState(false);
+  const codeBusyRef = useRef(false);
 
   const [showModal, setShowModal] = useState(false);
   const [editingEstablishment, setEditingEstablishment] = useState(null);
@@ -302,6 +304,9 @@ function EstablishmentRecords() {
   }
 
   function openDetailModal(establishment) {
+    setPrintMessage("");
+    setPrintDialog(null);
+    setResetDialog(null);
     setSelectedEstablishment(establishment);
   }
 
@@ -327,65 +332,108 @@ function EstablishmentRecords() {
     setFormError("");
   }
 
-  function startOwnerSlip(establishment) {
-    setSlipError("");
-    if (establishment.tracking_code_issued_at) {
-      setSlipConfirmFor(establishment);
-      return;
+  // Print windows are opened inside the click handler, before any await, or
+  // pop-up blockers stop them. The tracking code goes from the answer straight
+  // into that window's HTML; it is never put in state, storage or the URL.
+  function openPrintWindow() {
+    const printWindow = window.open("", "_blank", "width=860,height=900");
+    if (!printWindow) {
+      setPrintMessage("The browser blocked the print window. Allow pop-ups and try again.");
+      return null;
     }
-    issueOwnerSlip(establishment);
+    printWindow.document.open?.();
+    printWindow.document.write(printPreparingHtml());
+    printWindow.document.close();
+    return printWindow;
   }
 
-  function confirmOwnerSlip() {
-    const establishment = slipConfirmFor;
-    setSlipConfirmFor(null);
-    if (establishment) {
-      issueOwnerSlip(establishment);
-    }
+  function beginCodeWork() {
+    if (codeBusyRef.current) return false;
+    codeBusyRef.current = true;
+    setCodeBusy(true);
+    return true;
   }
 
-  // Runs inside the click handler: the print window must be opened before
-  // any await, or pop-up blockers stop it. The code goes from the answer
-  // straight into that window and is not kept anywhere on the page.
-  async function issueOwnerSlip(establishment) {
-    const slipWindow = window.open("", "_blank", "width=520,height=760");
-    if (!slipWindow) {
-      setSlipError(
-        "The browser blocked the print window. Allow pop-ups and try again."
-      );
-      return;
-    }
-    slipWindow.document.open();
-    slipWindow.document.write(ownerSlipGeneratingHtml());
-    slipWindow.document.close();
-    setIssuingSlipId(establishment.id);
+  function endCodeWork() {
+    codeBusyRef.current = false;
+    setCodeBusy(false);
+  }
 
-    try {
-      const slip = await issueOwnerTrackingCode(establishment.id);
-      slipWindow.document.open();
-      slipWindow.document.write(buildOwnerSlipHtml(slip));
-      slipWindow.document.close();
-      slipWindow.focus?.();
-      slipWindow.print?.();
-    } catch (requestError) {
-      slipWindow.close();
-      setSlipError(
-        `The Owner's Slip was not issued. ${getErrorMessage(
-          requestError
-        )}`
-      );
-      return;
-    } finally {
-      setIssuingSlipId(null);
-    }
-
+  async function refreshSelected(establishmentId) {
     const refreshed = refreshEstablishments ? await refreshEstablishments() : null;
-    const updated = (refreshed || []).find((item) => item.id === establishment.id);
+    const updated = (refreshed || []).find((item) => item.id === establishmentId);
     if (updated) {
       setSelectedEstablishment((current) =>
         current && current.id === updated.id ? updated : current
       );
     }
+  }
+
+  async function printWithTrackingCode(establishment, timeline) {
+    setPrintMessage("");
+    if (codeBusyRef.current) return;
+    const printWindow = openPrintWindow();
+    if (!printWindow) return;
+    beginCodeWork();
+    try {
+      printEstablishmentReport(establishment, timeline, await fetchOwnerTrackingCode(establishment.id), printWindow);
+    } catch (requestError) {
+      printWindow.close?.();
+      if (requestError?.status === 409 && requestError?.details?.code === "no_reprintable_code") {
+        setPrintDialog({ type: "generate" });
+      } else if (requestError?.status === 503) {
+        setPrintDialog({ type: "unavailable", message: getErrorMessage(requestError) });
+      } else {
+        setPrintMessage(`Nothing was printed. ${getErrorMessage(requestError)}`);
+      }
+    } finally {
+      endCodeWork();
+    }
+  }
+
+  async function generateCodeAndPrint(establishment, timeline) {
+    if (codeBusyRef.current) return;
+    const printWindow = openPrintWindow();
+    if (!printWindow) {
+      setPrintDialog(null);
+      return;
+    }
+    beginCodeWork();
+    try {
+      printEstablishmentReport(establishment, timeline, await resetOwnerTrackingCode(establishment.id), printWindow);
+      setPrintDialog(null);
+    } catch (requestError) {
+      printWindow.close?.();
+      setPrintDialog(null);
+      setPrintMessage(`No tracking code was generated and nothing was printed. ${getErrorMessage(requestError)}`);
+      return;
+    } finally {
+      endCodeWork();
+    }
+    await refreshSelected(establishment.id);
+  }
+
+  function printRecordWithoutCode(establishment, timeline) {
+    setPrintDialog(null);
+    const printWindow = openPrintWindow();
+    if (printWindow) {
+      printEstablishmentReport(establishment, timeline, null, printWindow);
+    }
+  }
+
+  async function confirmResetCode(establishment) {
+    if (!beginCodeWork()) return;
+    try {
+      // The answer carries the new code; it is not kept (Print fetches it again).
+      await resetOwnerTrackingCode(establishment.id);
+      setResetDialog({ stage: "done" });
+    } catch (requestError) {
+      setResetDialog({ stage: "confirm", error: `The code was not reset. ${getErrorMessage(requestError)}` });
+      return;
+    } finally {
+      endCodeWork();
+    }
+    await refreshSelected(establishment.id);
   }
 
   function getErrorMessage(requestError) {
@@ -580,9 +628,9 @@ function EstablishmentRecords() {
       ) : null}
 
       {error ? <p className="sanitation-error-text">{error}</p> : null}
-      {slipError && !selectedEstablishment ? (
+      {printMessage && !selectedEstablishment ? (
         <p className="sanitation-error-text" role="alert">
-          {slipError}
+          {printMessage}
         </p>
       ) : null}
 
@@ -702,18 +750,6 @@ function EstablishmentRecords() {
                           <FiEdit2 />
                         </button>
 
-                        {canIssueOwnerSlips ? (
-                          <button
-                            type="button"
-                            className="establishment-icon-btn view"
-                            title="Print Owner's Slip"
-                            disabled={issuingSlipId === item.id}
-                            onClick={() => startOwnerSlip(item)}
-                          >
-                            <FiKey />
-                          </button>
-                        ) : null}
-
                         <button
                           type="button"
                           className="establishment-icon-btn delete"
@@ -777,38 +813,128 @@ function EstablishmentRecords() {
           onClose={closeDetailModal}
           onEdit={editSelectedEstablishment}
           canIssueOwnerSlips={canIssueOwnerSlips}
-          issuingOwnerSlip={issuingSlipId === selectedEstablishment.id}
-          onPrintOwnerSlip={() => startOwnerSlip(selectedEstablishment)}
-          slipError={slipError}
+          codeBusy={codeBusy}
+          onPrint={() => printWithTrackingCode(selectedEstablishment, selectedTimeline)}
+          onResetCode={() => setResetDialog({ stage: "confirm" })}
+          printMessage={printMessage}
         />
       ) : null}
 
-      {slipConfirmFor ? (
+      {selectedEstablishment && printDialog?.type === "generate" ? (
         <div className="establishment-modal-backdrop">
           <section
             className="establishment-detail-modal"
             role="alertdialog"
             aria-modal="true"
-            aria-label="Issue a new Owner's Slip"
+            aria-label="Generate a tracking code"
           >
-            <h3>New Owner's Slip</h3>
-            <p>{ownerSlipReplaceMessage(slipConfirmFor)}</p>
+            <h3>No tracking code yet</h3>
+            <p>
+              This establishment has no permanent tracking code yet. Generate one now? The owner
+              will use it in the mobile app.
+            </p>
             <div className="establishment-detail-actions">
-              <button
-                type="button"
-                className="sanitation-export-btn"
-                onClick={() => setSlipConfirmFor(null)}
-              >
+              <button type="button" className="sanitation-export-btn" disabled={codeBusy} onClick={() => setPrintDialog(null)}>
                 Cancel
               </button>
               <button
                 type="button"
                 className="add-establishment-btn"
-                onClick={confirmOwnerSlip}
+                disabled={codeBusy}
+                onClick={() => generateCodeAndPrint(selectedEstablishment, selectedTimeline)}
               >
-                Issue new code
+                {codeBusy ? "Generating…" : "Generate"}
               </button>
             </div>
+          </section>
+        </div>
+      ) : null}
+
+      {selectedEstablishment && printDialog?.type === "unavailable" ? (
+        <div className="establishment-modal-backdrop">
+          <section
+            className="establishment-detail-modal"
+            role="alertdialog"
+            aria-modal="true"
+            aria-label="Tracking code unavailable"
+          >
+            <h3>Tracking code unavailable</h3>
+            <p className="sanitation-error-text" role="alert">{printDialog.message}</p>
+            <p>You can print the record without the tracking code. It will say "Tracking code not included".</p>
+            <div className="establishment-detail-actions">
+              <button type="button" className="sanitation-export-btn" onClick={() => setPrintDialog(null)}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="add-establishment-btn"
+                onClick={() => printRecordWithoutCode(selectedEstablishment, selectedTimeline)}
+              >
+                Print record without tracking code
+              </button>
+            </div>
+          </section>
+        </div>
+      ) : null}
+
+      {selectedEstablishment && resetDialog ? (
+        <div className="establishment-modal-backdrop">
+          <section
+            className="establishment-detail-modal"
+            role="alertdialog"
+            aria-modal="true"
+            aria-label="Reset tracking code"
+          >
+            {resetDialog.stage === "done" ? (
+              <>
+                <h3>New tracking code generated</h3>
+                <p>
+                  The old code no longer works. Print the record now and give the new printout to
+                  the owner.
+                </p>
+                <div className="establishment-detail-actions">
+                  <button type="button" className="sanitation-export-btn" onClick={() => setResetDialog(null)}>
+                    Close
+                  </button>
+                  <button
+                    type="button"
+                    className="add-establishment-btn"
+                    disabled={codeBusy}
+                    onClick={() => {
+                      setResetDialog(null);
+                      printWithTrackingCode(selectedEstablishment, selectedTimeline);
+                    }}
+                  >
+                    <FiPrinter /> Print now
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <h3>Reset tracking code?</h3>
+                <p>
+                  A new tracking code will be generated for {selectedEstablishment.business_name}.
+                  The old code and any printed copy stop working immediately, and the owner must
+                  get the new printout.
+                </p>
+                {resetDialog.error ? (
+                  <p className="sanitation-error-text" role="alert">{resetDialog.error}</p>
+                ) : null}
+                <div className="establishment-detail-actions">
+                  <button type="button" className="sanitation-export-btn" disabled={codeBusy} onClick={() => setResetDialog(null)}>
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    className="establishment-danger-btn"
+                    disabled={codeBusy}
+                    onClick={() => confirmResetCode(selectedEstablishment)}
+                  >
+                    {codeBusy ? "Resetting…" : "Reset code"}
+                  </button>
+                </div>
+              </>
+            )}
           </section>
         </div>
       ) : null}
@@ -822,11 +948,11 @@ function EstablishmentDetailModal({
   onClose,
   onEdit,
   canIssueOwnerSlips = false,
-  issuingOwnerSlip = false,
-  onPrintOwnerSlip,
-  slipError = "",
+  codeBusy = false,
+  onPrint,
+  onResetCode,
+  printMessage = "",
 }) {
-  const qrContainer = useRef(null);
   const displayLabel = businessTypeDisplayLabel(establishment.business_type_name);
   const hasCoordinates =
     optionalNumber(establishment.latitude) !== null &&
@@ -886,22 +1012,19 @@ function EstablishmentDetailModal({
             <button
               type="button"
               className="sanitation-export-btn"
-              onClick={() => {
-                const qrSvgEl = qrContainer.current?.querySelector("svg");
-                const qrSvgHtml = qrSvgEl ? qrSvgEl.outerHTML : "";
-                printEstablishmentReport(establishment, timeline, qrSvgHtml);
-              }}
+              disabled={codeBusy}
+              onClick={onPrint}
             >
               <FiPrinter /> Print
             </button>
             {canIssueOwnerSlips ? (
               <button
                 type="button"
-                className="sanitation-export-btn"
-                disabled={issuingOwnerSlip}
-                onClick={onPrintOwnerSlip}
+                className="establishment-danger-btn establishment-reset-code-btn"
+                disabled={codeBusy}
+                onClick={onResetCode}
               >
-                <FiKey /> {issuingOwnerSlip ? "Generating…" : "Print Owner's Slip"}
+                <FiRefreshCw /> Reset tracking code
               </button>
             ) : null}
             <button type="button" className="add-establishment-btn" onClick={() => onEdit(false)}>
@@ -920,9 +1043,9 @@ function EstablishmentDetailModal({
           <InfoTile label="Owner's Slip" value={ownerSlipStatusText(establishment)} />
         </div>
 
-        {slipError ? (
+        {printMessage ? (
           <p className="sanitation-error-text" role="alert">
-            {slipError}
+            {printMessage}
           </p>
         ) : null}
 
@@ -993,7 +1116,7 @@ function EstablishmentDetailModal({
 
         <div className="establishment-detail-qr-card">
           {verifyPath ? (
-            <div className="qr-box" ref={qrContainer}>
+            <div className="qr-box">
               <QRCodeSVG
                 id="establishment-detail-qr-svg"
                 role="img"
@@ -1266,15 +1389,16 @@ function formatDisplayDate(value) {
   }).format(date);
 }
 
-function printEstablishmentReport(establishment, timeline, qrSvgHtml = "") {
+// The private printout handed to the owner: the record plus the owner's
+// tracking code and its QR (payload: the plain code). `slip` is the
+// tracking-code answer, or null to print with "Tracking code not included".
+function printEstablishmentReport(establishment, timeline, slip, printWindow) {
   const printedAt = new Intl.DateTimeFormat("en-PH", {
     year: "numeric",
     month: "long",
     day: "2-digit",
   }).format(new Date());
 
-  const verifyPath = permitVerifyPath(establishment);
-  const verifyUrl = verifyPath ? `${window.location.origin}${verifyPath}` : "";
   const storedPermitNumber = String(establishment.permit_number ?? "");
   const printedPermitNumber = storedPermitNumber.trim()
     ? storedPermitNumber
@@ -1293,12 +1417,13 @@ function printEstablishmentReport(establishment, timeline, qrSvgHtml = "") {
         .join("")
     : `<tr><td colspan="3">No inspection, complaint, or renewal activity recorded yet.</td></tr>`;
 
-  const printWindow = window.open("", "_blank", "width=860,height=900");
+  const realTypeName = establishment.business_type_name || "";
+  const categoryLabel = businessTypeDisplayLabel(realTypeName);
+  const categoryBox = categoryLabel && !isSameBusinessTypeText(categoryLabel, realTypeName)
+    ? `<div class="box"><span>Business Category</span><strong>${escapeHtml(categoryLabel)}</strong></div>`
+    : "";
 
-  if (!printWindow) {
-    return;
-  }
-
+  printWindow.document.open?.();
   printWindow.document.write(`
     <!doctype html>
     <html>
@@ -1364,11 +1489,21 @@ function printEstablishmentReport(establishment, timeline, qrSvgHtml = "") {
             font-size: 11px;
             color: #475569;
           }
-          .print-qr-url {
-            font-size: 10.5px;
-            font-family: monospace;
-            color: #0284c7;
-            margin-top: 4px;
+          .print-tracking-code {
+            font-family: "Courier New", Courier, monospace;
+            font-size: 26px;
+            font-weight: 700;
+            letter-spacing: 2px;
+            color: #0f172a;
+            margin: 6px 0;
+            white-space: nowrap;
+          }
+          .print-private {
+            border: 2px solid #111827;
+            padding: 8px 12px;
+            font-size: 12px;
+            font-weight: 700;
+            margin: -8px 0 18px;
           }
 
           table { width: 100%; border-collapse: collapse; margin-bottom: 18px; }
@@ -1396,24 +1531,11 @@ function printEstablishmentReport(establishment, timeline, qrSvgHtml = "") {
           <p>Generated on ${escapeHtml(printedAt)}</p>
         </div>
 
-        <h2>Sanitary Establishment Record</h2>
-
-        <div class="print-qr-banner">
-          ${verifyUrl && qrSvgHtml ? `<div class="print-qr-code">${qrSvgHtml}</div>` : ""}
-          <div class="print-qr-details">
-            <div class="print-qr-tag">Sanitary Permit Verification</div>
-            <div class="print-qr-title">${escapeHtml(establishment.business_name)}</div>
-            <div class="print-qr-permit">
-              Permit Number: <strong>${escapeHtml(printedPermitNumber)}</strong>
-            </div>
-            ${verifyUrl ? `<p>${qrSvgHtml
-              ? "Scan with a phone camera to open the public verification page for permit status and validity dates."
-              : "QR image unavailable. Open the verification URL below for permit status and validity dates."}</p>` : ""}
-            <div class="print-qr-url">${escapeHtml(
-              verifyUrl || "No permit number recorded; no verification QR."
-            )}</div>
-          </div>
-        </div>
+        <h2>Sanitary Establishment Record <small style="font-size: 12px; color: #b91c1c;">PRIVATE: for the owner only</small></h2>
+${trackingCodeSectionHtml(slip, {
+  businessName: establishment.business_name,
+  permitNumberText: printedPermitNumber,
+})}
 
         <div class="grid">
           <div class="box"><span>Business Name</span><strong>${escapeHtml(
@@ -1423,8 +1545,9 @@ function printEstablishmentReport(establishment, timeline, qrSvgHtml = "") {
             establishment.owner_name
           )}</strong></div>
           <div class="box"><span>Business Type</span><strong>${escapeHtml(
-            businessTypeDisplayLabel(establishment.business_type_name)
+            realTypeName
           )}</strong></div>
+          ${categoryBox}
           <div class="box"><span>Barangay</span><strong>${escapeHtml(
             establishment.barangay
           )}</strong></div>
@@ -1466,8 +1589,8 @@ function printEstablishmentReport(establishment, timeline, qrSvgHtml = "") {
     </html>
   `);
   printWindow.document.close();
-  printWindow.focus();
-  printWindow.print();
+  printWindow.focus?.();
+  printWindow.print?.();
 }
 
 function escapeHtml(value = "") {

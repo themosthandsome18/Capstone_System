@@ -2084,6 +2084,31 @@
   background: #eef8f3;
 }
 
+/* Destructive secondary action (e.g. Reset tracking code), same shape as the export button. */
+.establishment-danger-btn {
+  height: 40px;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #b91c1c;
+  padding: 0 16px;
+  font-weight: 800;
+  border: 1px solid #fca5a5;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+}
+
+.establishment-danger-btn:hover {
+  background: #fee2e2;
+}
+
+.establishment-danger-btn:disabled,
+.sanitation-export-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
 /* BUTTON */
 
 .add-establishment-btn {
