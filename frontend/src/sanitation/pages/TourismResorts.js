@@ -1,6 +1,7 @@
-import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
-import { FiInfo, FiPlus, FiRefreshCw, FiX } from "react-icons/fi";
+import { FiInfo, FiMoreHorizontal, FiPlus, FiRefreshCw, FiX } from "react-icons/fi";
 import {
   fetchSanitationTourismResorts,
   linkTourismResort,
@@ -532,6 +533,125 @@ function UnlinkDialog({ resort, onClose, onUnlinked, onStale }) {
   );
 }
 
+// Secondary actions for a linked row. The menu is rendered into document.body with
+// fixed positioning so the table's horizontal scroll area cannot clip it.
+const MENU_GAP = 4;
+const MENU_EDGE = 8;
+
+function MoreActionsMenu({ resortName, onUnlink }) {
+  const [open, setOpen] = useState(false);
+  const [position, setPosition] = useState({ top: 0, left: 0 });
+  const buttonRef = useRef(null);
+  const menuRef = useRef(null);
+  const menuId = useId();
+  const label = `More actions for ${resortName}`;
+
+  const close = useCallback((restoreFocus) => {
+    setOpen(false);
+    if (restoreFocus) buttonRef.current?.focus();
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!open || !buttonRef.current || !menuRef.current) return;
+    const anchor = buttonRef.current.getBoundingClientRect();
+    const { offsetWidth: width, offsetHeight: height } = menuRef.current;
+    // Right-align with the button, keep inside the viewport, open upwards if needed.
+    const left = Math.min(Math.max(anchor.right - width, MENU_EDGE), window.innerWidth - width - MENU_EDGE);
+    const below = anchor.bottom + MENU_GAP;
+    const top = below + height > window.innerHeight - MENU_EDGE && anchor.top - MENU_GAP - height >= MENU_EDGE
+      ? anchor.top - MENU_GAP - height
+      : below;
+    setPosition({ top, left: Math.max(left, MENU_EDGE) });
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    menuRef.current?.querySelector('[role="menuitem"]')?.focus();
+    const onPointerDown = (event) => {
+      if (menuRef.current?.contains(event.target) || buttonRef.current?.contains(event.target)) return;
+      close(false);
+    };
+    const onViewportChange = () => close(false);
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("touchstart", onPointerDown);
+    window.addEventListener("resize", onViewportChange);
+    window.addEventListener("scroll", onViewportChange, true);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("touchstart", onPointerDown);
+      window.removeEventListener("resize", onViewportChange);
+      window.removeEventListener("scroll", onViewportChange, true);
+    };
+  }, [open, close]);
+
+  function onButtonKeyDown(event) {
+    if (event.key === "ArrowDown" && !open) {
+      event.preventDefault();
+      setOpen(true);
+    } else if (event.key === "Escape" && open) {
+      event.preventDefault();
+      close(true);
+    }
+  }
+
+  function onMenuKeyDown(event) {
+    const items = Array.from(menuRef.current?.querySelectorAll('[role="menuitem"]') || []);
+    const index = items.indexOf(document.activeElement);
+    if (event.key === "Escape" || event.key === "Tab") {
+      event.preventDefault();
+      event.stopPropagation();
+      close(true);
+    } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      const step = event.key === "ArrowDown" ? 1 : -1;
+      items[(index + step + items.length) % items.length]?.focus();
+    } else if (event.key === "Home" || event.key === "End") {
+      event.preventDefault();
+      items[event.key === "Home" ? 0 : items.length - 1]?.focus();
+    }
+  }
+
+  function chooseUnlink() {
+    // Focus the menu button first so the confirmation returns focus to it.
+    close(true);
+    onUnlink();
+  }
+
+  return (
+    <>
+      <button
+        ref={buttonRef}
+        type="button"
+        className="tourism-action-more"
+        aria-label={label}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
+        onClick={() => (open ? close(true) : setOpen(true))}
+        onKeyDown={onButtonKeyDown}
+      >
+        <FiMoreHorizontal aria-hidden="true" />
+      </button>
+      {open ? createPortal(
+        <div
+          ref={menuRef}
+          id={menuId}
+          role="menu"
+          aria-label={label}
+          className="tourism-actions-menu"
+          style={{ top: position.top, left: position.left }}
+          onKeyDown={onMenuKeyDown}
+        >
+          <button type="button" role="menuitem" tabIndex={-1} className="tourism-actions-menu-item is-danger" onClick={chooseUnlink}>
+            Unlink
+          </button>
+        </div>,
+        document.body,
+      ) : null}
+    </>
+  );
+}
+
 function TourismResorts() {
   const navigate = useNavigate();
   const [includeInactive, setIncludeInactive] = useState(false);
@@ -608,10 +728,10 @@ function TourismResorts() {
               <th scope="col">Resort Name</th>
               <th scope="col">Type</th>
               <th scope="col">Location</th>
-              <th scope="col">Tourism Status</th>
+              <th scope="col" className="tourism-col-center">Tourism Status</th>
               <th scope="col">Sanitation Record</th>
               <th scope="col">Permit Status</th>
-              <th scope="col">Action</th>
+              <th scope="col" className="tourism-col-center">Action</th>
             </tr>
           </thead>
           <tbody>
@@ -622,7 +742,7 @@ function TourismResorts() {
                   <td>{resort.resort_name}</td>
                   <td>{resort.type || "—"}</td>
                   <td>{resort.location || "—"}</td>
-                  <td>
+                  <td className="tourism-col-center">
                     <span className={`tourism-resort-status ${resort.is_active ? "active" : "inactive"}`}>
                       {resort.is_active ? "Active" : "Inactive"}
                     </span>
@@ -635,26 +755,26 @@ function TourismResorts() {
                   <td>
                     {linked ? <PermitStatusChip code={linked.permit_status} /> : <span className="tourism-sanitation-unlinked">None</span>}
                   </td>
-                  <td>
+                  <td className="tourism-col-center">
                     <div className="tourism-resort-actions">
                     {linked ? (
                       <>
                         <button type="button" className="tourism-action-primary" onClick={() => viewRecord(linked)}>
                           View sanitation record
                         </button>
-                        <button
-                          type="button"
-                          className="tourism-action-quiet"
-                          onClick={() => { setNotice(""); setUnlinkFor(resort); }}
-                          aria-label={`Unlink ${linked.business_name} from ${resort.resort_name}`}
-                        >
-                          Unlink
-                        </button>
+                        <MoreActionsMenu
+                          resortName={resort.resort_name}
+                          onUnlink={() => { setNotice(""); setUnlinkFor(resort); }}
+                        />
                       </>
                     ) : (
-                      <button type="button" className="tourism-action-primary" onClick={() => { setNotice(""); setLinkFor(resort); }}>
-                        Set up sanitation record
-                      </button>
+                      <>
+                        <button type="button" className="tourism-action-primary" onClick={() => { setNotice(""); setLinkFor(resort); }}>
+                          Set up sanitation record
+                        </button>
+                        {/* Keeps the primary buttons of linked and unlinked rows aligned. */}
+                        <span className="tourism-action-more-slot" aria-hidden="true" />
+                      </>
                     )}
                     </div>
                   </td>

@@ -76,7 +76,7 @@ test("linked and unlinked rows show sanitation record, permit status and actions
   renderPage();
   const linkedRow = (await screen.findByText("Synthetic Cove Resort")).closest("tr");
   const cells = within(linkedRow).getAllByRole("cell").map((cell) => cell.textContent);
-  expect(cells.slice(4)).toEqual(["Linked: Synthetic Cove Est", "Suspended", "View sanitation recordUnlink"]);
+  expect(cells.slice(4)).toEqual(["Linked: Synthetic Cove Est", "Suspended", "View sanitation record"]);
   expect(within(linkedRow).getByText("Suspended")).toHaveClass("permit-status", "suspended");
   const unlinkedRow = screen.getByText("Synthetic Sunset Resort").closest("tr");
   expect(within(unlinkedRow).getAllByRole("cell").map((cell) => cell.textContent).slice(4))
@@ -196,13 +196,15 @@ test("Escape and Cancel close the modal and return focus to the opener", async (
 test("unlink asks for confirmation, sends only the resort, then refreshes", async () => {
   renderPage();
   const row = (await screen.findByText("Synthetic Cove Resort")).closest("tr");
-  fireEvent.click(within(row).getByRole("button", { name: "Unlink Synthetic Cove Est from Synthetic Cove Resort" }));
+  fireEvent.click(within(row).getByRole("button", { name: "More actions for Synthetic Cove Resort" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Unlink" }));
   const dialog = screen.getByRole("dialog");
   expect(dialog).toHaveTextContent(
     "Unlink Synthetic Cove Est from Synthetic Cove Resort? The establishment's inspections, permits and history are not changed.");
   fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
   expect(unlinkTourismResort).not.toHaveBeenCalled();
-  fireEvent.click(within(row).getByRole("button", { name: /^Unlink / }));
+  fireEvent.click(within(row).getByRole("button", { name: "More actions for Synthetic Cove Resort" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Unlink" }));
   unlinkTourismResort.mockResolvedValueOnce({ resort_id: 8, sanitation_establishment: null });
   fetchSanitationTourismResorts.mockResolvedValueOnce([UNLINKED, { ...LINKED, sanitation_establishment: null }]);
   fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Unlink" }));
@@ -215,7 +217,8 @@ test("unlink asks for confirmation, sends only the resort, then refreshes", asyn
 test("unlink 409 not_linked shows the message and refreshes", async () => {
   renderPage();
   const row = (await screen.findByText("Synthetic Cove Resort")).closest("tr");
-  fireEvent.click(within(row).getByRole("button", { name: /^Unlink / }));
+  fireEvent.click(within(row).getByRole("button", { name: "More actions for Synthetic Cove Resort" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Unlink" }));
   unlinkTourismResort.mockRejectedValueOnce(conflict("not_linked", "This Tourism resort is not linked to a Sanitation establishment."));
   fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Unlink" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("This Tourism resort is not linked to a Sanitation establishment.");

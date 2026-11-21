@@ -270,14 +270,18 @@
   font-weight: 700;
 }
 
+/* Active uses the app's success chip colours (as .permit-status.active);
+   Inactive stays neutral grey. */
 .tourism-resort-status.active {
-  background: #e2e8f0;
-  color: #1e293b;
+  background: #dcfce7;
+  color: #15803d;
+  border: 1px solid #86efac;
 }
 
 .tourism-resort-status.inactive {
   background: #f1f5f9;
   color: #64748b;
+  border: 1px solid #cbd5e1;
 }
 
 /* Sanitation record / Permit status / Action columns (Phase 4b-1). */
@@ -287,6 +291,12 @@
 
 .tourism-resorts-table td {
   vertical-align: middle;
+}
+
+/* Tourism Status and Action are centred (header and cells). */
+.tourism-resorts-table th.tourism-col-center,
+.tourism-resorts-table td.tourism-col-center {
+  text-align: center;
 }
 
 .tourism-sanitation-unlinked {
@@ -301,13 +311,28 @@
 
 .tourism-resort-actions {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  justify-content: center;
   align-items: center;
   gap: 4px 6px;
 }
 
 .tourism-resort-actions button {
   white-space: nowrap;
+}
+
+/* Same width for "View sanitation record" and "Set up sanitation record", and an
+   empty slot where linked rows have the More actions button, so every row's
+   buttons line up in the centred column. */
+.tourism-resort-actions .tourism-action-primary {
+  min-width: 182px;
+}
+
+.tourism-action-more-slot {
+  display: inline-block;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 auto;
 }
 
 .tourism-action-primary,
@@ -342,9 +367,69 @@
 
 .tourism-action-primary:focus-visible,
 .tourism-action-quiet:focus-visible,
+.tourism-action-more:focus-visible,
 .tourism-link-candidate:focus-within {
   outline: 2px solid #0d683b;
   outline-offset: 2px;
+}
+
+/* "More actions" button and its menu (rendered in document.body, fixed position). */
+.tourism-action-more {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #475569;
+  font-size: 18px;
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+
+.tourism-action-more:hover,
+.tourism-action-more[aria-expanded="true"] {
+  background: #f1f5f9;
+  color: #0d683b;
+  border-color: #0d683b;
+}
+
+.tourism-actions-menu {
+  position: fixed;
+  z-index: 900;
+  min-width: 140px;
+  padding: 4px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #ffffff;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.16);
+}
+
+.tourism-actions-menu-item {
+  display: block;
+  width: 100%;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #1e293b;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.tourism-actions-menu-item.is-danger {
+  color: #b91c1c;
+}
+
+.tourism-actions-menu-item:hover,
+.tourism-actions-menu-item:focus-visible {
+  background: #fee2e2;
+  outline: none;
 }
 
 /* Link modal and unlink dialog */
