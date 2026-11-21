@@ -206,3 +206,12 @@ venv/Scripts/python.exe -m backend.settings_inspection_checklist_test api.test_s
 ```
 
 Phase 4b (UI) is planned, not started; see PROGRESS.md.
+
+
+## Tourism-Sanitation Phase 4b-1: linking UI (2026-11-21; LOCAL COMMIT ONLY, NOT PUSHED/DEPLOYED)
+
+Frontend only; no backend change, no migration. The Tourism Resorts page (`frontend/src/sanitation/pages/TourismResorts.js`) has columns Resort name / Type / Location / Tourism status / Sanitation record / Permit status / Action. "Set up sanitation record" opens a modal: manual search from 2 characters (debounced, stale responses ignored); already-linked establishments are shown but disabled ("Already linked to <resort>"); a soft, NON-blocking warning for non-resort business types; confirmation checkbox "Linking does not issue a permit or indicate sanitary compliance."; link sends exactly `{establishment_id, confirm: true}`; server 409/404/400 messages are shown in the modal. "Unlink" asks for confirmation and sends `{confirm: true}`. "View sanitation record" navigates to `/sanitation/establishments?search=<name>&establishment=<id>`; a 12-line effect in `EstablishmentRecords.js` opens that record's existing detail modal (loading/filtering unchanged).
+
+`frontend/src/sanitation/utils/permitStatus.js` maps permit-status codes to labels and the existing `.permit-status` chip classes; the labels now exist in two places (also EstablishmentRecords.js), a small duplication to consolidate later. Page tests render inside a router because the page navigates (react-router-dom via the CJS build, same as other suites).
+
+Run the src/sanitation suite with no local dev/demo servers running: under extra load some household/GIS suites hit Jest's 5000 ms default timeout (pre-existing; see PROGRESS.md).
