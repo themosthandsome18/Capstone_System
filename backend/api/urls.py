@@ -64,6 +64,7 @@ from .views.tourism import (
     tourist_record_list,
 )
 from .views.sitios import sanitation_sitio_list
+from .views.sanitation_tourism_resorts import sanitation_tourism_resort_list
 from .views.sanitation import (
     household_barangay_list,
     household_bootstrap_data,
@@ -204,6 +205,7 @@ urlpatterns = [
     path("sanitation/business-types/", sanitation_business_type_list),
     path("sanitation/establishments/", sanitation_establishment_list),
     path("sanitation/establishments/<int:establishment_id>/", sanitation_establishment_detail),
+    path("sanitation/tourism-resorts/", sanitation_tourism_resort_list),
     path("sanitation/establishments/<int:establishment_id>/front-photo/", establishment_front_photo),
     path(
         "sanitation/establishments/<int:establishment_id>/enforcement-stage/",
