@@ -148,3 +148,18 @@ venv/Scripts/python.exe -m backend.settings_inspection_checklist_test
 ```
 
 It owns disposable SQLite files, blocks normal settings/environment-file reads and external connections, and allows only its owned loopback listeners. Its tests include actual migration-graph rehearsal and real HTTP; no production resources are used. Verification counts and browser evidence are in PROGRESS.md. No security or Tourism integration changes are part of this task.
+
+
+## Tourism-Sanitation Phase 1: read-only Tourism Resorts list (2026-11-21; LOCAL COMMIT ONLY, NOT PUSHED/DEPLOYED)
+
+Added `GET /api/sanitation/tourism-resorts/` (`backend/api/views/sanitation_tourism_resorts.py`): read-only (other methods 405), `module_required("sanitation")` so only sanitation and admin roles get 200. Field allowlist: `resort_id`, `resort_name`, `type`, `location`, `is_active`. Placeholder and fallback Resort rows are never returned; active only unless `include_inactive=true`. It does not run Tourism reference seeding and never reads tourist records. The "Establishment Records" sidebar item is now an expandable group: "Establishments" (unchanged route/page) and "Tourism Resorts" (new page, `/sanitation/tourism-resorts`). The page notice reads: "These are resorts registered in the Tourism System. Tourism registration is not a sanitary permit and does not mean the resort passed sanitation."
+
+No migration and no model change, so no new release coupling beyond the existing 0079/0080 one; the unreleased security batch is still on hold. Tourism code, the Resort model, `mobile.py` and `mobile/lib` are untouched. Known caveats: staff-created Resort rows with non-resort types (for example "Private Residence / Others") can appear because `Resort.type` is free text; the fix belongs at the Tourism source (archive or correct them). There are no Sanitation record, permit status or action columns yet.
+
+Focused backend run, from backend/ (isolated, loopback-only HTTP):
+
+```
+venv/Scripts/python.exe -m backend.settings_inspection_checklist_test api.test_sanitation_tourism_resorts
+```
+
+The real-HTTP case needs this runner; `backend.settings_default_users_test` blocks all sockets, so that case fails there by design. Planned phases (NOT started), verification counts and the open backlog are in PROGRESS.md.
