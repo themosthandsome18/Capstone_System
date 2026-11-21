@@ -1,6 +1,6 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { FiInfo, FiRefreshCw, FiX } from "react-icons/fi";
+import { FiInfo, FiPlus, FiRefreshCw, FiX } from "react-icons/fi";
 import {
   fetchSanitationTourismResorts,
   linkTourismResort,
@@ -8,12 +8,56 @@ import {
   unlinkTourismResort,
 } from "../services/sanitationApi";
 import { permitStatusChipClass, permitStatusLabel } from "../utils/permitStatus";
+import { useRecordSession } from "../components/SitioField";
+import { useSanitationData } from "../context/SanitationDataContext";
+import {
+  initialForm,
+  nextEstablishmentForm,
+  sitioSelectionError,
+  submitNewEstablishment,
+  toApiValues,
+  validatePayload,
+} from "../utils/establishmentForm";
+// The shared registration form's styles (also imported by Establishment Records).
+import "./EstablishmentRegistration.css";
+
+// Loaded only when "Create new establishment" is used: the form pulls in the map
+// picker (react-leaflet). Establishment Records imports it statically, so in the
+// app bundle this resolves immediately.
+const RegisterEstablishmentModal = lazy(() => import("../components/RegisterEstablishmentModal"));
 
 export const TOURISM_SOURCE_NOTE =
   "These are resorts registered in the Tourism System. Tourism registration is not a sanitary permit and does not mean the resort passed sanitation.";
 export const LINK_CONFIRMATION_TEXT = "Linking does not issue a permit or indicate sanitary compliance.";
 const SEARCH_MIN = 2;
 const SEARCH_DEBOUNCE_MS = 300;
+// Same names as the server's RESORT_BUSINESS_TYPE_NAMES (candidate search), used
+// only to flag a newly created establishment for the soft non-resort warning.
+const RESORT_BUSINESS_TYPE_NAMES = ["Resort / Picnic Ground", "Pool / Resort"];
+export const CREATED_NOTICE = "Establishment created. Confirm the link below.";
+export const CREATED_LINK_FAILED =
+  "The establishment was created and is in Establishment Records. You can link it here once the problem is resolved.";
+
+// Exact-name comparison only (trimmed, spaces collapsed, case-insensitive). Never similarity.
+function normalizeName(value) {
+  return String(value ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+// Mirrors Establishment Records' getErrorMessage, so a refused create reads the same in both places.
+function formErrorText(requestError) {
+  if (requestError?.details?.detail) {
+    return requestError.details.detail;
+  }
+  if (requestError?.details && typeof requestError.details === "object") {
+    return Object.entries(requestError.details)
+      .map(([field, messages]) => {
+        const text = Array.isArray(messages) ? messages.join(" ") : messages;
+        return `${field}: ${text}`;
+      })
+      .join(" ");
+  }
+  return requestError?.message || "Unable to save establishment.";
+}
 
 // The server's own words for a refused request ({code, detail} or a field error).
 export function apiErrorText(error, fallback = "The request could not be completed.") {
@@ -48,6 +92,105 @@ function useDialogFocus(onEscape) {
   return { dialogRef, onKeyDown };
 }
 
+// "Create new establishment": the shared Register New form in create-only mode.
+// Submission mirrors Establishment Records' handleSubmit (same checks, order and
+// messages). Only the business name is pre-filled; nothing is linked here.
+function CreateEstablishmentForm({ resort, onCancel, onCreated }) {
+  const {
+    businessTypes = [],
+    barangays,
+    establishments = [],
+    createEstablishment,
+    refreshEstablishments,
+  } = useSanitationData();
+  const [form, setForm] = useState(() => ({ ...initialForm, business_name: resort.resort_name || "" }));
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState("");
+  const sessionCurrent = useRecordSession(true, onCancel);
+  const refreshRef = useRef(refreshEstablishments);
+
+  useEffect(() => {
+    // Fresh list for the duplicate-name warning; a failure keeps the loaded list.
+    Promise.resolve(refreshRef.current?.()).catch(() => {});
+  }, []);
+
+  const typedName = normalizeName(form.business_name);
+  const duplicate = typedName
+    ? establishments.find((item) => normalizeName(item.business_name) === typedName) || null
+    : null;
+
+  function updateField(field, value) {
+    setForm((current) => nextEstablishmentForm(current, field, value));
+  }
+
+  async function handleSubmit(event) {
+    const requestCurrent = sessionCurrent.checkpoint();
+    event.preventDefault();
+    if (saving || !requestCurrent()) return;
+    const sitioError = sitioSelectionError(form);
+    if (sitioError) {
+      setFormError(sitioError); return;
+    }
+
+    const values = toApiValues(form);
+    const validationError = validatePayload(values, null);
+
+    if (validationError) {
+      setFormError(validationError);
+      return;
+    }
+
+    setSaving(true);
+    setFormError("");
+
+    try {
+      const created = await submitNewEstablishment(form, createEstablishment);
+      if (!requestCurrent()) return;
+      onCreated(created);
+    } catch (requestError) {
+      if (!requestCurrent()) return;
+      setFormError(formErrorText(requestError));
+    } finally {
+      if (requestCurrent()) setSaving(false);
+    }
+  }
+
+  const notice = (
+    <div className="tourism-create-reference">
+      <p className="tourism-create-source">
+        <strong>From the Tourism System:</strong>{" "}
+        {[resort.resort_name, resort.type, resort.location].filter(Boolean).join(" · ")}
+      </p>
+      <p className="establishment-form-hint">
+        Name taken from the Tourism System. Edit it if the registered business name is different.
+      </p>
+      {duplicate ? (
+        <p className="tourism-link-warning" role="note">
+          An establishment with this name already exists: {duplicate.business_name}. Check the search results before creating another.
+        </p>
+      ) : null}
+    </div>
+  );
+
+  return (
+    <Suspense fallback={<div className="establishment-modal-backdrop" role="status" aria-label="Loading establishment form" />}>
+      <RegisterEstablishmentModal
+        form={form}
+        establishments={establishments}
+        businessTypes={businessTypes}
+        barangays={barangays}
+        saving={saving}
+        formError={formError}
+        editingEstablishment={null}
+        onChange={updateField}
+        onClose={() => { if (!saving) onCancel(); }}
+        onSubmit={handleSubmit}
+        notice={notice}
+      />
+    </Suspense>
+  );
+}
+
 // "Set up sanitation record": manual search, explicit choice, explicit confirmation.
 function LinkEstablishmentModal({ resort, onClose, onLinked, onStale }) {
   const [query, setQuery] = useState("");
@@ -59,14 +202,34 @@ function LinkEstablishmentModal({ resort, onClose, onLinked, onStale }) {
   const [confirmed, setConfirmed] = useState(false);
   const [formError, setFormError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [searchedFor, setSearchedFor] = useState(null); // the query whose search last finished
+  const [createOpen, setCreateOpen] = useState(false);
+  const [created, setCreated] = useState(null); // at most one creation per modal session
   const submittingRef = useRef(false);
   const latestSearch = useRef(0);
   const searchInputRef = useRef(null);
+  const confirmRef = useRef(null);
+  const createButtonRef = useRef(null);
   const { dialogRef, onKeyDown } = useDialogFocus(() => { if (!submittingRef.current) onClose(); });
   const trimmed = query.trim();
-  const selected = results.find((item) => item.id === selectedId) || null;
+  // The newly created establishment stays listed (and marked) even if the search does not return it.
+  const displayResults = useMemo(() => {
+    const marked = results.map((item) => (created && item.id === created.id ? { ...item, isNew: true } : item));
+    return created && !results.some((item) => item.id === created.id) ? [created, ...marked] : marked;
+  }, [results, created]);
+  const selected = displayResults.find((item) => item.id === selectedId) || null;
+  // Offered only after a finished search for the current text, never twice in one session.
+  const canCreate = !created && !submitting && trimmed.length >= SEARCH_MIN
+    && searchState === "done" && searchedFor === trimmed;
 
   useEffect(() => { searchInputRef.current?.focus(); }, []);
+  useEffect(() => { if (created) confirmRef.current?.focus(); }, [created]);
+  const wasCreateOpen = useRef(false);
+  useEffect(() => {
+    // Closing the form without creating returns focus to "Create new establishment".
+    if (wasCreateOpen.current && !createOpen && !created) createButtonRef.current?.focus();
+    wasCreateOpen.current = createOpen;
+  }, [createOpen, created]);
 
   useEffect(() => {
     const requestId = latestSearch.current + 1;
@@ -85,6 +248,7 @@ function LinkEstablishmentModal({ resort, onClose, onLinked, onStale }) {
         if (latestSearch.current !== requestId) return; // a newer search won
         setResults(Array.isArray(rows) ? rows : []);
         setSearchState("done");
+        setSearchedFor(trimmed);
       } catch (error) {
         if (latestSearch.current !== requestId) return;
         setResults([]);
@@ -96,11 +260,32 @@ function LinkEstablishmentModal({ resort, onClose, onLinked, onStale }) {
   }, [trimmed, searchRound]);
 
   useEffect(() => {
-    // A selection that is no longer in the results (or became linked) is dropped.
-    if (selectedId !== null && !results.some((item) => item.id === selectedId && !item.linked_resort)) {
+    // A selection that is no longer listed (or became linked) is dropped.
+    if (selectedId !== null && !displayResults.some((item) => item.id === selectedId && !item.linked_resort)) {
       setSelectedId(null);
     }
-  }, [results, selectedId]);
+  }, [displayResults, selectedId]);
+
+  function handleCreated(record) {
+    const entry = {
+      id: record.id,
+      business_name: record.business_name,
+      business_type: record.business_type_name,
+      barangay: record.barangay,
+      permit_number: record.permit_number,
+      permit_status: record.permit_status,
+      compliance_status: record.compliance_status,
+      is_resort_type: RESORT_BUSINESS_TYPE_NAMES.includes(record.business_type_name),
+      linked_resort: null,
+      isNew: true,
+    };
+    setCreated(entry);
+    setSelectedId(entry.id);
+    setConfirmed(false); // staff still confirm the link explicitly
+    setFormError("");
+    setCreateOpen(false);
+    setSearchRound((round) => round + 1);
+  }
 
   async function handleSubmit(event) {
     event.preventDefault();
@@ -123,30 +308,19 @@ function LinkEstablishmentModal({ resort, onClose, onLinked, onStale }) {
     } catch (error) {
       submittingRef.current = false;
       setSubmitting(false);
-      setFormError(apiErrorText(error));
+      const message = apiErrorText(error);
+      // No retry and no second record: the created establishment stays where it is.
+      setFormError(created && selected.id === created.id ? `${message} ${CREATED_LINK_FAILED}` : message);
       onStale();
       setSearchRound((round) => round + 1);
     }
   }
 
-  let resultsBody = null;
-  if (trimmed.length < SEARCH_MIN) {
-    resultsBody = <p className="tourism-link-hint">Type at least 2 characters to search.</p>;
-  } else if (searchState === "loading") {
-    resultsBody = <p className="tourism-link-hint" role="status">Searching...</p>;
-  } else if (searchState === "error") {
-    resultsBody = <p className="tourism-link-error" role="alert">{searchError}</p>;
-  } else if (searchState === "done" && !results.length) {
-    resultsBody = (
-      <p className="tourism-link-hint">
-        No matching establishment. If this resort is not in Establishment Records yet, add it there first, then link it here.
-      </p>
-    );
-  } else if (results.length) {
-    resultsBody = (
+  function renderCandidates(items) {
+    return (
       <fieldset className="tourism-link-results">
         <legend className="visually-hidden">Establishments</legend>
-        {results.map((item) => {
+        {items.map((item) => {
           const takenBy = item.linked_resort;
           return (
             <label key={item.id} className={`tourism-link-candidate ${takenBy ? "is-disabled" : ""} ${selectedId === item.id ? "is-selected" : ""}`}>
@@ -160,7 +334,10 @@ function LinkEstablishmentModal({ resort, onClose, onLinked, onStale }) {
                 aria-label={item.business_name}
               />
               <span className="tourism-link-candidate-main">
-                <strong>{item.business_name}</strong>
+                <strong>
+                  {item.business_name}
+                  {item.isNew ? <span className="tourism-new-tag">Newly created</span> : null}
+                </strong>
                 <span>{[item.business_type, item.barangay, item.permit_number || "No permit number"].filter(Boolean).join(" · ")}</span>
                 {takenBy ? <em>Already linked to {takenBy.resort_name}</em> : null}
               </span>
@@ -172,7 +349,34 @@ function LinkEstablishmentModal({ resort, onClose, onLinked, onStale }) {
     );
   }
 
+  let resultsBody = null;
+  if (created) {
+    // After a creation the new record stays listed; search status shows above it.
+    resultsBody = (
+      <>
+        {searchState === "loading" ? <p className="tourism-link-hint" role="status">Searching...</p> : null}
+        {searchState === "error" ? <p className="tourism-link-error" role="alert">{searchError}</p> : null}
+        {renderCandidates(displayResults)}
+      </>
+    );
+  } else if (trimmed.length < SEARCH_MIN) {
+    resultsBody = <p className="tourism-link-hint">Type at least 2 characters to search.</p>;
+  } else if (searchState === "loading") {
+    resultsBody = <p className="tourism-link-hint" role="status">Searching...</p>;
+  } else if (searchState === "error") {
+    resultsBody = <p className="tourism-link-error" role="alert">{searchError}</p>;
+  } else if (searchState === "done" && !results.length) {
+    resultsBody = (
+      <p className="tourism-link-hint">
+        No matching establishment was found. Check the spelling, or search by permit number. If it is not registered yet, you can create it below.
+      </p>
+    );
+  } else if (results.length) {
+    resultsBody = renderCandidates(results);
+  }
+
   return (
+    <>
     <div className="establishment-modal-backdrop">
       <form
         ref={dialogRef}
@@ -189,10 +393,13 @@ function LinkEstablishmentModal({ resort, onClose, onLinked, onStale }) {
         <button type="button" className="modal-close-btn" onClick={onClose} disabled={submitting} aria-label="Close">
           <FiX />
         </button>
-        <h2 id="tourism-link-title">Set up sanitation record for {resort.resort_name}</h2>
-        <p id="tourism-link-help" className="tourism-link-help">
-          Search for the existing Sanitation establishment that is this resort, then confirm the link.
-        </p>
+        <header className="tourism-link-header">
+          <span className="tourism-link-eyebrow">Tourism resort</span>
+          <h2 id="tourism-link-title">Set up sanitation record for {resort.resort_name}</h2>
+          <p id="tourism-link-help" className="tourism-link-help">
+            Search for the existing Sanitation establishment that is this resort, then confirm the link.
+          </p>
+        </header>
 
         <label className="tourism-link-search">
           <span>Search establishments by business name or permit number</span>
@@ -203,10 +410,36 @@ function LinkEstablishmentModal({ resort, onClose, onLinked, onStale }) {
             onChange={(event) => setQuery(event.target.value)}
             disabled={submitting}
             autoComplete="off"
+            aria-describedby="tourism-link-search-help"
           />
+          <small id="tourism-link-search-help" className="tourism-link-search-help">
+            Matches any part of a business name or permit number.
+          </small>
         </label>
 
-        {resultsBody}
+        <div className="tourism-link-results-area">{resultsBody}</div>
+
+        {created ? null : (
+          <div className="tourism-create-panel">
+            <button
+              ref={createButtonRef}
+              type="button"
+              className="tourism-action-quiet tourism-create-btn"
+              onClick={() => setCreateOpen(true)}
+              disabled={!canCreate}
+              aria-describedby="tourism-create-hint"
+            >
+              <FiPlus aria-hidden="true" /> Create new establishment
+            </button>
+            <p id="tourism-create-hint" className="tourism-create-hint">
+              {canCreate
+                ? "Not found? You can create the establishment record here, then confirm the link."
+                : "Search first to make sure the establishment is not already registered."}
+            </p>
+          </div>
+        )}
+
+        {created ? <p className="tourism-create-notice" role="status">{CREATED_NOTICE}</p> : null}
 
         {selected && !selected.is_resort_type ? (
           <p className="tourism-link-warning" role="note">
@@ -216,6 +449,7 @@ function LinkEstablishmentModal({ resort, onClose, onLinked, onStale }) {
 
         <label className="tourism-link-confirm">
           <input
+            ref={confirmRef}
             type="checkbox"
             checked={confirmed}
             disabled={submitting}
@@ -226,7 +460,7 @@ function LinkEstablishmentModal({ resort, onClose, onLinked, onStale }) {
 
         {formError ? <p className="tourism-link-error" role="alert">{formError}</p> : null}
 
-        <div className="modal-actions">
+        <div className="modal-actions tourism-link-actions">
           <button type="button" className="cancel-btn" onClick={onClose} disabled={submitting}>Cancel</button>
           <button type="submit" className="save-btn" disabled={submitting}>
             {submitting ? "Linking..." : "Link establishment"}
@@ -234,6 +468,14 @@ function LinkEstablishmentModal({ resort, onClose, onLinked, onStale }) {
         </div>
       </form>
     </div>
+    {createOpen ? (
+      <CreateEstablishmentForm
+        resort={resort}
+        onCancel={() => setCreateOpen(false)}
+        onCreated={handleCreated}
+      />
+    ) : null}
+    </>
   );
 }
 

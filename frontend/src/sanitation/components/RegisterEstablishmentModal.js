@@ -58,6 +58,7 @@ export default function RegisterEstablishmentModal({
   onChange,
   onClose,
   onSubmit,
+  notice = null, // optional extra content under the intro (e.g. Tourism reference); none by default
 }) {
   const modalRef = useRef(null);
   useEffect(() => {
@@ -105,6 +106,7 @@ export default function RegisterEstablishmentModal({
         <h2 id="registration-title">{isEditing ? "Edit Establishment" : "Register New Establishment"}</h2>
 
         <p id="registration-intro" className="establishment-form-hint">Complete the details below, add any supporting information, then review before saving. Business name, owner, business type, barangay and complete address are required.</p>
+        {notice}
         <fieldset className="registration-fields" disabled={saving}>
         <section className="establishment-form-section">
           <h3><span className="registration-step">1</span> Establishment Details</h3>

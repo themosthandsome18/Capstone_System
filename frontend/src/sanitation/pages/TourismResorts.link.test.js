@@ -124,7 +124,7 @@ test("results, disabled already-linked row, empty and error states", async () =>
   expect(screen.getByText("Already linked to Other Resort")).toBeInTheDocument();
   expect(screen.getByRole("radio", { name: "Synthetic Sunset Beach" })).toBeEnabled();
   await searchAndWait("nothing", []);
-  expect(await screen.findByText(/No matching establishment\. If this resort is not in Establishment Records yet, add it there first, then link it here\./)).toBeInTheDocument();
+  expect(await screen.findByText(/No matching establishment was found\. Check the spelling, or search by permit number\. If it is not registered yet, you can create it below\./)).toBeInTheDocument();
   searchEstablishmentCandidates.mockRejectedValueOnce(Object.assign(new Error("x"), { details: { detail: "Search exploded." } }));
   fireEvent.change(screen.getByLabelText(/Search establishments/), { target: { value: "boom" } });
   expect(await screen.findByText("Search exploded.")).toBeInTheDocument();
