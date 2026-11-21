@@ -12,6 +12,12 @@ const STANDARD_REQUIREMENT_NAMES = [
   "Potability of Water Supply - Microbiological Examination",
 ];
 
+// SP and Large have the same requirement list for every business type (client
+// decision, migrations 0077/0078), so this page shows one list. It reads the SP
+// rows, the size a new establishment gets by default (utils/establishmentForm.js).
+// Inspections still load the establishment's own permit size.
+const DISPLAY_PERMIT_SIZE = "sp";
+
 const BUSINESS_TYPE_ORDER = [
   "Water Refilling Station",
   "Agro-industrial Establishment (Poultry / Piggery Farm)",
@@ -31,7 +37,6 @@ const BUSINESS_TYPE_ORDER = [
 function TypesAndRequirements() {
   const { businessTypes, loading, error } = useSanitationData();
   const [selectedTypeId, setSelectedTypeId] = useState("");
-  const [permitSize, setPermitSize] = useState("sp");
 
   const orderedBusinessTypes = useMemo(() => {
     return [...businessTypes].sort((first, second) => {
@@ -72,9 +77,9 @@ function TypesAndRequirements() {
     }
 
     return (selectedType.requirements || []).filter(
-      (requirement) => requirement.permit_size === permitSize
+      (requirement) => requirement.permit_size === DISPLAY_PERMIT_SIZE
     );
-  }, [selectedType, permitSize]);
+  }, [selectedType]);
 
   const standardRequirements = useMemo(() => {
     return STANDARD_REQUIREMENT_NAMES.map((requirementName) =>
@@ -145,23 +150,6 @@ function TypesAndRequirements() {
                     </strong>
                   </p>
                 </div>
-
-                <div className="size-toggle">
-                  <button
-                    type="button"
-                    className={permitSize === "sp" ? "active" : ""}
-                    onClick={() => setPermitSize("sp")}
-                  >
-                    SP (Small)
-                  </button>
-                  <button
-                    type="button"
-                    className={permitSize === "large" ? "active" : ""}
-                    onClick={() => setPermitSize("large")}
-                  >
-                    Large
-                  </button>
-                </div>
               </div>
 
               <div className="requirements-checklist">
@@ -179,15 +167,14 @@ function TypesAndRequirements() {
                   ))
                 ) : (
                   <div className="requirement-row">
-                    <span>No requirements found for this permit size.</span>
+                    <span>No requirements found for this business type.</span>
                   </div>
                 )}
               </div>
 
               <div className="requirements-checklist additional-requirements">
                 <h3>
-                  Additional Requirements for {selectedType.name}{" "}
-                  <small>({permitSize === "sp" ? "SP" : "Large"})</small>
+                  Additional Requirements for {selectedType.name}
                 </h3>
 
                 {additionalRequirements.length ? (
@@ -206,8 +193,7 @@ function TypesAndRequirements() {
 
               <div className="auto-applied-note">
                 <strong>Auto-applied:</strong> When a new establishment is
-                registered with type <b>{selectedType.name}</b>{" "}
-                ({permitSize === "sp" ? "SP" : "Large"}), these{" "}
+                registered with type <b>{selectedType.name}</b>, these{" "}
                 {requirements.length} requirements are automatically loaded into
                 its inspection checklist on a{" "}
                 {formatFrequency(selectedType.inspection_frequency).toLowerCase()}{" "}
