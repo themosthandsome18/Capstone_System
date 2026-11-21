@@ -244,3 +244,10 @@ venv/Scripts/python.exe -m backend.settings_inspection_checklist_test api.test_s
 ```
 
 Phase 4b-3b (the frontend browse list in the link modal) is planned, NOT started; see PROGRESS.md.
+
+
+## Sanitation UI tweaks: Tourism Resorts table and Business Types & Requirements (2026-11-22; LOCAL COMMIT ONLY, NOT PUSHED/DEPLOYED)
+
+Frontend only; no backend change, no migration. Tourism Resorts (`TourismResorts.js`): the Tourism status "Active" chip is green (same colours as the Active permit chip), "Inactive" grey; on linked rows "Unlink" lives in a "More actions" ⋯ menu (`MoreActionsMenu`, rendered into `document.body` with fixed positioning so the table's scroll area cannot clip it) that opens the unchanged unlink confirmation (body `{confirm: true}`); Tourism status and Action columns are centred, and unlinked rows reserve an invisible ⋯ slot so the main buttons line up. Business Types & Requirements (`TypesAndRequirements.js`): the SP (Small)/Large toggle is gone and the page shows the SP list, because SP and Large are identical for every type (migrations 0077/0078); the page is display-only and inspections still use the establishment's own permit size.
+
+REL-20 release blockers found in a partial read-only run (details in PROGRESS.md): Render Auto-Deploy is ON and deploys run `migrate`, so pushing main deploys the held batch immediately; with SEC-NEW-3 production login returns 503 and with SEC-NEW-4 everyone is logged out within 24 hours. Three backend tests fail because of the batch (`test_login_is_not_throttled`, the 0055 rollback test, the Phase 3 link race test on the documented settings). Do not push main until these are resolved.
