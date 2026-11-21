@@ -72,6 +72,52 @@ void main() {
     }
   }
 
+  // Owner-approved classification equivalence; independent client confirmation
+  // is pending. The mobile client consumes real Pool IDs, not a local alias.
+  const poolRequirements = [
+    'Xerox copy of DTI/SEC/CDA',
+    'Barangay Clearance of owner',
+    'Chest X-ray Results (Owner & employees)',
+    'CTC/Cedula of owner and employees',
+    '1x1 picture of owner and employees',
+    'Potability of Water Supply - Physical/Chemical Examination',
+    'Potability of Water Supply - Microbiological Examination',
+    'Trained Lifeguard',
+    'Life Saving Equipment',
+    'First Aid Kit',
+    'Waste Water Treatment Facility',
+  ];
+  for (final size in ['sp', 'large']) {
+    test('owner-approved Pool / Resort $size consumes its own complete catalogue', () async {
+      final result = await responses(
+        {'id': 71, 'business_type': 805, 'permit_size': size},
+        [
+          {'id': 8, 'name': 'Resort / Picnic Ground', 'requirements': []},
+          {
+            'id': 805,
+            'name': 'Pool / Resort',
+            'requirements': [
+              for (final coverage in ['sp', 'large'])
+                for (var i = 0; i < poolRequirements.length; i++)
+                  {
+                    'id': 1000 + (coverage == 'large' ? 100 : 0) + i,
+                    'business_type': 805,
+                    'permit_size': coverage,
+                    'requirement_name': poolRequirements[i],
+                    'is_required': true,
+                  },
+            ],
+          },
+        ],
+      );
+      expect(result.status, InspectionRequirementsStatus.ready);
+      expect(result.context!.businessTypeId, 805);
+      expect(result.context!.permitSize, size);
+      expect(result.context!.requirements.map((row) => row.requirementName), poolRequirements);
+      expect(result.context!.requirements.every((row) => row.businessTypeId == 805 && row.permitSize == size), isTrue);
+    });
+  }
+
   test(
     'authenticated endpoints preserve exact IDs, order, names and optional metadata',
     () async {

@@ -289,7 +289,11 @@ def sanitation_inspection_list(request):
 @module_required("sanitation")
 @transaction.atomic
 def sanitation_inspection_detail(request, inspection_id):
-    inspection = get_object_or_404(SanitaryInspection, pk=inspection_id)
+    inspections = SanitaryInspection.objects.all()
+    if request.method in ("PUT", "PATCH"):
+        # Validate the incoming snapshot against the locked, current saved rows.
+        inspections = inspections.select_for_update()
+    inspection = get_object_or_404(inspections, pk=inspection_id)
 
     if request.method == "GET":
         return Response(SanitaryInspectionSerializer(inspection).data)

@@ -778,9 +778,8 @@ function InspectionFormModal({
   );
 
   // Only the requirements configured for this business type and permit
-  // coverage. A type with none configured (e.g. Ambulant Food Vendor, whose
-  // official requirements are not yet provided) gets an empty checklist, never
-  // a substituted generic list.
+  // coverage. An unconfigured type gets an empty checklist, never a
+  // substituted generic list.
   const defaultRequirements = (selectedType?.requirements || []).filter(
     (requirement) => requirement.permit_size === establishment.permit_size
   );
@@ -791,6 +790,13 @@ function InspectionFormModal({
   const draft = establishment.latestInspection?.is_draft
     ? establishment.latestInspection
     : null;
+  const draftChecks = draft?.checklist_items || [];
+  const savedNames = draftChecks.map((item) => item.requirement_name).sort();
+  const catalogueNames = defaultRequirements.map((item) => item.requirement_name).sort();
+  const draftChecklistDiffers = draft && (
+    savedNames.length !== catalogueNames.length ||
+    savedNames.some((name, index) => name !== catalogueNames[index])
+  );
 
   const { user } = useAuth();
   // An inspection is a record of who carried it out, so it is attributed to
@@ -817,22 +823,25 @@ function InspectionFormModal({
   const [findings, setFindings] = useState(draft?.findings || "");
   const [remarks, setRemarks] = useState(draft?.remarks || "");
   const initialChecks = (() => {
-    const existingChecks = draft?.checklist_items || [];
+    // The saved draft is its own evidence, including an intentionally empty
+    // checklist. Never replace it with today's catalogue or merge same-name
+    // observations: row IDs, exact names and per-item notes belong to that visit.
+    if (draft) {
+      return draftChecks.map((item) => ({
+        ...(item.id == null ? {} : { id: item.id }),
+        requirement_name: item.requirement_name,
+        is_complied: item.is_complied,
+        notes: item.notes ?? "",
+      }));
+    }
 
     // A new inspection starts with nothing ticked: the inspector records what
-    // they observe on this visit, not what the previous status implies. Only a
-    // saved draft restores the ticks the inspector had already made.
-    return defaultRequirements.map((requirement) => {
-      const existing = existingChecks.find(
-        (item) => item.requirement_name === requirement.requirement_name
-      );
-
-      return {
-        requirement_name: requirement.requirement_name,
-        is_complied: existing ? existing.is_complied : false,
-        notes: existing?.notes || "",
-      };
-    });
+    // they observe on this visit, not what the previous status implies.
+    return defaultRequirements.map((requirement) => ({
+      requirement_name: requirement.requirement_name,
+      is_complied: false,
+      notes: "",
+    }));
   })();
 
   const [checks, setChecks] = useState(initialChecks);
@@ -1012,6 +1021,13 @@ function InspectionFormModal({
             <span>{percentage}% complete</span>
           </div>
 
+          {draftChecklistDiffers ? (
+            <p className="inspection-warning">
+              This draft retains its saved checklist, which differs from the current catalogue.
+              No items have been added or removed.
+            </p>
+          ) : null}
+
           {checks.length ? (
             checks.map((item, index) => (
               <label
@@ -1028,7 +1044,9 @@ function InspectionFormModal({
             ))
           ) : (
             <p className="inspection-empty">
-              No requirements configured yet.
+              {draft
+                ? "No checklist items were recorded in this saved draft."
+                : "No requirements configured yet."}
             </p>
           )}
         </div>

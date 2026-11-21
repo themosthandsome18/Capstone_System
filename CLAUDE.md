@@ -129,3 +129,22 @@ venv/Scripts/python.exe -m backend.settings_token_lifecycle_test
 The first uses disposable SQLite and blocks new network connections, with bounded attested local IPC for Windows async tests. The second owns and attests a fresh loopback PostgreSQL cluster and two HTTP worker processes, then stops them. Both derive authentication classes from source syntax without importing normal settings or reading `.env`. HTTP clock/race controls exist only in the isolated harness, never production URLs or settings.
 
 No SEC-NEW-4 migration is required. Eventual deployment immediately rejects existing tokens aged 24 hours or more; password changes invalidate all devices sharing the token. Rollback to stock DRF authentication would restore acceptance of retained expired tokens. SEC-NEW-3 migration 0079 and its production ingress gate remain separate release prerequisites. Production credential login still returns HTTP 503; do not deploy this batch until ingress verification and a separately approved trust configuration/rollout are complete. Local verification receipts are in PROGRESS.md and PROJECT_AUDIT.md.
+
+
+## Inspection draft preservation and Pool / Resort (2026-11-20; LOCAL COMMIT ONLY, NOT PUSHED/DEPLOYED)
+
+Release coupling: 0080 depends on security migration 0079, which exists only in unpushed local security commits (origin/main is
+c7fdb29). This checklist work cannot be released without SEC-NEW-1..4, including the SEC-NEW-3 production login 503 gate, so it is
+ON HOLD with the security batch. Do not reparent 0080 to 0078 (divergent leaves) or cherry-pick without a separate owner decision.
+
+Saved draft checklist rows are historical evidence. React restores saved row IDs, exact names, compliance and notes without catalogue replacement, including duplicates and empty lists. The backend locks the inspection for PUT/PATCH, rejects omitted/renamed/foreign/repeated saved rows, and updates retained rows in place. Unique exact names support older callers; ambiguous duplicates require row IDs. New inspections and explicit new observations still use the current catalogue. Manual overall status remains unchanged. Empty drafts can be saved but the existing nonempty-observation finalization rule remains.
+
+Migration 0080 depends on 0079_login_admission_bucket. It adds only missing Pool / Resort requirements (11 each for SP/Large), preserves existing type attributes/IDs and all visit/renewal history, and aborts on conflicting catalogue data. Its reverse is a no-op. This equivalence is owner-approved; independent Sanitation client confirmation remains pending. Do not manually apply it to production. No Flutter production code or APK change is required for this server catalogue addition alone; an installed APK was not verified.
+
+Safe focused runner from backend/, without normal settings or .env:
+
+```
+venv/Scripts/python.exe -m backend.settings_inspection_checklist_test
+```
+
+It owns disposable SQLite files, blocks normal settings/environment-file reads and external connections, and allows only its owned loopback listeners. Its tests include actual migration-graph rehearsal and real HTTP; no production resources are used. Verification counts and browser evidence are in PROGRESS.md. No security or Tourism integration changes are part of this task.

@@ -1,10 +1,9 @@
 /**
  * Inspection checklist for business types with no configured requirements.
  *
- * A type such as Ambulant Food Vendor has no requirements until the Sanitation
- * Section provides them. The checklist must stay empty for it instead of being
- * filled with a generic list, while types that do have requirements keep
- * loading exactly their configured ones.
+ * These fixtures intentionally include an unconfigured type. Its new-inspection
+ * checklist stays empty instead of receiving a generic list; configured types
+ * load their own rows, while saved drafts retain their recorded observations.
  */
 import React from "react";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -975,5 +974,144 @@ describe("status is always chosen by the inspector", () => {
     expect(
       within(modal).getByText("Choose the inspection status based on your findings.")
     ).toBeTruthy();
+  });
+});
+
+describe("historical draft checklist preservation", () => {
+  const historicalItems = [
+    {
+      id: 901,
+      requirement_name: "  Historical permit copy  ",
+      is_complied: true,
+      notes: "  Signed copy\n  reviewed  ",
+    },
+    {
+      id: 902,
+      requirement_name: "Duplicate historical requirement",
+      is_complied: false,
+      notes: "First recorded observation",
+    },
+    {
+      id: 903,
+      requirement_name: "Duplicate historical requirement",
+      is_complied: true,
+      notes: "Second recorded observation",
+    },
+    {
+      id: 904,
+      requirement_name: "Water Potability Certificate",
+      is_complied: true,
+      notes: "Original item still in catalogue",
+    },
+  ];
+
+  function savedDraft(items = historicalItems, overrides = {}) {
+    return {
+      id: 790,
+      establishment: 702,
+      is_draft: true,
+      inspection_date: "2026-01-05",
+      status_after_inspection: "upcoming",
+      findings: "Recorded draft findings",
+      remarks: "Recorded draft remarks",
+      checklist_items: items.map((item) => ({ ...item })),
+      ...overrides,
+    };
+  }
+
+  async function saveDraftPayload(modal, expectedCalls = 1) {
+    fireEvent.click(within(modal).getByText("Save Draft"));
+    await waitFor(() => expect(mockCtx.updateInspection).toHaveBeenCalledTimes(expectedCalls));
+    return mockCtx.updateInspection.mock.calls[expectedCalls - 1][1];
+  }
+
+  test("reopens exactly the recorded items instead of replacing them with the current catalogue", () => {
+    const restore = withLatestInspection(savedDraft());
+    try {
+      const modal = openInspection("Aqua Station");
+      expect(checklistNames(modal)).toEqual(historicalItems.map((item) => item.requirement_name));
+      expect(checkboxesIn(modal).map((box) => box.checked)).toEqual([true, false, true, true]);
+      expect(within(modal).queryByText("Health Certificate of Staff")).toBeNull();
+      expect(within(modal).getByText(/This draft retains its saved checklist/)).toBeTruthy();
+      expect(statusSelect(modal).value).toBe("upcoming");
+    } finally {
+      restore();
+    }
+  });
+
+  test("saving an older draft retains row IDs, exact names, compliance and per-item notes", async () => {
+    const restore = withLatestInspection(savedDraft());
+    try {
+      const payload = await saveDraftPayload(openInspection("Aqua Station"));
+      expect(mockCtx.updateInspection.mock.calls[0][0]).toBe(790);
+      expect(payload.checklist_items).toEqual(historicalItems);
+      expect(payload.status_after_inspection).toBe("upcoming");
+      expect(payload.is_draft).toBe(true);
+      expect(mockCtx.createInspection).not.toHaveBeenCalled();
+    } finally {
+      restore();
+    }
+  });
+
+  test("duplicate historical names remain distinct when one observation is changed", async () => {
+    const restore = withLatestInspection(savedDraft());
+    try {
+      const modal = openInspection("Aqua Station");
+      const boxes = checkboxesIn(modal);
+      expect(boxes).toHaveLength(historicalItems.length);
+      fireEvent.click(boxes[1]);
+      const payload = await saveDraftPayload(modal);
+      expect(payload.checklist_items).toEqual(historicalItems.map((item, index) => (
+        index === 1 ? { ...item, is_complied: true } : item
+      )));
+      expect(statusSelect(modal).value).toBe("upcoming");
+    } finally {
+      restore();
+    }
+  });
+
+  test("an intentionally empty saved draft stays empty even if requirements now exist", async () => {
+    const restore = withLatestInspection(savedDraft([]));
+    try {
+      const modal = openInspection("Aqua Station");
+      expect(checklistNames(modal)).toEqual([]);
+      expect(within(modal).getByText("No checklist items were recorded in this saved draft.")).toBeTruthy();
+      expect((await saveDraftPayload(modal)).checklist_items).toEqual([]);
+    } finally {
+      restore();
+    }
+  });
+
+  test("save, reload and resave do not append, deduplicate or discard historical observations", async () => {
+    const restore = withLatestInspection(savedDraft());
+    try {
+      const first = await saveDraftPayload(openInspection("Aqua Station"));
+      expect(first.checklist_items).toEqual(historicalItems);
+      cleanup();
+      mockCtx.inspections = [savedDraft(first.checklist_items)];
+      const second = await saveDraftPayload(openInspection("Aqua Station"), 2);
+      expect(second.checklist_items).toEqual(first.checklist_items);
+      expect(second.checklist_items).toHaveLength(historicalItems.length);
+      expect(second.status_after_inspection).toBe("upcoming");
+    } finally {
+      restore();
+    }
+  });
+
+  test("a new visit after a finalized inspection still starts from the current catalogue", async () => {
+    const restore = withLatestInspection(savedDraft(historicalItems, { is_draft: false }));
+    try {
+      const modal = openInspection("Aqua Station");
+      expect(checklistNames(modal)).toEqual(["Water Potability Certificate", "Health Certificate of Staff"]);
+      expect(checkboxesIn(modal).every((box) => !box.checked)).toBe(true);
+      expect(statusSelect(modal).value).toBe("");
+      fireEvent.change(statusSelect(modal), { target: { value: "for_completion" } });
+      const payload = await submittedPayload(modal);
+      expect(payload.checklist_items.every((item) => !Object.hasOwn(item, "id"))).toBe(true);
+      expect(payload.checklist_items.every((item) => item.notes === "")).toBe(true);
+      expect(mockCtx.updateInspection).not.toHaveBeenCalled();
+    } finally {
+      restore();
+    }
   });
 });

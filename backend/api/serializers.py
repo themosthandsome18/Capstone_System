@@ -813,6 +813,11 @@ class SanitaryEstablishmentSerializer(SanitationLocationSerializer):
 
 
 class SanitaryInspectionChecklistItemSerializer(serializers.ModelSerializer):
+    # Writable row identity is used only when retaining a saved draft snapshot.
+    id = serializers.IntegerField(required=False, min_value=1)
+    requirement_name = serializers.CharField(max_length=180, trim_whitespace=False)
+    notes = serializers.CharField(required=False, allow_blank=True, trim_whitespace=False)
+
     class Meta:
         model = SanitaryInspectionChecklistItem
         fields = [
@@ -1199,6 +1204,34 @@ class SanitaryInspectionCreateSerializer(serializers.ModelSerializer):
             "checklist_items",
         ]
 
+    def _retain_draft_rows(self, items, saved):
+        by_id = {row.pk: row for row in saved}
+        by_name = {}
+        for row in saved:
+            by_name.setdefault(row.requirement_name, []).append(row)
+        retained = set()
+        for item in items:
+            row_id = item.get("id")
+            row = by_id.get(row_id) if row_id is not None else None
+            if row_id is not None and row is None:
+                raise serializers.ValidationError({"checklist_items": "Unknown saved checklist row. Reload this draft."})
+            if row_id is None:
+                matches = by_name.get(item["requirement_name"], [])
+                if len(matches) > 1:
+                    raise serializers.ValidationError({"checklist_items": "Repeated saved names require row IDs. Reload this draft."})
+                row = matches[0] if matches else None
+            if row is not None:
+                if row.pk in retained or item["requirement_name"] != row.requirement_name:
+                    raise serializers.ValidationError({"checklist_items": "Saved rows cannot be renamed or repeated. Reload this draft."})
+                retained.add(row.pk)
+                item["id"] = row.pk
+            else:
+                item["requirement_name"] = item["requirement_name"].strip()
+        if retained != set(by_id):
+            raise serializers.ValidationError({"checklist_items": (
+                "Saved checklist rows cannot be omitted. Reload this draft; its historical evidence must be retained."
+            )})
+
     def validate(self, attrs):
         # A finished inspection has to say what it found. Letting the model
         # default fill in "good_standing" would record a compliance judgement
@@ -1222,6 +1255,16 @@ class SanitaryInspectionCreateSerializer(serializers.ModelSerializer):
             )
 
         establishment = attrs.get("establishment", getattr(self.instance, "establishment", None))
+        self._retaining_draft = self.instance is not None and self.instance.is_draft
+        saved = list(self.instance.checklist_items.order_by("id")) if self._retaining_draft else []
+        if "checklist_items" in attrs:
+            if self._retaining_draft:
+                self._retain_draft_rows(attrs["checklist_items"], saved)
+            else:
+                for item in attrs["checklist_items"]:
+                    if "id" in item:
+                        raise serializers.ValidationError({"checklist_items": "Row IDs are only accepted for saved drafts."})
+                    item["requirement_name"] = item["requirement_name"].strip()
         # Metadata-only edits preserve recorded historical evidence. Revalidate
         # any evidence/classification/result change and every draft finalization.
         needs_evidence_check = (
@@ -1239,6 +1282,10 @@ class SanitaryInspectionCreateSerializer(serializers.ModelSerializer):
             # Match the existing CharField whitespace normalization, retaining
             # case and multiplicity instead of merging same-name catalogue IDs.
             applicable = Counter(name.strip() for name in names)
+            if self._retaining_draft and establishment.pk == self.instance.establishment_id:
+                # Existing evidence remains valid for its original visit. This
+                # does not permit inventing another retired name or extra copy.
+                applicable |= Counter(row.requirement_name.strip() for row in saved)
             items = attrs.get("checklist_items")
             if items is None:
                 items = (list(self.instance.checklist_items.values("requirement_name"))
@@ -1278,13 +1325,23 @@ class SanitaryInspectionCreateSerializer(serializers.ModelSerializer):
         instance.save()
 
         if checklist_items is not None:
-            instance.checklist_items.all().delete()
-
-            for item in checklist_items:
-                SanitaryInspectionChecklistItem.objects.create(
-                    inspection=instance,
-                    **item,
-                )
+            if self._retaining_draft:
+                saved = {row.pk: row for row in instance.checklist_items.all()}
+                for item in checklist_items:
+                    row_id = item.pop("id", None)
+                    if row_id is None:
+                        instance.checklist_items.create(**item)
+                    else:
+                        row = saved[row_id]
+                        fields = [field for field in ("is_complied", "notes") if field in item]
+                        for field in fields:
+                            setattr(row, field, item[field])
+                        if fields:
+                            row.save(update_fields=fields)
+            else:
+                instance.checklist_items.all().delete()
+                for item in checklist_items:
+                    SanitaryInspectionChecklistItem.objects.create(inspection=instance, **item)
 
         return instance
 
