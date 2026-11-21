@@ -163,3 +163,18 @@ venv/Scripts/python.exe -m backend.settings_inspection_checklist_test api.test_s
 ```
 
 The real-HTTP case needs this runner; `backend.settings_default_users_test` blocks all sockets, so that case fails there by design. Planned phases (NOT started), verification counts and the open backlog are in PROGRESS.md.
+
+
+## Tourism-Sanitation Phase 2: link storage, migration 0081 (2026-11-21; LOCAL COMMIT ONLY, NOT PUSHED/DEPLOYED)
+
+Migration `0081_sanitary_establishment_tourism_link` depends only on 0080 (plus Django's automatic swappable user dependency). It is additive, nullable and reversible, with no data migration, and changes only `api_sanitaryestablishment`: `tourism_resort` (nullable one-to-one to Resort, PROTECT, related_name `sanitation_establishment`), `tourism_linked_by` (FK to the user model, SET_NULL), `tourism_linked_at`, and CheckConstraint `san_est_tourism_link_provenance` (linked_by/linked_at only while a resort is linked; any future unlink must clear all three together). The Resort model/table is unchanged.
+
+The new fields are NOT exposed by the establishment serializer, the mobile establishment payload or the Tourism Resorts endpoint (key-set tests). Django admin shows them read-only. `sync_seed_resorts` now skips linked resorts (one-line change in a Tourism-owned file; the Tourism owner was informed by the project owner). No endpoint or UI reads or writes the link yet. 0081 inherits the 0079/0080 release coupling; the release stays on hold. Do not apply 0081 to production by hand.
+
+Focused run, from backend/:
+
+```
+venv/Scripts/python.exe -m backend.settings_inspection_checklist_test api.test_sanitary_establishment_tourism_link
+```
+
+The isolated runners do not install `django.contrib.admin`, so admin-dependent tests (for example `test_admin_single_bulk_and_direct_hooks`) error there for that reason only. Verification, the SQLite-only rehearsal and the baseline of two long-standing red tests are in PROGRESS.md.
