@@ -215,3 +215,10 @@ Frontend only; no backend change, no migration. The Tourism Resorts page (`front
 `frontend/src/sanitation/utils/permitStatus.js` maps permit-status codes to labels and the existing `.permit-status` chip classes; the labels now exist in two places (also EstablishmentRecords.js), a small duplication to consolidate later. Page tests render inside a router because the page navigates (react-router-dom via the CJS build, same as other suites).
 
 Run the src/sanitation suite with no local dev/demo servers running: under extra load some household/GIS suites hit Jest's 5000 ms default timeout (pre-existing; see PROGRESS.md).
+
+
+## Tourism-Sanitation Phase 4b-2a: registration form refactor (2026-11-21; LOCAL COMMIT ONLY, NOT PUSHED/DEPLOYED)
+
+REFACTOR ONLY: no behavior change, frontend only, no backend, no migration. `RegisterEstablishmentModal` (Register New and Edit) now lives in `frontend/src/sanitation/components/RegisterEstablishmentModal.js` (default export). The create/validation/payload helpers live in `frontend/src/sanitation/utils/establishmentForm.js`: `initialForm`, `toApiValues`, `buildCreatePayload`, `buildNewPermitState`, `validatePayload(payload, editingEstablishment)`, `validateNewPermit`, `sitioSelectionError`, `nextEstablishmentForm`, `submitNewEstablishment(form, createEstablishment)` (returns the created record), plus `OFFICIAL_MAUBAN_BARANGAYS`, `generatePermitNumber`, `addOneYear`. `EstablishmentRecords.js` (2230 -> 1487 lines) re-exports `OFFICIAL_MAUBAN_BARANGAYS`, `addOneYear`, `generatePermitNumber` so existing importers/tests are unchanged. Edit mode, the `useRecordSession` guard, saving/feedback and the post-create refresh stay in the page.
+
+Note for reuse (4b-2b): the form's styles come from `EstablishmentRegistration.css`, which only the Establishments page imports; another page that renders the form must import it too.
