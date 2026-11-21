@@ -266,3 +266,8 @@ venv/Scripts/python.exe -m backend.settings_inspection_checklist_test api.test_t
 ```
 
 Release: set `TRACKING_CODE_ENCRYPTION_KEY` in Render BEFORE the deploy and keep a safe offline copy (losing it makes every stored copy unreadable). OPEN before release: how to run the command on Render (the free plan may have no Shell). Details in PROGRESS.md.
+
+
+## SAN-25b: single establishment Print with the permanent tracking code (2026-11-22; LOCAL COMMIT ONLY, NOT PUSHED/DEPLOYED)
+
+Frontend only; no backend change, no migration. Needs the SAN-25a backend and `TRACKING_CODE_ENCRYPTION_KEY` (held release batch). The establishment detail panel has one Print (the "Print Owner's Slip" button and the per-row key icon are gone). Print opens the window on the click, then calls `GET /api/sanitation/establishments/<id>/tracking-code/`: 200 prints the record plus the code, a QR whose payload is exactly the plain code, the PRIVATE warning and the app steps; 409 `no_reprintable_code` closes the window and asks to Generate (reset, then print); 503 closes it and offers a record-only print marked "Tracking code not included"; other errors close it and print nothing. "Reset tracking code" (admin/sanitation) confirms first and cannot double submit. React no longer calls the old POST issue endpoint (`fetchOwnerTrackingCode` / `resetOwnerTrackingCode` in `sanitationApi.js`; the backend POST remains until SAN-25d). The code is never kept in state, storage, the URL, the console or a window title. The public verification QR is no longer printed (still on screen). The printout shows the real Business Type and a separate Business Category.
