@@ -68,6 +68,13 @@ SECRET_KEY = config("SECRET_KEY")
 # 503, except under DEBUG, where SECRET_KEY stands in.
 TRACKING_CODE_KEY = config("TRACKING_CODE_KEY", default="").strip()
 
+# Fernet key(s) for the encrypted, reprintable copy of each tracking code
+# (comma-separated; the first one encrypts, all of them decrypt). Separate from
+# TRACKING_CODE_KEY and SECRET_KEY. Read only when a code is issued, printed or
+# reset: without it the site starts normally, printing/reset answer 503 and the
+# portal lookup (which uses the hash) keeps working.
+TRACKING_CODE_ENCRYPTION_KEY = config("TRACKING_CODE_ENCRYPTION_KEY", default="").strip()
+
 DEBUG = bool_config("DEBUG", default=False)
 
 USE_SEED_DATA = bool_config("USE_SEED_DATA", default=False)

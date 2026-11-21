@@ -993,6 +993,10 @@ class SanitaryEstablishment(models.Model):
         blank=True,
         related_name="+",
     )
+    # The same code, Fernet-encrypted with TRACKING_CODE_ENCRYPTION_KEY, so staff
+    # can reprint the slip (SAN-25a). Never in a form, serializer or log
+    # (editable=False keeps it out of ModelForms/admin). NULL: not reprintable.
+    tracking_code_encrypted = models.TextField(null=True, blank=True, editable=False)
 
     # Explicit staff link to the Tourism resort this establishment represents
     # (Tourism-Sanitation Phase 2: storage only; nothing writes or exposes it yet).

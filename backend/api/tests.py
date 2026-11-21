@@ -11683,7 +11683,7 @@ class TrackingCodeGenerateTests(TestCase):
         self.assertIsNone(self.establishment.tracking_code_issued_at)
 
     def test_only_post_is_allowed(self):
-        response = self._client(self.staff).get(self._url())
+        response = self._client(self.staff).put(self._url())
         self.assertEqual(response.status_code, status.HTTP_405_METHOD_NOT_ALLOWED)
 
     def test_an_unknown_establishment_is_404(self):

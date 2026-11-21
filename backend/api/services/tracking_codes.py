@@ -13,6 +13,7 @@ import logging
 import re
 import secrets
 
+from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.utils import timezone
@@ -45,8 +46,57 @@ REQUIREMENTS_BRING_TO_RENEWAL = "Bring at renewal"
 REQUIREMENTS_NOT_CONFIGURED = "No requirements set yet"
 
 
+ENCRYPTION_NOT_CONFIGURED_MESSAGE = (
+    "Tracking code encryption is not configured on the server "
+    "(TRACKING_CODE_ENCRYPTION_KEY is missing or invalid)."
+)
+
+
 class TrackingCodeNotConfigured(Exception):
     """TRACKING_CODE_KEY is missing and DEBUG is off."""
+
+
+class TrackingCodeEncryptionNotConfigured(Exception):
+    """TRACKING_CODE_ENCRYPTION_KEY is missing or not a valid Fernet key list."""
+
+
+class TrackingCodeUnreadable(Exception):
+    """The stored copy cannot be decrypted with any configured key."""
+
+
+def _encryption_cipher():
+    """MultiFernet over TRACKING_CODE_ENCRYPTION_KEY (comma-separated; the first
+    key encrypts). Read on every call, never at import, so a missing key never
+    stops the site from starting. There is no plaintext fallback."""
+    raw = getattr(settings, "TRACKING_CODE_ENCRYPTION_KEY", "") or ""
+    keys = [part.strip() for part in str(raw).split(",")]
+    if not raw.strip() or any(not key for key in keys):
+        raise TrackingCodeEncryptionNotConfigured()
+    try:
+        return MultiFernet([Fernet(key) for key in keys])
+    except (ValueError, TypeError):
+        # Never echo the configured value.
+        raise TrackingCodeEncryptionNotConfigured() from None
+
+
+def encryption_configured():
+    try:
+        _encryption_cipher()
+    except TrackingCodeEncryptionNotConfigured:
+        return False
+    return True
+
+
+def encrypt_tracking_code(code):
+    return _encryption_cipher().encrypt(code.encode("ascii")).decode("ascii")
+
+
+def decrypt_tracking_code(token):
+    cipher = _encryption_cipher()
+    try:
+        return cipher.decrypt(str(token).encode("ascii")).decode("ascii")
+    except (InvalidToken, UnicodeError, ValueError):
+        raise TrackingCodeUnreadable() from None
 
 
 def tracking_code_key():
@@ -222,20 +272,28 @@ def _unique_names(names):
     return unique
 
 
-def issue_tracking_code(establishment_id, user):
+def issue_tracking_code(establishment_id, user, require_encryption=False):
     """Give the establishment a new code and return (establishment, code).
 
     The old code stops working at once. The row is locked while it is
     replaced; if two staff print at the same moment, the last slip wins.
-    Raises SanitaryEstablishment.DoesNotExist and TrackingCodeNotConfigured.
+    The hash and the encrypted copy are written together in one transaction.
+    Without a working encryption key the copy is cleared (the code is then not
+    reprintable), unless require_encryption is set, which raises instead.
+    Raises SanitaryEstablishment.DoesNotExist, TrackingCodeNotConfigured and
+    TrackingCodeEncryptionNotConfigured.
     """
     key = tracking_code_key()
     if key is None:
         raise TrackingCodeNotConfigured()
+    reprintable = encryption_configured()
+    if require_encryption and not reprintable:
+        raise TrackingCodeEncryptionNotConfigured()
 
     for _ in range(_GENERATE_ATTEMPTS):
         code = new_tracking_code()
         digest = hash_tracking_code(normalize_tracking_code(code), key)
+        encrypted = encrypt_tracking_code(code) if reprintable else None
         try:
             with transaction.atomic():
                 establishment = (
@@ -244,12 +302,14 @@ def issue_tracking_code(establishment_id, user):
                     .get(pk=establishment_id)
                 )
                 establishment.tracking_code_hash = digest
+                establishment.tracking_code_encrypted = encrypted
                 establishment.tracking_code_issued_at = timezone.now()
                 establishment.tracking_code_issued_by = user
                 # Not updated_at: printing a slip does not edit the record.
                 establishment.save(
                     update_fields=[
                         "tracking_code_hash",
+                        "tracking_code_encrypted",
                         "tracking_code_issued_at",
                         "tracking_code_issued_by",
                     ]
@@ -259,3 +319,21 @@ def issue_tracking_code(establishment_id, user):
             # Another establishment already has this code; draw again.
             continue
     raise RuntimeError("Could not draw an unused tracking code.")
+
+
+def reprintable_tracking_code(establishment):
+    """The establishment's current code from its encrypted copy, or None when
+    there is no copy or the copy does not match the current hash (a legacy or
+    stale copy is never printed). Raises TrackingCodeNotConfigured,
+    TrackingCodeEncryptionNotConfigured and TrackingCodeUnreadable."""
+    key = tracking_code_key()
+    if key is None:
+        raise TrackingCodeNotConfigured()
+    _encryption_cipher()  # a missing key is reported even when there is nothing to print
+    if not establishment.tracking_code_encrypted or not establishment.tracking_code_hash:
+        return None
+    code = decrypt_tracking_code(establishment.tracking_code_encrypted)
+    body = normalize_tracking_code(code)
+    if not body or not hmac.compare_digest(hash_tracking_code(body, key), establishment.tracking_code_hash):
+        return None
+    return code

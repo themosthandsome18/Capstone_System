@@ -84,6 +84,7 @@ from .views.sanitation import (
     sanitation_establishment_detail,
     sanitation_establishment_enforcement_stage,
     sanitation_establishment_tracking_code,
+    sanitation_establishment_tracking_code_reset,
     sanitation_establishment_list,
     sanitation_inspection_detail,
     sanitation_inspection_list,
@@ -222,6 +223,10 @@ urlpatterns = [
     path(
         "sanitation/establishments/<int:establishment_id>/tracking-code/",
         sanitation_establishment_tracking_code,
+    ),
+    path(
+        "sanitation/establishments/<int:establishment_id>/tracking-code/reset/",
+        sanitation_establishment_tracking_code_reset,
     ),
     path("sanitation/inspections/", sanitation_inspection_list),
     path("sanitation/inspections/<int:inspection_id>/", sanitation_inspection_detail),

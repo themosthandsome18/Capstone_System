@@ -51,9 +51,13 @@ from api.services.establishment_retention import (
 from api.services.enforcement import issue_enforcement_stage
 from api.services.household import build_household_dashboard_payload
 from api.services.tracking_codes import (
+    ENCRYPTION_NOT_CONFIGURED_MESSAGE,
     NOT_CONFIGURED_MESSAGE,
+    TrackingCodeEncryptionNotConfigured,
     TrackingCodeNotConfigured,
+    TrackingCodeUnreadable,
     issue_tracking_code,
+    reprintable_tracking_code,
 )
 from api.services.sanitation import (
     advance_renewal_stage,
@@ -199,49 +203,143 @@ def sanitation_establishment_enforcement_stage(request, establishment_id):
     })
 
 
-@api_view(["POST"])
-@module_required("sanitation")
-def sanitation_establishment_tracking_code(request, establishment_id):
-    """Issue the owner's private tracking code for the Owner's Slip.
+def _tracking_no_store(view):
+    """Cache-Control: no-store on every answer, including DRF's own 401/403/405."""
 
-    The plain code is in this answer only; the server keeps its hash. A new
-    code replaces the old one, which stops working at once.
-    """
-    try:
-        establishment, code = issue_tracking_code(establishment_id, request.user)
-    except SanitaryEstablishment.DoesNotExist:
-        return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
-    except TrackingCodeNotConfigured:
-        return Response(
-            {"detail": NOT_CONFIGURED_MESSAGE},
-            status=status.HTTP_503_SERVICE_UNAVAILABLE,
-        )
+    @wraps(view)
+    def wrapped(request, *args, **kwargs):
+        response = view(request, *args, **kwargs)
+        response["Cache-Control"] = "no-store"
+        return response
 
+    return wrapped
+
+
+def _slip_payload(establishment, code):
+    return {
+        "tracking_code": code,
+        "issued_at": (
+            timezone.localtime(establishment.tracking_code_issued_at).isoformat()
+            if establishment.tracking_code_issued_at else None
+        ),
+        "issued_by": staff_display_name(establishment.tracking_code_issued_by),
+        "establishment": {
+            "id": establishment.id,
+            "business_name": establishment.business_name,
+            "permit_number": establishment.permit_number,
+            "business_type_name": establishment.business_type.name,
+            "barangay": establishment.barangay,
+        },
+    }
+
+
+def _tracking_log(request, establishment, what):
+    # The label names the establishment only; never the code or its copy.
     log_activity(
         request,
         MODULE_SANITATION,
         ACTION_UPDATE,
         establishment,
-        label=f"Owner's tracking code issued: {establishment.business_name}"[:255],
+        label=f"Owner's tracking code {what}: {establishment.business_name}"[:255],
         record_id=establishment.pk,
     )
 
-    response = Response(
-        {
-            "tracking_code": code,
-            "issued_at": timezone.localtime(establishment.tracking_code_issued_at).isoformat(),
-            "issued_by": staff_display_name(request.user),
-            "establishment": {
-                "id": establishment.id,
-                "business_name": establishment.business_name,
-                "permit_number": establishment.permit_number,
-                "business_type_name": establishment.business_type.name,
-                "barangay": establishment.barangay,
-            },
-        }
-    )
-    response["Cache-Control"] = "no-store"
-    return response
+
+def _not_configured(message):
+    return Response({"detail": message}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+
+
+@_tracking_no_store
+@api_view(["GET", "POST"])
+@module_required("sanitation")
+def sanitation_establishment_tracking_code(request, establishment_id):
+    """The owner's private tracking code for the Owner's Slip.
+
+    POST issues a new code (the old one stops working at once). The server
+    keeps its hash, plus an encrypted copy when TRACKING_CODE_ENCRYPTION_KEY
+    works, so GET can return the same code again for reprinting. GET answers
+    409 no_reprintable_code when there is no usable copy (never issued, issued
+    before SAN-25a or without the key): issue or reset the code instead.
+    """
+    if request.method == "GET":
+        try:
+            establishment = SanitaryEstablishment.objects.select_related(
+                "business_type", "tracking_code_issued_by"
+            ).get(pk=establishment_id)
+        except SanitaryEstablishment.DoesNotExist:
+            return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
+        try:
+            code = reprintable_tracking_code(establishment)
+        except TrackingCodeNotConfigured:
+            return _not_configured(NOT_CONFIGURED_MESSAGE)
+        except TrackingCodeEncryptionNotConfigured:
+            return _not_configured(ENCRYPTION_NOT_CONFIGURED_MESSAGE)
+        except TrackingCodeUnreadable:
+            return Response(
+                {
+                    "code": "encryption_key_mismatch",
+                    "detail": (
+                        "The stored tracking code cannot be read with the configured "
+                        "TRACKING_CODE_ENCRYPTION_KEY. Check the key; reset the code only "
+                        "if the key was lost."
+                    ),
+                },
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+        if code is None:
+            return Response(
+                {
+                    "code": "no_reprintable_code",
+                    "detail": (
+                        "This establishment has no reprintable tracking code. "
+                        "Reset the code to print a new Owner's Slip."
+                    ),
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+        _tracking_log(request, establishment, "viewed for printing")
+        return Response(_slip_payload(establishment, code))
+
+    try:
+        establishment, code = issue_tracking_code(establishment_id, request.user)
+    except SanitaryEstablishment.DoesNotExist:
+        return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
+    except TrackingCodeNotConfigured:
+        return _not_configured(NOT_CONFIGURED_MESSAGE)
+
+    _tracking_log(request, establishment, "issued")
+    payload = _slip_payload(establishment, code)
+    payload["issued_by"] = staff_display_name(request.user)
+    # Additive: whether this code can be printed again later (GET).
+    payload["reprintable"] = bool(establishment.tracking_code_encrypted)
+    return Response(payload)
+
+
+@_tracking_no_store
+@api_view(["POST"])
+@module_required("sanitation")
+def sanitation_establishment_tracking_code_reset(request, establishment_id):
+    """Explicit staff reset: a new permanent code replaces the old one, which
+    stops working at once. Body {"confirm": true} (the JSON value true only).
+    The new code is in this answer; afterwards GET reprints it."""
+    if not isinstance(request.data, dict) or request.data.get("confirm") is not True:
+        return Response(
+            {"detail": "Confirm the reset by sending {\"confirm\": true}."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    try:
+        establishment, code = issue_tracking_code(establishment_id, request.user, require_encryption=True)
+    except SanitaryEstablishment.DoesNotExist:
+        return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
+    except TrackingCodeNotConfigured:
+        return _not_configured(NOT_CONFIGURED_MESSAGE)
+    except TrackingCodeEncryptionNotConfigured:
+        return _not_configured(ENCRYPTION_NOT_CONFIGURED_MESSAGE)
+
+    _tracking_log(request, establishment, "reset")
+    payload = _slip_payload(establishment, code)
+    payload["issued_by"] = staff_display_name(request.user)
+    return Response(payload)
 
 
 def staff_display_name(user):
