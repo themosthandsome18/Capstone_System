@@ -178,3 +178,18 @@ venv/Scripts/python.exe -m backend.settings_inspection_checklist_test api.test_s
 ```
 
 The isolated runners do not install `django.contrib.admin`, so admin-dependent tests (for example `test_admin_single_bulk_and_direct_hooks`) error there for that reason only. Verification, the SQLite-only rehearsal and the baseline of two long-standing red tests are in PROGRESS.md.
+
+
+## Tourism-Sanitation Phase 3: explicit link/unlink endpoints (2026-11-21; LOCAL COMMIT ONLY, NOT PUSHED/DEPLOYED)
+
+Backend only, no migration. `POST /api/sanitation/tourism-resorts/<resort_id>/link/` (body `{"establishment_id": <int>, "confirm": true}`) and `POST /api/sanitation/tourism-resorts/<resort_id>/unlink/` (body `{"confirm": true}`), sanitation and admin only (`module_required("sanitation")`). `confirm` must be the JSON value true; anything else is 400. Only a visible resort (not placeholder/fallback; active or inactive) and an existing establishment can be linked; otherwise 404. Conflicts return 409 with `code` `already_linked`, `resort_already_linked`, `establishment_already_linked`, `not_linked`, or `busy` (SQLite "database is locked" only).
+
+Each request is one transaction: lock the resort, then the establishment; then one conditional `QuerySet.update()` that writes only `tourism_resort`, `tourism_linked_by`, `tourism_linked_at` (link) or clears all three together (unlink). It never calls the model's `save()` override and runs no permit/compliance logic; `updated_at` is intentionally unchanged. `IntegrityError` is caught outside the atomic block and mapped to 409. One ActivityLog entry per link/unlink via `log_activity`. The Tourism Resorts list now returns `sanitation_establishment`: null or `{id, business_name, compliance_status, permit_status, linked_at}`, read from Sanitation data only.
+
+By design: any business type may be linked (staff judgment; Phase 4's picker will show the type and a soft warning for non-resort types). `SanitaryEstablishment` has no archived/inactive flag; an establishment in any compliance, permit or enforcement state can be linked and none of those values change. Focused run, from backend/:
+
+```
+venv/Scripts/python.exe -m backend.settings_inspection_checklist_test api.test_sanitation_tourism_resort_link
+```
+
+Its real concurrent-request test must not let client threads touch the database (Windows then cannot delete the disposable test DB). Verification and limits are in PROGRESS.md.
