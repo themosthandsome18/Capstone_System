@@ -65,6 +65,7 @@ from .views.tourism import (
 )
 from .views.sitios import sanitation_sitio_list
 from .views.sanitation_tourism_resorts import (
+    sanitation_tourism_establishment_candidates,
     sanitation_tourism_resort_link,
     sanitation_tourism_resort_list,
     sanitation_tourism_resort_unlink,
@@ -210,6 +211,7 @@ urlpatterns = [
     path("sanitation/establishments/", sanitation_establishment_list),
     path("sanitation/establishments/<int:establishment_id>/", sanitation_establishment_detail),
     path("sanitation/tourism-resorts/", sanitation_tourism_resort_list),
+    path("sanitation/tourism-resorts/establishment-candidates/", sanitation_tourism_establishment_candidates),
     path("sanitation/tourism-resorts/<int:resort_id>/link/", sanitation_tourism_resort_link),
     path("sanitation/tourism-resorts/<int:resort_id>/unlink/", sanitation_tourism_resort_unlink),
     path("sanitation/establishments/<int:establishment_id>/front-photo/", establishment_front_photo),

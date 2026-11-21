@@ -8,6 +8,7 @@ says nothing about sanitation compliance.
 """
 from django.core.exceptions import ObjectDoesNotExist
 from django.db import IntegrityError, OperationalError, connection, transaction
+from django.db.models import Q
 from django.utils import timezone
 from rest_framework import serializers, status
 from rest_framework.decorators import api_view
@@ -219,3 +220,71 @@ def sanitation_tourism_resort_unlink(request, resort_id):
     except OperationalError as error:
         return busy_or_raise(error)
     return Response({"resort_id": resort.pk, "sanitation_establishment": None})
+
+
+# ---------------------------------------------------------------------------
+# Establishment candidates for the link picker (Phase 4a): manual search only
+# ---------------------------------------------------------------------------
+
+# The Sanitation business types that represent resorts. Used only to flag a
+# result for the picker's soft warning; it never filters or ranks results.
+RESORT_BUSINESS_TYPE_NAMES = frozenset({"Resort / Picnic Ground", "Pool / Resort"})
+CANDIDATE_QUERY_MIN = 2
+CANDIDATE_LIMIT_DEFAULT = 20
+CANDIDATE_LIMIT_MAX = 50
+
+
+class EstablishmentCandidateSerializer(serializers.ModelSerializer):
+    """Explicit allowlist. Never owner name, contact, address, coordinates,
+    account, tracking code, photos, inspections or renewals."""
+
+    business_type = serializers.CharField(source="business_type.name", read_only=True)
+    is_resort_type = serializers.SerializerMethodField()
+    linked_resort = serializers.SerializerMethodField()
+
+    class Meta:
+        model = SanitaryEstablishment
+        fields = ["id", "business_name", "business_type", "barangay", "permit_number", "permit_status",
+                  "compliance_status", "is_resort_type", "linked_resort"]
+        read_only_fields = fields
+
+    def get_is_resort_type(self, establishment):
+        return establishment.business_type.name in RESORT_BUSINESS_TYPE_NAMES
+
+    def get_linked_resort(self, establishment):
+        resort = establishment.tourism_resort
+        return None if resort is None else {"resort_id": resort.pk, "resort_name": resort.resort_name}
+
+
+class CandidateQuerySerializer(serializers.Serializer):
+    # Only these two parameters are read; anything else (e.g. a resort id or
+    # name) is ignored, so the search can never be driven by a resort.
+    q = serializers.CharField(required=True, allow_blank=True, trim_whitespace=True, error_messages={
+        "required": f"Type at least {CANDIDATE_QUERY_MIN} characters to search.",
+    })
+    limit = serializers.IntegerField(required=False, min_value=1)
+
+    def validate_q(self, value):
+        if len(value) < CANDIDATE_QUERY_MIN:
+            raise serializers.ValidationError(f"Type at least {CANDIDATE_QUERY_MIN} characters to search.")
+        return value
+
+
+@api_view(["GET"])
+@module_required("sanitation")
+def sanitation_tourism_establishment_candidates(request):
+    params = CandidateQuerySerializer(data={
+        key: request.query_params[key] for key in ("q", "limit") if key in request.query_params
+    })
+    params.is_valid(raise_exception=True)
+    text = params.validated_data["q"]
+    limit = min(params.validated_data.get("limit", CANDIDATE_LIMIT_DEFAULT), CANDIDATE_LIMIT_MAX)
+    # Plain case-insensitive "contains" on business name and permit number only:
+    # no ranking, no similarity, no automatic matching.
+    candidates = (SanitaryEstablishment.objects
+                  .filter(Q(business_name__icontains=text) | Q(permit_number__icontains=text))
+                  .select_related("business_type", "tourism_resort")
+                  .only("id", "business_name", "barangay", "permit_number", "permit_status", "compliance_status",
+                        "business_type__name", "tourism_resort__resort_id", "tourism_resort__resort_name")
+                  .order_by("business_name", "id")[:limit])
+    return Response(EstablishmentCandidateSerializer(candidates, many=True).data)
