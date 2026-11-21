@@ -19,7 +19,8 @@ from api.models import (
 )
 
 URL = "/api/sanitation/tourism-resorts/"
-ALLOWED_KEYS = {"resort_id", "resort_name", "type", "location", "is_active"}
+# Phase 3 added the linked-establishment summary (null when not linked).
+ALLOWED_KEYS = {"resort_id", "resort_name", "type", "location", "is_active", "sanitation_establishment"}
 FORBIDDEN_KEYS = {
     "user", "images", "image_key", "with_mayors_permit", "tourism_rating", "monthly_arrivals",
     "yearly_arrivals", "review_count", "itinerary_ids", "is_placeholder", "is_fallback",
@@ -93,7 +94,7 @@ class SanitationTourismResortTests(TourismResortFixture, TestCase):
             self.assertFalse(FORBIDDEN_KEYS & set(row))
         self.assertEqual(dict(response.data[0]), {
             "resort_id": 902, "resort_name": "Synthetic Alpha Beach", "type": "Camping Resort",
-            "location": "Synthetic location 902", "is_active": True,
+            "location": "Synthetic location 902", "is_active": True, "sanitation_establishment": None,
         })
 
     def test_include_inactive_toggle_never_returns_placeholder_or_fallback(self):

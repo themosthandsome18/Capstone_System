@@ -42,7 +42,9 @@ MOBILE_KEYS = {
     "open_complaints", "owner_name", "permit_expiry_date", "permit_issued_date", "permit_number", "permit_size",
     "permit_status", "permit_status_label", "sitio", "sitio_reference", "sitio_source",
 }
-TOURISM_RESORT_KEYS = {"resort_id", "resort_name", "type", "location", "is_active"}
+# Phase 3 deliberately added the minimal linked-establishment summary to this endpoint.
+TOURISM_RESORT_KEYS = {"resort_id", "resort_name", "type", "location", "is_active", "sanitation_establishment"}
+LINK_SUMMARY_KEYS = {"id", "business_name", "compliance_status", "permit_status", "linked_at"}
 LINK_FIELDS = ("tourism_resort", "tourism_linked_by", "tourism_linked_at")
 
 
@@ -133,6 +135,8 @@ class TourismLinkStorageTests(LinkFixture, TestCase):
         client.credentials(HTTP_AUTHORIZATION="Token " + Token.objects.create(user=self.staff).key)
         rows = client.get("/api/sanitation/tourism-resorts/").data
         self.assertTrue(rows and all(set(item) == TOURISM_RESORT_KEYS for item in rows))
+        linked = next(item for item in rows if item["resort_id"] == self.resort.pk)["sanitation_establishment"]
+        self.assertEqual(set(linked), LINK_SUMMARY_KEYS)  # never linked_by/user
 
     def test_seeder_keeps_linked_non_seed_resorts(self):
         self.link(self.first, self.resort)

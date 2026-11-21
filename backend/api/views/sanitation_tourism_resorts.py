@@ -1,34 +1,221 @@
-"""Sanitation's read-only list of resorts registered in the Tourism System.
+"""Sanitation's view of resorts registered in the Tourism System, and the explicit staff link.
 
-Phase 1 only: nothing here links, creates or changes a Resort or a Sanitation
-establishment. Tourism registration is not a sanitary permit and says nothing
-about sanitation compliance, so no Tourism permit/compliance field is exposed.
+Phase 1: read-only list. Phase 3: link/unlink one Tourism resort to one existing
+Sanitation establishment, only by an explicit, confirmed staff action. Nothing here
+matches by name, creates establishments, or touches permits, compliance, inspections,
+renewals or any business field. Tourism registration is not a sanitary permit and
+says nothing about sanitation compliance.
 """
-from rest_framework import serializers
+from django.core.exceptions import ObjectDoesNotExist
+from django.db import IntegrityError, OperationalError, connection, transaction
+from django.utils import timezone
+from rest_framework import serializers, status
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
-from api.models import Resort
+from api.models import ACTION_UPDATE, MODULE_SANITATION, Resort, SanitaryEstablishment
 from api.permissions import module_required
+from api.services.activity import log_activity, shorten_label
+
+
+def visible_resorts():
+    # Import-made placeholders and the fallback bucket are not real resorts.
+    return Resort.objects.filter(is_placeholder=False, is_fallback=False)
+
+
+def linked_summary(establishment):
+    """The only Sanitation data shown next to a resort, read from the establishment itself."""
+    if establishment is None:
+        return None
+    return {
+        "id": establishment.pk,
+        "business_name": establishment.business_name,
+        "compliance_status": establishment.compliance_status,
+        "permit_status": establishment.permit_status,
+        "linked_at": serializers.DateTimeField().to_representation(establishment.tourism_linked_at),
+    }
 
 
 class SanitationTourismResortSerializer(serializers.ModelSerializer):
     """Explicit allowlist. Never add owner account, photos, ratings, arrivals,
     itinerary, the Mayor's-permit flag or anything from tourist records."""
 
+    sanitation_establishment = serializers.SerializerMethodField()
+
     class Meta:
         model = Resort
-        fields = ["resort_id", "resort_name", "type", "location", "is_active"]
+        fields = ["resort_id", "resort_name", "type", "location", "is_active", "sanitation_establishment"]
         read_only_fields = fields
+
+    def get_sanitation_establishment(self, resort):
+        try:
+            return linked_summary(resort.sanitation_establishment)
+        except ObjectDoesNotExist:
+            return None
+
+
+RESORT_FIELDS = ["resort_id", "resort_name", "type", "location", "is_active"]
+SUMMARY_FIELDS = [f"sanitation_establishment__{name}" for name in (
+    "id", "business_name", "compliance_status", "permit_status", "tourism_linked_at", "tourism_resort",
+)]
 
 
 @api_view(["GET"])
 @module_required("sanitation")
 def sanitation_tourism_resort_list(request):
-    # Import-made placeholders and the fallback bucket are not real resorts.
     # No reference seeding is triggered here: the Tourism seeder can add/delete resorts.
-    resorts = Resort.objects.filter(is_placeholder=False, is_fallback=False)
+    resorts = visible_resorts()
     if request.query_params.get("include_inactive", "").strip().lower() != "true":
         resorts = resorts.filter(is_active=True)
-    resorts = resorts.only(*SanitationTourismResortSerializer.Meta.fields).order_by("resort_name", "resort_id")
+    resorts = (resorts.select_related("sanitation_establishment")
+               .only(*RESORT_FIELDS, *SUMMARY_FIELDS)
+               .order_by("resort_name", "resort_id"))
     return Response(SanitationTourismResortSerializer(resorts, many=True).data)
+
+
+# ---------------------------------------------------------------------------
+# Explicit link / unlink (Phase 3)
+# ---------------------------------------------------------------------------
+
+class LiteralTrueField(serializers.Field):
+    """Accepts only the JSON value true (not "true", 1 or "yes")."""
+
+    default_error_messages = {"invalid": 'Confirmation required: send "confirm": true.'}
+
+    def to_internal_value(self, data):
+        if data is not True:
+            self.fail("invalid")
+        return True
+
+    def to_representation(self, value):
+        return value
+
+
+class ConfirmSerializer(serializers.Serializer):
+    confirm = LiteralTrueField(error_messages={"required": 'Confirmation required: send "confirm": true.'})
+
+
+class LinkSerializer(ConfirmSerializer):
+    establishment_id = serializers.IntegerField(min_value=1)
+
+
+class LinkConflict(Exception):
+    def __init__(self, code, detail, **extra):
+        super().__init__(detail)
+        self.body = {"code": code, "detail": detail, **extra}
+
+
+RESORT_TAKEN = "This Tourism resort is already linked to another Sanitation establishment. Unlink it first."
+ESTABLISHMENT_TAKEN = "This Sanitation establishment is already linked to another Tourism resort. Unlink it first."
+SAME_PAIR = "This Tourism resort is already linked to this Sanitation establishment."
+NOT_LINKED = "This Tourism resort is not linked to a Sanitation establishment."
+BUSY = "Another change to this link is in progress. Reload and try again."
+
+
+def link_conflict(resort, establishment):
+    """Pre-check on locked rows. The conditional update and the database unique
+    constraint below remain the backstop if this is ever bypassed."""
+    if establishment.tourism_resort_id == resort.pk:
+        return LinkConflict("already_linked", SAME_PAIR)
+    holder = (SanitaryEstablishment.objects.filter(tourism_resort=resort).exclude(pk=establishment.pk)
+              .only("id", "business_name").first())
+    if holder is not None:
+        return LinkConflict("resort_already_linked", RESORT_TAKEN,
+                            establishment={"id": holder.pk, "business_name": holder.business_name})
+    if establishment.tourism_resort_id is not None:
+        other = Resort.objects.only("resort_id", "resort_name").get(pk=establishment.tourism_resort_id)
+        return LinkConflict("establishment_already_linked", ESTABLISHMENT_TAKEN,
+                            resort={"resort_id": other.pk, "resort_name": other.resort_name})
+    return None
+
+
+def not_found():
+    return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
+
+
+def conflict_response(body):
+    return Response(body, status=status.HTTP_409_CONFLICT)
+
+
+def busy_or_raise(error):
+    # PostgreSQL serializes on the row locks; SQLite may instead reject a
+    # competing writer with "database is locked" (same handling as enforcement).
+    if connection.vendor == "sqlite" and "locked" in str(error).lower():
+        return conflict_response({"code": "busy", "detail": BUSY})
+    raise error
+
+
+def link_label(verb, resort, establishment):
+    return shorten_label(
+        f"Tourism resort {verb}: resort #{resort.pk} ({shorten_label(resort.resort_name, 80)}) "
+        f"- establishment #{establishment.pk} ({shorten_label(establishment.business_name, 80)})"
+    )
+
+
+@api_view(["POST"])
+@module_required("sanitation")
+def sanitation_tourism_resort_link(request, resort_id):
+    serializer = LinkSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    establishment_id = serializer.validated_data["establishment_id"]
+    try:
+        with transaction.atomic():
+            # Lock order everywhere: resort, then establishment.
+            resort = visible_resorts().select_for_update().filter(pk=resort_id).first()
+            if resort is None:
+                return not_found()
+            establishment = (SanitaryEstablishment.objects.select_for_update()
+                             .filter(pk=establishment_id).first())
+            if establishment is None:
+                return not_found()
+            conflict = link_conflict(resort, establishment)
+            if conflict is not None:
+                return conflict_response(conflict.body)
+            linked_at = timezone.now()
+            # Restricted update: no save() override, no auto_now updated_at, no
+            # permit/compliance logic. Conditional on the establishment being free.
+            changed = SanitaryEstablishment.objects.filter(
+                pk=establishment.pk, tourism_resort__isnull=True,
+            ).update(tourism_resort=resort, tourism_linked_by=request.user, tourism_linked_at=linked_at)
+            if changed != 1:
+                raise LinkConflict("establishment_already_linked", ESTABLISHMENT_TAKEN)
+            establishment.tourism_resort_id = resort.pk
+            establishment.tourism_linked_at = linked_at
+            log_activity(request, MODULE_SANITATION, ACTION_UPDATE, establishment,
+                         label=link_label("linked", resort, establishment), record_id=establishment.pk)
+    except LinkConflict as error:
+        return conflict_response(error.body)
+    except IntegrityError:
+        # The one-to-one unique constraint: another establishment took this resort.
+        return conflict_response({"code": "resort_already_linked", "detail": RESORT_TAKEN})
+    except OperationalError as error:
+        return busy_or_raise(error)
+    return Response({"resort_id": resort.pk, "sanitation_establishment": linked_summary(establishment)})
+
+
+@api_view(["POST"])
+@module_required("sanitation")
+def sanitation_tourism_resort_unlink(request, resort_id):
+    ConfirmSerializer(data=request.data).is_valid(raise_exception=True)
+    try:
+        with transaction.atomic():
+            resort = visible_resorts().select_for_update().filter(pk=resort_id).first()
+            if resort is None:
+                return not_found()
+            establishment = (SanitaryEstablishment.objects.select_for_update()
+                             .filter(tourism_resort=resort).first())
+            if establishment is None:
+                return conflict_response({"code": "not_linked", "detail": NOT_LINKED})
+            # All three cleared together (check constraint san_est_tourism_link_provenance).
+            changed = SanitaryEstablishment.objects.filter(pk=establishment.pk, tourism_resort=resort).update(
+                tourism_resort=None, tourism_linked_by=None, tourism_linked_at=None,
+            )
+            if changed != 1:
+                raise LinkConflict("not_linked", NOT_LINKED)
+            log_activity(request, MODULE_SANITATION, ACTION_UPDATE, establishment,
+                         label=link_label("unlinked", resort, establishment), record_id=establishment.pk)
+    except LinkConflict as error:
+        return conflict_response(error.body)
+    except OperationalError as error:
+        return busy_or_raise(error)
+    return Response({"resort_id": resort.pk, "sanitation_establishment": None})
