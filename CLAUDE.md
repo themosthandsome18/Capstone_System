@@ -193,3 +193,16 @@ venv/Scripts/python.exe -m backend.settings_inspection_checklist_test api.test_s
 ```
 
 Its real concurrent-request test must not let client threads touch the database (Windows then cannot delete the disposable test DB). Verification and limits are in PROGRESS.md.
+
+
+## Tourism-Sanitation Phase 4a: establishment candidates search (2026-11-21; LOCAL COMMIT ONLY, NOT PUSHED/DEPLOYED)
+
+Backend only, read-only, no migration. `GET /api/sanitation/tourism-resorts/establishment-candidates/?q=<text>[&limit=<n>]`, sanitation and admin only; other methods 405. Manual search only: `q` must be at least 2 characters after trimming (else 400); plain case-insensitive contains on `business_name` or `permit_number`; ordered by business name then id; `limit` default 20, values above 50 clamped to 50, non-integer or < 1 -> 400. Only `q` and `limit` are read, so it never takes a resort id/name and never ranks or suggests by similarity.
+
+Each result has exactly `id, business_name, business_type (name), barangay, permit_number, permit_status, compliance_status, is_resort_type, linked_resort` (null or `{resort_id, resort_name}`). `is_resort_type` is true only for `RESORT_BUSINESS_TYPE_NAMES` ("Resort / Picnic Ground", "Pool / Resort", defined in `backend/api/views/sanitation_tourism_resorts.py`); it flags, never filters. Already-linked establishments are still returned so the UI can disable them. `barangay` is a plain text field on the establishment. Focused run, from backend/:
+
+```
+venv/Scripts/python.exe -m backend.settings_inspection_checklist_test api.test_sanitation_establishment_candidates
+```
+
+Phase 4b (UI) is planned, not started; see PROGRESS.md.
