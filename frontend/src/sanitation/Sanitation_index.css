@@ -144,6 +144,148 @@
   box-shadow: 0 4px 8px rgba(0, 0, 0, 0.2);
 }
 
+/* ================= EXPANDABLE LINK GROUP ================= */
+
+.sanitation-group-toggle {
+  width: 100%;
+  justify-content: space-between;
+  gap: 8px;
+  border: none;
+  background: transparent;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sanitation-group-toggle:focus-visible,
+.sanitation-sublinks .sanitation-link:focus-visible {
+  outline: 2px solid #d6efe4;
+  outline-offset: 2px;
+}
+
+.sanitation-group-toggle.active-parent {
+  background: #1f5f44;
+  color: #ffffff;
+  font-weight: 700;
+}
+
+.sanitation-group-caret {
+  font-size: 12px;
+  line-height: 1;
+}
+
+.sanitation-sublinks {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 2px 0 2px 14px;
+  padding-left: 8px;
+  border-left: 1px solid rgba(214, 239, 228, 0.35);
+}
+
+.sanitation-sublinks .sanitation-link {
+  min-height: 34px;
+  font-size: 13px;
+}
+
+/* ================= TOURISM RESORTS (READ-ONLY) ================= */
+
+.tourism-resorts-page {
+  padding: 24px 32px;
+}
+
+/* Same header-to-content gap as Establishment Records (.establishment-header). */
+.tourism-resorts-page .sanitary-page-header {
+  margin-bottom: 20px;
+}
+
+.tourism-resorts-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 0 16px;
+  padding: 10px 14px;
+  border: 1px solid #bfdbfe;
+  border-radius: 8px;
+  background: #eff6ff;
+  color: #1e3a8a;
+  font-size: 13.5px;
+}
+
+.tourism-resorts-note svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+}
+
+.tourism-resorts-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #334155;
+  cursor: pointer;
+}
+
+.tourism-resorts-refresh {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #475569;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tourism-resorts-count {
+  margin-left: auto;
+  color: #64748b;
+  font-size: 13px;
+}
+
+.tourism-resorts-state {
+  margin: 0;
+  padding: 28px 20px;
+  color: #64748b;
+  text-align: center;
+}
+
+.tourism-resorts-error {
+  color: #b91c1c;
+}
+
+.tourism-resorts-error p {
+  margin: 0 0 10px;
+}
+
+.tourism-resort-status {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.tourism-resort-status.active {
+  background: #e2e8f0;
+  color: #1e293b;
+}
+
+.tourism-resort-status.inactive {
+  background: #f1f5f9;
+  color: #64748b;
+}
+
+@media (max-width: 768px) {
+  .tourism-resorts-page {
+    padding: 16px;
+  }
+}
+
 /* ================= MAIN OFFSET ================= */
 
 .sanitation-main {

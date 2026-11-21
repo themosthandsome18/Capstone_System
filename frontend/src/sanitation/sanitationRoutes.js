@@ -4,6 +4,7 @@ import { withErrorBoundary } from "../shared/ErrorBoundary";
 import SanitationDashboard from "./pages/SanitationDashboard";
 import TypesAndRequirements from "./pages/TypesAndRequirements";
 import EstablishmentRecords from "./pages/EstablishmentRecords";
+import TourismResorts from "./pages/TourismResorts";
 import InspectionManagement from "./pages/InspectionManagement";
 import ComplaintsManagement from "./pages/ComplaintsManagement";
 import PermitMonitoring from "./pages/PermitMonitoring";
@@ -39,6 +40,12 @@ export const sanitationRoutes = [
     path: "establishments",
     element: React.createElement(
       withErrorBoundary(EstablishmentRecords, "Establishment Records")
+    ),
+  },
+  {
+    path: "tourism-resorts",
+    element: React.createElement(
+      withErrorBoundary(TourismResorts, "Tourism Resorts")
     ),
   },
   {

@@ -55,6 +55,16 @@ export function fetchSanitationEstablishments() {
 }
 
 
+// Read-only: resorts registered in the Tourism System (not sanitary permits).
+export function fetchSanitationTourismResorts({ includeInactive = false } = {}) {
+  return request(
+    withQuery(sanitationPath("/tourism-resorts/"), {
+      include_inactive: includeInactive ? "true" : undefined,
+    })
+  );
+}
+
+
 export function createSanitationEstablishment(payload) {
   return save(sanitationPath("/establishments/"), "POST", payload);
 }

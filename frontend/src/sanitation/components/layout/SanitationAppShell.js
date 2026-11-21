@@ -11,6 +11,7 @@ const sanitationPageInfo = {
   "/sanitation": "Sanitary Dashboard",
   "/sanitation/requirements": "Types & Requirements",
   "/sanitation/establishments": "Establishment Records",
+  "/sanitation/tourism-resorts": "Tourism Resorts",
   "/sanitation/inspections": "Inspection Management",
   "/sanitation/community-report": "Community Concerns & Schedules",
   "/sanitation/complaints": "Community Concerns & Schedules",
