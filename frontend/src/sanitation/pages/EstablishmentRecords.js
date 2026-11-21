@@ -378,6 +378,18 @@ function EstablishmentRecords() {
   const sessionCurrent = useRecordSession(showModal, () => { setShowModal(false); setEditingEstablishment(null); setForm(initialForm); setFormError(""); setSaving(false); });
   const complaintRows = useMemo(() => complaintData?.rows || [], [complaintData]);
   const renewalRows = useMemo(() => renewalData?.rows || [], [renewalData]);
+  // "View sanitation record" (Tourism Resorts) links here with ?establishment=<id>:
+  // open that record's existing detail view once. Loading and filtering are unchanged.
+  const requestedEstablishmentId = searchParams.get("establishment");
+  const openedRequestedId = useRef(null);
+  useEffect(() => {
+    if (!requestedEstablishmentId || openedRequestedId.current === requestedEstablishmentId) return;
+    const requested = establishments.find((item) => String(item.id) === requestedEstablishmentId);
+    if (requested) {
+      openedRequestedId.current = requestedEstablishmentId;
+      setSelectedEstablishment(requested);
+    }
+  }, [establishments, requestedEstablishmentId]);
 
   const hasActiveFilters = Boolean(
     search ||

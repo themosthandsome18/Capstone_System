@@ -65,6 +65,33 @@ export function fetchSanitationTourismResorts({ includeInactive = false } = {}) 
 }
 
 
+// Manual search only (q >= 2 characters). Never takes a resort.
+export function searchEstablishmentCandidates(query, { limit } = {}) {
+  return request(
+    withQuery(sanitationPath("/tourism-resorts/establishment-candidates/"), { q: query, limit })
+  );
+}
+
+
+// Explicit, confirmed staff link. Never issues a permit or implies compliance.
+export function linkTourismResort(resortId, establishmentId) {
+  return save(
+    sanitationPath(`/tourism-resorts/${encodeURIComponent(resortId)}/link/`),
+    "POST",
+    { establishment_id: establishmentId, confirm: true }
+  );
+}
+
+
+export function unlinkTourismResort(resortId) {
+  return save(
+    sanitationPath(`/tourism-resorts/${encodeURIComponent(resortId)}/unlink/`),
+    "POST",
+    { confirm: true }
+  );
+}
+
+
 export function createSanitationEstablishment(payload) {
   return save(sanitationPath("/establishments/"), "POST", payload);
 }

@@ -280,6 +280,196 @@
   color: #64748b;
 }
 
+/* Sanitation record / Permit status / Action columns (Phase 4b-1). */
+.tourism-resorts-table {
+  min-width: 980px; /* the wrap scrolls horizontally on narrow screens */
+}
+
+.tourism-resorts-table td {
+  vertical-align: middle;
+}
+
+.tourism-sanitation-unlinked {
+  color: #94a3b8;
+  font-size: 13px;
+}
+
+.tourism-sanitation-linked {
+  color: #1e293b;
+  font-weight: 600;
+}
+
+.tourism-resort-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+}
+
+.tourism-resort-actions button {
+  white-space: nowrap;
+}
+
+.tourism-action-primary,
+.tourism-action-quiet {
+  padding: 6px 12px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tourism-action-primary {
+  border: 1px solid #0d683b;
+  background: #ffffff;
+  color: #0d683b;
+}
+
+.tourism-action-primary:hover {
+  background: #ecfdf5;
+}
+
+.tourism-action-quiet {
+  border: 1px solid transparent;
+  background: transparent;
+  color: #64748b;
+  text-decoration: underline;
+}
+
+.tourism-action-quiet:hover {
+  color: #b91c1c;
+}
+
+.tourism-action-primary:focus-visible,
+.tourism-action-quiet:focus-visible,
+.tourism-link-candidate:focus-within {
+  outline: 2px solid #0d683b;
+  outline-offset: 2px;
+}
+
+/* Link modal and unlink dialog */
+.tourism-link-modal,
+.tourism-unlink-dialog {
+  max-width: 640px;
+}
+
+.tourism-link-help {
+  margin: 4px 0 16px;
+  color: #475569;
+  font-size: 13.5px;
+}
+
+.tourism-link-search {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #334155;
+}
+
+.tourism-link-search input {
+  padding: 9px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font-size: 14px;
+}
+
+.tourism-link-hint {
+  margin: 10px 0;
+  color: #64748b;
+  font-size: 13px;
+}
+
+.tourism-link-error {
+  margin: 10px 0;
+  color: #b91c1c;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.tourism-link-results {
+  margin: 12px 0;
+  padding: 0;
+  border: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 300px;
+  overflow-y: auto;
+}
+
+.tourism-link-candidate {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.tourism-link-candidate.is-selected {
+  border-color: #0d683b;
+  background: #f0fdf4;
+}
+
+.tourism-link-candidate.is-disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+  background: #f8fafc;
+}
+
+.tourism-link-candidate-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 13px;
+  color: #475569;
+}
+
+.tourism-link-candidate-main strong {
+  color: #0f172a;
+  font-size: 14px;
+}
+
+.tourism-link-candidate-main em {
+  color: #92400e;
+  font-style: normal;
+  font-weight: 600;
+}
+
+.tourism-link-warning {
+  margin: 8px 0;
+  padding: 8px 12px;
+  border: 1px solid #fcd34d;
+  border-radius: 8px;
+  background: #fffbeb;
+  color: #92400e;
+  font-size: 13px;
+}
+
+.tourism-link-confirm {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 12px 0 4px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #1e293b;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
 @media (max-width: 768px) {
   .tourism-resorts-page {
     padding: 16px;
