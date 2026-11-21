@@ -6596,5 +6596,8 @@ class SanitationOwnerPortalPage extends StatelessWidget {
   Widget build(BuildContext context) => OwnerPortalView(
         lookup: api.fetchOwnerPermitStatus,
         formatError: ownerPortalFailureMessage,
+        scanCode: () => Navigator.of(context).push<String>(
+          MaterialPageRoute(builder: (context) => const QrScannerScreen()),
+        ),
       );
 }

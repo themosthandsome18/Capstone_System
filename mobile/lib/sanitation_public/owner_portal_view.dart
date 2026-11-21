@@ -39,10 +39,15 @@ class OwnerPortalView extends StatefulWidget {
     super.key,
     required this.lookup,
     required this.formatError,
+    this.scanCode,
   });
 
   final Future<OwnerPermitStatus> Function(String code) lookup;
   final String Function(Object error) formatError;
+
+  /// Opens a QR scanner and returns its raw text (null when cancelled). Only
+  /// the main Sanitation app passes one; without it there is no Scan button.
+  final Future<String?> Function()? scanCode;
 
   @override
   State<OwnerPortalView> createState() => _OwnerPortalViewState();
@@ -54,10 +59,31 @@ class _OwnerPortalViewState extends State<OwnerPortalView> {
   String? _error;
   OwnerPermitStatus? _status;
 
+  static const notATrackingCode =
+      'This QR is not a tracking code. Scan the QR on your printout or type the code.';
+
   @override
   void dispose() {
     _code.dispose();
     super.dispose();
+  }
+
+  /// The scanned text is used only here: never logged or stored.
+  Future<void> _scan() async {
+    final scanCode = widget.scanCode;
+    if (scanCode == null || _loading) return;
+    final raw = await scanCode();
+    if (!mounted || raw == null) return;
+    final code = parseOwnerTrackingCodeQr(raw);
+    if (code == null) {
+      setState(() {
+        _status = null;
+        _error = notATrackingCode;
+      });
+      return;
+    }
+    _code.text = code;
+    await _check();
   }
 
   Future<void> _check() async {
@@ -266,6 +292,29 @@ class _OwnerPortalViewState extends State<OwnerPortalView> {
               ),
             ),
           ),
+          if (widget.scanCode != null) ...[
+            const SizedBox(height: 10),
+            Semantics(
+              button: true,
+              label: 'Scan the QR code on your printout',
+              excludeSemantics: true,
+              child: OutlinedButton.icon(
+                key: const ValueKey('owner-code-scan'),
+                onPressed: _loading ? null : _scan,
+                icon: const Icon(Icons.qr_code_scanner),
+                label: const Text(
+                  'Scan QR',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                ),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: _portalGreen,
+                  minimumSize: const Size.fromHeight(48),
+                  side: const BorderSide(color: _portalGreen, width: 1.4),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+              ),
+            ),
+          ],
           const SizedBox(height: 12),
           SizedBox(
             height: 50,

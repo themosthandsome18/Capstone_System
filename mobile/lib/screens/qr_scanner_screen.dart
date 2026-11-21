@@ -104,6 +104,18 @@ class ScannerErrorView extends StatelessWidget {
   }
 }
 
+/// The message shown when the camera cannot start. A denied permission gets a
+/// plain instruction instead of the raw error code.
+String scannerErrorMessage(MobileScannerException error, {bool isWeb = kIsWeb}) {
+  if (isWeb) {
+    return 'Camera access unavailable in this browser.\nPlease enter your Permit Number or Business Name directly in the search field.';
+  }
+  if (error.errorCode == MobileScannerErrorCode.permissionDenied) {
+    return 'Camera access is off. Allow it in Settings, or type the code.';
+  }
+  return 'Unable to start camera: ${error.errorCode.name}';
+}
+
 class QrScannerScreen extends StatefulWidget {
   const QrScannerScreen({super.key});
 
@@ -164,11 +176,7 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
           MobileScanner(
             controller: _controller,
             errorBuilder: (context, error) {
-              return ScannerErrorView(
-                message: kIsWeb
-                    ? 'Camera access unavailable in this browser.\nPlease enter your Permit Number or Business Name directly in the search field.'
-                    : 'Unable to start camera: ${error.errorCode.name}',
-              );
+              return ScannerErrorView(message: scannerErrorMessage(error));
             },
             onDetect: (capture) {
               if (_scanned) return;

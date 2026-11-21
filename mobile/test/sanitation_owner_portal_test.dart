@@ -6,6 +6,9 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mauban_mobile_app/main.dart';
+import 'package:mauban_mobile_app/sanitation_public/owner_formatting.dart';
+import 'package:mauban_mobile_app/sanitation_public/owner_portal_view.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const notFound = "Tracking code not found. Check the code on your Owner's Slip.";
@@ -340,5 +343,150 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getKeys(), isEmpty);
     expect(await SanitationDraftStore.loadReports(), isEmpty);
+  });
+  group('Scan QR (SAN-25c)', () {
+    const notATrackingCode =
+        'This QR is not a tracking code. Scan the QR on your printout or type the code.';
+
+    Future<List<String>> pumpView(
+      WidgetTester tester, {
+      Future<String?> Function()? scan,
+      double textScale = 1.0,
+    }) async {
+      final looked = <String>[];
+      tester.view.physicalSize = const Size(1080, 4000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(MaterialApp(
+        home: MediaQuery(
+          data: MediaQueryData(size: const Size(1080, 4000), textScaler: TextScaler.linear(textScale)),
+          child: OwnerPortalView(
+            lookup: (code) async {
+              looked.add(code);
+              return OwnerPermitStatus.fromJson(activeStatus());
+            },
+            formatError: (error) => 'failed',
+            scanCode: scan,
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      return looked;
+    }
+
+    test('the parser accepts only the tracking-code format', () {
+      expect(parseOwnerTrackingCodeQr('MBN-7KQ4-XP2M'), 'MBN-7KQ4-XP2M');
+      expect(parseOwnerTrackingCodeQr('mbn-7kq4-xp2m'), 'MBN-7KQ4-XP2M');
+      expect(parseOwnerTrackingCodeQr('  MBN 7KQ4 XP2M \n'), 'MBN-7KQ4-XP2M');
+      expect(parseOwnerTrackingCodeQr('MBN7KQ4XP2M'), 'MBN-7KQ4-XP2M');
+      for (final rejected in [
+        null,
+        '',
+        '   ',
+        '7KQ4-XP2M', // missing prefix
+        'MBX-7KQ4-XP2M', // wrong prefix
+        'MBN-7KQ4-XP2O', // O
+        'MBN-7KQ0-XP2M', // 0
+        'MBN-7KQ1-XP2M', // 1
+        'MBN-7KQI-XP2M', // I
+        'MBN-7KQL-XP2M', // L
+        'MBN-7KQ4-XP2M5', // too long
+        'MBN-7KQ4-XP2', // too short
+        'https://example.test/verify-permit/SP-2026-0101',
+        'https://example.test/?code=MBN-7KQ4-XP2M',
+        '{"code": "MBN-7KQ4-XP2M"}',
+        'SP-2026-0101',
+        'MBN-7KQ4-XP2M MBN-7KQ4-XP2M',
+        '${'MBN-7KQ4-XP2M'}${' ' * 40}',
+      ]) {
+        expect(parseOwnerTrackingCodeQr(rejected), isNull, reason: '$rejected');
+      }
+      // Same alphabet as the server (backend/api/services/tracking_codes.py).
+      expect(ownerTrackingCodeAlphabet, '23456789ABCDEFGHJKMNPQRSTUVWXYZ');
+    });
+
+    testWidgets('the main app page has a Scan QR button; the public view without a scanner has none',
+        (tester) async {
+      await pumpPortal(tester, ScriptedPortalApi([]));
+      expect(find.byKey(const ValueKey('owner-code-scan')), findsOneWidget);
+      expect(find.text('Scan QR'), findsOneWidget);
+      expect(find.bySemanticsLabel('Scan the QR code on your printout'), findsOneWidget);
+
+      await pumpView(tester);
+      expect(find.byKey(const ValueKey('owner-code-scan')), findsNothing);
+      expect(find.text('Scan QR'), findsNothing);
+    });
+
+    testWidgets('a valid scan fills the field and checks exactly once', (tester) async {
+      var scans = 0;
+      final looked = await pumpView(tester, scan: () async {
+        scans++;
+        return ' mbn-7kq4-xp2m ';
+      });
+      await tester.tap(find.byKey(const ValueKey('owner-code-scan')));
+      await tester.pumpAndSettle();
+
+      expect(scans, 1);
+      expect(looked, ['MBN-7KQ4-XP2M']);
+      expect(tester.widget<TextField>(find.byKey(const ValueKey('owner-code-input'))).controller!.text,
+          'MBN-7KQ4-XP2M');
+      expect(find.text('Aling Nena Carinderia'), findsOneWidget);
+      expect(find.text(notATrackingCode), findsNothing);
+    });
+
+    testWidgets('an invalid scan shows the message, keeps the field and sends nothing', (tester) async {
+      final looked = await pumpView(tester, scan: () async => 'https://example.test/verify-permit/SP-2026-0101');
+      await tester.enterText(find.byKey(const ValueKey('owner-code-input')), 'MBN-2222');
+      await tester.tap(find.byKey(const ValueKey('owner-code-scan')));
+      await tester.pumpAndSettle();
+
+      expect(find.text(notATrackingCode), findsOneWidget);
+      expect(looked, isEmpty);
+      expect(tester.widget<TextField>(find.byKey(const ValueKey('owner-code-input'))).controller!.text,
+          'MBN-2222');
+    });
+
+    testWidgets('a cancelled scan does nothing', (tester) async {
+      final looked = await pumpView(tester, scan: () async => null);
+      await tester.tap(find.byKey(const ValueKey('owner-code-scan')));
+      await tester.pumpAndSettle();
+
+      expect(looked, isEmpty);
+      expect(find.text(notATrackingCode), findsNothing);
+      expect(find.byKey(const ValueKey('owner-portal-error')), findsNothing);
+    });
+
+    testWidgets('the Scan QR button works with large text', (tester) async {
+      await pumpView(tester, scan: () async => null, textScale: 2.0);
+      expect(tester.takeException(), isNull);
+      final button = find.byKey(const ValueKey('owner-code-scan'));
+      expect(button, findsOneWidget);
+      expect(tester.getSize(button).height, greaterThanOrEqualTo(48));
+    });
+
+    test('a denied camera gets a plain message; other errors are unchanged', () {
+      expect(
+        scannerErrorMessage(
+          const MobileScannerException(errorCode: MobileScannerErrorCode.permissionDenied),
+          isWeb: false,
+        ),
+        'Camera access is off. Allow it in Settings, or type the code.',
+      );
+      expect(
+        scannerErrorMessage(
+          const MobileScannerException(errorCode: MobileScannerErrorCode.genericError),
+          isWeb: false,
+        ),
+        'Unable to start camera: genericError',
+      );
+      expect(
+        scannerErrorMessage(
+          const MobileScannerException(errorCode: MobileScannerErrorCode.permissionDenied),
+          isWeb: true,
+        ),
+        startsWith('Camera access unavailable in this browser.'),
+      );
+    });
   });
 }
