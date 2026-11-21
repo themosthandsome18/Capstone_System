@@ -149,7 +149,8 @@ def sync_seed_resorts(rows):
         )
 
     removable_resorts = Resort.objects.exclude(resort_id__in=seed_ids)
-    removable_resorts.filter(tourist_records__isnull=True).delete()
+    # A resort linked to a Sanitation establishment is PROTECTed; keep it.
+    removable_resorts.filter(tourist_records__isnull=True, sanitation_establishment__isnull=True).delete()
 
 
 def has_initial_reference_data():

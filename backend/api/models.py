@@ -994,12 +994,40 @@ class SanitaryEstablishment(models.Model):
         related_name="+",
     )
 
+    # Explicit staff link to the Tourism resort this establishment represents
+    # (Tourism-Sanitation Phase 2: storage only; nothing writes or exposes it yet).
+    # One resort per establishment and vice versa; a linked resort cannot be
+    # deleted. A link never implies a permit or sanitation compliance.
+    tourism_resort = models.OneToOneField(
+        "Resort",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="sanitation_establishment",
+    )
+    tourism_linked_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+    tourism_linked_at = models.DateTimeField(null=True, blank=True)
+
     remarks = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         ordering = ["-updated_at", "-id"]
+        constraints = [
+            # Link provenance cannot outlive the link (unlinking clears all three).
+            models.CheckConstraint(
+                condition=models.Q(tourism_resort__isnull=False)
+                | models.Q(tourism_linked_by__isnull=True, tourism_linked_at__isnull=True),
+                name="san_est_tourism_link_provenance",
+            ),
+        ]
         indexes = [
             models.Index(fields=["barangay"], name="san_est_barangay_idx"),
             models.Index(fields=["business_type", "compliance_status"], name="san_est_type_status_idx"),

@@ -212,7 +212,9 @@ class SanitaryEstablishmentAdminForm(forms.ModelForm):
 @admin.register(SanitaryEstablishment)
 class SanitaryEstablishmentAdmin(admin.ModelAdmin):
     form = SanitaryEstablishmentAdminForm
-    readonly_fields = ("enforcement_stage",)
+    # The Tourism link is set only by the (future) explicit staff link workflow,
+    # never by hand in admin, so it is shown read-only here.
+    readonly_fields = ("enforcement_stage", "tourism_resort", "tourism_linked_by", "tourism_linked_at")
 
     def has_delete_permission(self, request, obj=None):
         return False
