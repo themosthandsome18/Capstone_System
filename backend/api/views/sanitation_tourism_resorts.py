@@ -9,6 +9,7 @@ says nothing about sanitation compliance.
 from django.core.exceptions import ObjectDoesNotExist
 from django.db import IntegrityError, OperationalError, connection, transaction
 from django.db.models import Q
+from django.db.models.functions import Lower
 from django.utils import timezone
 from rest_framework import serializers, status
 from rest_framework.decorators import api_view
@@ -223,11 +224,12 @@ def sanitation_tourism_resort_unlink(request, resort_id):
 
 
 # ---------------------------------------------------------------------------
-# Establishment candidates for the link picker (Phase 4a): manual search only
+# Establishment candidates for the link picker (Phase 4a search, Phase 4b-3a browse)
 # ---------------------------------------------------------------------------
 
-# The Sanitation business types that represent resorts. Used only to flag a
-# result for the picker's soft warning; it never filters or ranks results.
+# The Sanitation business types that represent resorts. In search mode it only
+# flags a result for the picker's soft warning; in browse mode it selects which
+# business types are listed. It never ranks results.
 RESORT_BUSINESS_TYPE_NAMES = frozenset({"Resort / Picnic Ground", "Pool / Resort"})
 CANDIDATE_QUERY_MIN = 2
 CANDIDATE_LIMIT_DEFAULT = 20
@@ -257,15 +259,15 @@ class EstablishmentCandidateSerializer(serializers.ModelSerializer):
 
 
 class CandidateQuerySerializer(serializers.Serializer):
-    # Only these two parameters are read; anything else (e.g. a resort id or
-    # name) is ignored, so the search can never be driven by a resort.
-    q = serializers.CharField(required=True, allow_blank=True, trim_whitespace=True, error_messages={
-        "required": f"Type at least {CANDIDATE_QUERY_MIN} characters to search.",
-    })
+    # Only these three parameters are read; anything else (e.g. a resort id or
+    # name) is ignored, so neither mode can ever be driven by a resort.
+    q = serializers.CharField(required=False, allow_blank=True, trim_whitespace=True, default="")
     limit = serializers.IntegerField(required=False, min_value=1)
+    offset = serializers.IntegerField(required=False, min_value=0)
 
     def validate_q(self, value):
-        if len(value) < CANDIDATE_QUERY_MIN:
+        # Blank means browse mode; 1 character is neither browse nor a usable search.
+        if 0 < len(value) < CANDIDATE_QUERY_MIN:
             raise serializers.ValidationError(f"Type at least {CANDIDATE_QUERY_MIN} characters to search.")
         return value
 
@@ -273,18 +275,41 @@ class CandidateQuerySerializer(serializers.Serializer):
 @api_view(["GET"])
 @module_required("sanitation")
 def sanitation_tourism_establishment_candidates(request):
+    """Establishments the link picker may offer. The response is always a bare list.
+
+    - Search mode (q of 2+ characters after trimming): plain case-insensitive
+      "contains" on business name or permit number, every business type, linked
+      establishments included (with linked_resort); ordered by business name, then id.
+    - Browse mode (q absent, empty or whitespace only): only resort-type
+      establishments (RESORT_BUSINESS_TYPE_NAMES) that are not linked to any
+      Tourism resort; ordered alphabetically, case-insensitive, then id.
+    - q of 1 character: 400.
+    Neither mode ranks, scores or matches by similarity, and neither reads a
+    resort id or name. limit: default 20, at most 50. offset: default 0.
+
+    Paging convention: the client asks for limit = page_size + 1 and shows
+    page_size rows; receiving page_size + 1 rows means another page exists.
+    """
     params = CandidateQuerySerializer(data={
-        key: request.query_params[key] for key in ("q", "limit") if key in request.query_params
+        key: request.query_params[key] for key in ("q", "limit", "offset") if key in request.query_params
     })
     params.is_valid(raise_exception=True)
     text = params.validated_data["q"]
     limit = min(params.validated_data.get("limit", CANDIDATE_LIMIT_DEFAULT), CANDIDATE_LIMIT_MAX)
-    # Plain case-insensitive "contains" on business name and permit number only:
-    # no ranking, no similarity, no automatic matching.
-    candidates = (SanitaryEstablishment.objects
-                  .filter(Q(business_name__icontains=text) | Q(permit_number__icontains=text))
+    offset = params.validated_data.get("offset", 0)
+    candidates = SanitaryEstablishment.objects.all()
+    if text:
+        # Plain case-insensitive "contains" on business name and permit number only:
+        # no ranking, no similarity, no automatic matching.
+        candidates = (candidates.filter(Q(business_name__icontains=text) | Q(permit_number__icontains=text))
+                      .order_by("business_name", "id"))
+    else:
+        candidates = (candidates.filter(business_type__name__in=RESORT_BUSINESS_TYPE_NAMES,
+                                        tourism_resort__isnull=True)
+                      .order_by(Lower("business_name"), "id"))
+    candidates = (candidates
                   .select_related("business_type", "tourism_resort")
                   .only("id", "business_name", "barangay", "permit_number", "permit_status", "compliance_status",
                         "business_type__name", "tourism_resort__resort_id", "tourism_resort__resort_name")
-                  .order_by("business_name", "id")[:limit])
+                  [offset:offset + limit])
     return Response(EstablishmentCandidateSerializer(candidates, many=True).data)

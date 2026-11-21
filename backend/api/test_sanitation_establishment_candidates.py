@@ -80,7 +80,7 @@ class EstablishmentCandidatesTests(Fixture, TestCase):
             self.assertEqual(getattr(self.client, method)(URL, {"q": "be"}, format="json").status_code, 405)
 
     def test_query_must_have_at_least_two_characters(self):
-        for params in ({}, {"q": ""}, {"q": "   "}, {"q": "b"}, {"q": "  b  "}):
+        for params in ({"q": "b"}, {"q": "  b  "}):
             response = self.search(**params)
             self.assertEqual(response.status_code, 400, params)
             self.assertIn("2 characters", json.dumps(response.data))
