@@ -392,3 +392,66 @@ Focused run, from backend/:
 ```
 venv/Scripts/python.exe -m backend.settings_inspection_checklist_test api.test_requirement_state
 ```
+
+
+## SAN-28/SAN-29 decisions (owner, 2026-11-23)
+
+DECISIONS AND INVESTIGATION FINDINGS ONLY: nothing in this section is implemented, pushed or deployed at the time of recording (base 8154a99).
+
+Matching and catalogue rules:
+
+- **Matching rule:** requirements match inspection rows by NAME (strip, case-sensitive, repeats paired in saved order) in one shared function used by the validator, B3 and B4.
+- **Saving a name:** will reject duplicates that differ only by case or spaces.
+- **Fixed name:** a requirement name is "Fixed" once used (any checklist row including drafts, or any renewal). To reword a used item, deactivate it and add a new one; the new one starts unchecked for everyone. Re-adding a retired name = Reactivate.
+- **SP/Large:** edited together as one logical requirement (type + name), both rows in one transaction, with a "SP and Large differ" warning instead of guessing. CHK-07 (drop size) comes later: it needs a de-duplication migration, portal, renewal and seeder changes, and a new APK on every phone.
+- **Drafts:** provisional computed status, displayed as "Draft" (W1). Old drafts get an explicit "Add current requirements" action in W1.
+- **Type name and size on past inspections:** snapshot in a separate later step.
+- **Notification wording:** "Sanitary Violation" -> "Non-Compliant", with W2.
+
+Order of steps:
+
+1. B4a, B4b, B4c, B4d (separate commits).
+2. B5 (including 409 `requirements_changed`), B6, B7.
+3. W1, W2 + B4e, M0, M1.
+4. R1 + a production report: zero-requirement types, SP/Large drift, status changes, future-dated inspections, `USE_SEED_DATA`.
+5. SAN-28 release.
+6. SAN-29:
+   - **S0:** seeder and importer create-only, Django admin catalogue read-only; deploy with S2.
+   - **S1:** migration. Business type `is_active`, `display_category`, `updated_at`; requirement `is_active`, `is_standard`, `position`, `updated_at`; ActivityLog `details` JSON (shared table: tell the Tourism owner).
+   - **S2:** API `/api/sanitation/catalogue/...`, audit, impact preview, advisory lock.
+   - **S3:** page.
+
+B4 split (failing-test counts from an in-memory simulation over 395 tests; B4a and B4e were not simulated):
+
+| Step | Content | Existing tests expected to fail |
+|---|---|---|
+| B4a | Shared matcher refactor | 0 expected |
+| B4b | Zero-requirement block + SYS-12 fixtures | 22 |
+| B4c | Automatic status + manual ignored + draft rule | 14 |
+| B4d | Inspection never changes the permit | 2 |
+| B4e | "Non-Compliant" label, with W2 | not simulated |
+
+SAN-29 owner decision:
+
+- Sanitation staff and admin may add, edit and deactivate business types, standard requirements and additional requirements.
+- No hard deletes.
+- Frequency changes affect future inspections only.
+- Deactivating a type hides it from new registrations only.
+- The last active requirement of a type in use cannot be deactivated.
+
+Warnings (from the investigation):
+
+- **Do NOT edit the catalogue in production Django admin before the release:** one extra Resort / Picnic Ground row makes migration 0080 abort and fails the deploy.
+- `backend/api/seeders.py` and `import_sanitary_permits.py` undo staff catalogue edits and must become create-only before SAN-29.
+- The installed APK's parser needs every establishment's type in the list, and `permit_size` on requirement rows: keep inactive types in the API, and keep size for now.
+- Finalized inspections show the CURRENT type name and size.
+- Pool / Resort is Monthly while Resort / Picnic Ground is Annual: the client is to confirm. "Drug Store" and "Commercial Non Food" frequencies are also still "Depends".
+- `is_required` is ignored by the validator.
+- Standard requirements are copies per type and size, identified only by a hard-coded name list in `frontend/src/sanitation/pages/TypesAndRequirements.js`.
+
+Fixed business type names (24 real types):
+
+- **Seeder (13):** Water Refilling Station; Agro-industrial Establishment (Poultry / Piggery Farm); Restaurant / Food Establishment; Public Market Stall; Drug Store; Sub-contractor; Resort / Picnic Ground; Boatman; Massage / Physical Therapy; Funeral Parlor; Burial Ground; Private Laboratory & Clinic; Karaoke / Video Bar / CSW.
+- **Importer (11 more):** Food Establishment; Commercial Non Food; Pool / Resort; Industrial Establishment; Agricultural / Industrial Establishment; Ambulant Food Vendor; Public Transport; Food / Commercial; Fishing Vessel / Boat; Commercial Service Worker; Tiange.
+
+Reserved legacy aliases (5): Poultry Farm; Restaurant / Food Service; Barbershop / Salon; Gasoline Station; Motorshop.
