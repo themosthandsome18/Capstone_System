@@ -580,3 +580,42 @@ Focused run, from backend/:
 ```
 venv/Scripts/python.exe -m backend.settings_inspection_checklist_test api.test_automatic_inspection_status
 ```
+
+
+## SAN-28 B4d: inspections never change the permit (2026-11-23; LOCAL COMMIT ONLY, NOT PUSHED/DEPLOYED)
+
+Backend only; no migration. Code commit 727b8c8665343834539af5022f13e77b983bac61. This is the step B4c's release rule requires: release B4c and B4d together.
+
+As built:
+
+- `sync_establishment_after_inspection` writes only `compliance_status` (from the current inspection) and `updated_at`. Notifications are unchanged.
+- In the app, the permit changes only through renewal release, resolve overdue, enforcement/suspension and staff edits. Outside it, the permit importer, the seeder and raw writes can still set it.
+- `SanitaryEstablishment.save()` override: it still locks and re-reads the row, and still forces `suspended` on any write that includes the permit (full saves, or `update_fields` with `permit_status`). With the sync's `update_fields` it writes no permit, so the sync cannot lift a suspension.
+- The sync no longer repairs a raw-written row with a "suspension" stage and another permit.
+
+Five existing tests edited (they pinned the old inspection-result -> permit mapping):
+
+| Class | Test | Before | After |
+|---|---|---|---|
+| SyncAndNotificationTests | `test_the_sync_gets_the_computed_status` | All ticked -> `active`, some -> `conditional` | Both keep `renewal_due` |
+| SyncAndNotificationTests | `test_only_the_current_inspection_syncs` | Ends `active` | Keeps `renewal_due` |
+| SyncSafetyTests | `test_sync_writes_only_the_fields_it_owns` | Writes compliance, permit, `updated_at` | Writes compliance, `updated_at` |
+| SyncSafetyTests | `test_status_and_permit_behaviour_is_unchanged` -> renamed `test_status_is_applied_and_the_permit_is_never_changed` | Five of seven cases expected a changed permit | All seven keep the starting permit |
+| ViolationPermitPreservationTests | `test_other_inspection_mappings_are_unchanged` -> renamed `test_other_inspection_results_preserve_the_permit` | Starts `conditional`, ends `active`/`conditional` | Starts and ends `renewal_due` |
+
+The B4c section above refers to the old name `test_other_inspection_mappings_are_unchanged`.
+
+Cleanup (owner-approved): the dead `PERMIT_STATUS_BY_COMPLIANCE` was removed. Its hollow test `NotYetInspectedStatusTests.test_it_is_not_mapped_to_a_permit_status` became the real `test_leaving_it_does_not_change_the_permit` (it fails against the old sync).
+
+Evidence (isolated runners): 27 new tests (RED first: 15 failed on SQLite, 16 on PostgreSQL; GREEN: SQLite 26 pass + 1 skipped, disposable PostgreSQL 27/27); affected 513 (501 pass, 12 skipped, 0 fail); combined 423 (415 pass, 8 skipped); PostgreSQL inspection set 271 (236 pass, 33 skipped, the 2 known admin-app errors); Tourism 55/55; no migration detected. NOT run: full backend suite, React, Flutter, browser.
+
+Release notes:
+
+- Conditional and Renewal Due permits no longer have an automatic source (staff edit; also the importer for Renewal Due). Brief staff and list the current counts in the pre-release report (local: 2 Conditional, 3 Renewal Due).
+- Renewals still override the computed status (B7): resolve overdue turns Violation into Good Standing, and a renewal release turns For Completion into Good Standing.
+
+Focused run, from backend/:
+
+```
+venv/Scripts/python.exe -m backend.settings_inspection_checklist_test api.test_inspection_never_changes_permit
+```
