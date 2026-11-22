@@ -331,3 +331,22 @@ Findings:
 
 - The web picks the "latest" inspection by date without a tie-break (`frontend/src/sanitation/pages/InspectionManagement.js:60-65`, `frontend/src/sanitation/pages/PermitMonitoring.js:143-150`).
 - SYS-12's two backend tests are stale fixtures: they submit requirement names that are not in any catalogue.
+
+
+## SAN-28 B1: finalized inspections are immutable (2026-11-22; LOCAL COMMIT ONLY, NOT PUSHED/DEPLOYED)
+
+Backend only; no migration, no frontend or mobile change. Code commit b773a5f04b2e4cd212a78e465b0b0a92007fafde. `PUT`, `PATCH` and `DELETE` on `/api/sanitation/inspections/<id>/` return 409 `{"code": "inspection_finalized", "detail": ...}` when the inspection is finalized, checked before validation, writes, re-sync and logging (401/403/404 still come first). DELETE now takes the row lock, as PUT/PATCH already did. Drafts are unchanged in the API (edit, delete, finalize). SAN-23 is closed for the API.
+
+Django admin: finalized inspections and their checklist rows are read-only (no change, no delete); rows cannot be added or moved into a finalized inspection; inspections cannot be added in admin (superusers included); `is_draft` is read-only, so admin cannot finalize a draft. Inspections are created and finalized only through the app endpoints. Drafts can otherwise still be edited and deleted in admin.
+
+Callers verified by reading: no React or Flutter screen edits or deletes a finalized inspection. Three existing tests now expect 409 (`test_put_patch_and_reassignment_revalidate_evidence`, `test_status_change_validates_existing_evidence_but_metadata_preserves_history`, `test_web_put_patch_finalization_preserves_permit_and_notification`); the first two names are now slightly misleading.
+
+Focused run, from backend/:
+
+```
+venv/Scripts/python.exe -m backend.settings_inspection_checklist_test api.test_inspection_finalized_immutable
+```
+
+That runner has no `django.contrib.admin`, so the 29 admin tests of the 52 skip there; they need an isolated runner that also installs admin (the one used for B1 is a scratch wrapper outside the repo, not committed). Verified with admin: 52/52, combined 213/213.
+
+NOT verified: PostgreSQL locking (SQLite ignores row locks), full backend suite, React, Flutter. Open: `backend/api/seeders.py:456-470` can overwrite finalized inspections when `USE_SEED_DATA` is on and a table is empty (default off; check the Render value before release); shell, raw ORM and SQL writes are not blocked.

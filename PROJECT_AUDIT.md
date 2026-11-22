@@ -3582,3 +3582,12 @@ Findings:
 
 - The web picks the "latest" inspection by date without a tie-break (`frontend/src/sanitation/pages/InspectionManagement.js:60-65`, `frontend/src/sanitation/pages/PermitMonitoring.js:143-150`).
 - SYS-12's two backend tests are stale fixtures: they submit requirement names that are not in any catalogue.
+
+
+## SAN-28 B1: finalized inspections are immutable (2026-11-22; LOCAL COMMIT ONLY)
+
+Code commit b773a5f04b2e4cd212a78e465b0b0a92007fafde (backend only, no migration, no frontend or mobile change, not deployed). SAN-23 is CLOSED FOR THE API: PUT/PATCH/DELETE on a finalized inspection return 409 `inspection_finalized`, checked before validation, writes, re-sync and logging; DELETE takes the row lock; drafts are unchanged in the API. Django admin: finalized inspections and rows are read-only, rows cannot be added or moved into a finalized inspection, there is no admin add of inspections and no admin finalization. Callers verified by reading: no web or Flutter screen edits or deletes a finalized inspection.
+
+Evidence (isolated runners only): new test file 52/52 with admin installed (29 skip without it); combined 213/213 with admin (161 + 52); affected inspection tests: 291 run, only the 2 known SYS-12 failures, 3 skipped; Tourism 55/55; no migration detected. Three existing tests changed to expect 409: `test_put_patch_and_reassignment_revalidate_evidence`, `test_status_change_validates_existing_evidence_but_metadata_preserves_history` (these two names are now slightly misleading) and `test_web_put_patch_finalization_preserves_permit_and_notification`.
+
+NOT verified: PostgreSQL locking (SQLite ignores row locks), full backend suite, React, Flutter. OPEN: `backend/api/seeders.py:456-470` can overwrite finalized inspections when `USE_SEED_DATA` is on and a table is empty (default off; check the Render value before release); shell, raw ORM and SQL writes are not blocked; admin bulk delete of drafts has a very small race with a simultaneous finalization.
