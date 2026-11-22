@@ -455,3 +455,25 @@ Fixed business type names (24 real types):
 - **Importer (11 more):** Food Establishment; Commercial Non Food; Pool / Resort; Industrial Establishment; Agricultural / Industrial Establishment; Ambulant Food Vendor; Public Transport; Food / Commercial; Fishing Vessel / Boat; Commercial Service Worker; Tiange.
 
 Reserved legacy aliases (5): Poultry Farm; Restaurant / Food Service; Barbershop / Salon; Gasoline Station; Motorshop.
+
+
+## SAN-28 B4a: one shared requirement matcher (2026-11-23; LOCAL COMMIT ONLY, NOT PUSHED/DEPLOYED)
+
+Backend only; no migration, no behaviour change. Code commit 68c3a4d38537f3bfa5762d4e5f75ed48a4e4441b. `match_rows_to_catalogue(catalogue, rows)` in `backend/api/services/requirements.py` is the one matching rule (name after strip(), case-sensitive, repeats paired in saved order). It returns each catalogue item's row (or none) and the unmatched rows. The inspection validator and the B3 requirement state use it; B4 must use it too. `_retain_draft_rows` is deliberately separate: it identifies the edited saved row by id or exact untrimmed name.
+
+Proofs of no behaviour change:
+
+- Differential probe, before vs after: 18,000 validations + 600 B3 outputs byte-identical, including 64,669 SQL statements.
+- Exhaustive old vs new comparison over a small alphabet: identical (4,927,450 validator and 1,596,221 B3 cases).
+- Sensitivity check: the probe detects a deliberately wrong matcher.
+- Correction: the earlier B3 3,840-case SQL claim was recorded with a probe limited by Django's 9,000-entry query log. It was re-verified with a fixed probe against the pre-B3 code and holds (7,380 statements).
+
+Tests (isolated runners): matcher 17/17, requirement state 35/35, combined 321 (314 pass, 7 skipped). No existing test edited. NOT run: full backend suite, React, Flutter, browser.
+
+CHK-07 plan: the M1 APK must not depend on `permit_size` in requirement/catalogue payloads (tolerate it missing); after the new APK is on all staff phones, CHK-07 removes SP/Large from requirements (de-dup migration, portal/renewal/seeder changes).
+
+Focused run, from backend/:
+
+```
+venv/Scripts/python.exe -m backend.settings_inspection_checklist_test api.test_requirement_matcher api.test_requirement_state
+```
