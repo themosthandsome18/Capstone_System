@@ -6,6 +6,7 @@ from django.contrib.auth.models import User
 from django.db import transaction
 from django.utils import timezone
 
+from .services.requirements import current_requirement_catalogue
 from .services.upload import absolute_media_url, relative_media_url
 from .location_serializers import SanitationLocationSerializer
 from .models import (
@@ -1281,10 +1282,9 @@ class SanitaryInspectionCreateSerializer(serializers.ModelSerializer):
             or "status_after_inspection" in attrs
         )
         if establishment is not None and needs_evidence_check:
-            names = SanitaryRequirement.objects.filter(
-                business_type_id=establishment.business_type_id,
-                permit_size=establishment.permit_size,
-            ).values_list("requirement_name", flat=True)
+            names = current_requirement_catalogue(establishment).values_list(
+                "requirement_name", flat=True
+            )
             # Match the existing CharField whitespace normalization, retaining
             # case and multiplicity instead of merging same-name catalogue IDs.
             applicable = Counter(name.strip() for name in names)

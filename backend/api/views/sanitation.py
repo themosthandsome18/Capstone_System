@@ -62,6 +62,7 @@ from api.services.tracking_codes import (
 )
 from api.services.sanitation import (
     advance_renewal_stage,
+    build_requirement_state,
     build_sanitation_complaints_payload,
     build_sanitation_dashboard_payload,
     build_sanitation_permits_payload,
@@ -185,6 +186,14 @@ def sanitation_establishment_detail(request, establishment_id):
         record_id=establishment.pk,
     )
     return Response(serializer.data)
+
+
+@api_view(["GET"])
+@module_required("sanitation")
+def sanitation_establishment_requirement_state(request, establishment_id):
+    # Pre-fill for web and mobile. Read-only: no seeding and no activity entry.
+    establishment = get_object_or_404(SanitaryEstablishment, pk=establishment_id)
+    return Response(build_requirement_state(establishment))
 
 
 @api_view(["POST"])
