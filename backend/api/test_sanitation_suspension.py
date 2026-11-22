@@ -89,14 +89,20 @@ class SuspensionProtectionTests(IssuanceFixture, TestCase):
 
     def test_web_mobile_inspections_preserve_suspension_and_findings(self):
         self.suspend_fixture()
+        SanitaryRequirement.objects.create(
+            business_type=self.record.business_type, permit_size="sp",
+            requirement_name="Synthetic second requirement",
+        )
         for url in ("/api/sanitation/inspections/", "/api/mobile/sanitation/inspections/"):
-            for result in ("good_standing", "upcoming", "for_completion", "violation"):
+            for result, ticks in (("good_standing", (True, True)), ("for_completion", (True, False)),
+                                  ("violation", (False, False))):
                 with self.subTest(url=url, result=result):
                     response = self.client.post(url, {
                         "establishment": self.record.pk, "inspector_name": "Synthetic inspector",
                         "inspection_date": "2026-10-18", "status_after_inspection": result,
                         "findings": "Keep finding", "remarks": "Keep inspection remarks",
-                        "checklist_items": [{"requirement_name": "Synthetic requirement", "is_complied": False}],
+                        "checklist_items": [{"requirement_name": name, "is_complied": tick} for name, tick in
+                                            zip(("Synthetic requirement", "Synthetic second requirement"), ticks)],
                     }, format="json")
                     self.assertEqual(response.status_code, 201, response.data)
                     self.assert_suspended()
@@ -230,6 +236,10 @@ class SuspensionConcurrentHttpTests(IssuanceFixture, LiveServerTestCase):
 
     def test_suspension_races_with_inspection_renewal_and_general_edit(self):
         token = Token.objects.create(user=self.user)
+        SanitaryRequirement.objects.create(
+            business_type=self.record.business_type, permit_size="sp",
+            requirement_name="Synthetic requirement",
+        )
         renewal = SanitaryPermitRenewal.objects.create(
             renewal_id="SYNTHETIC-RACE", establishment=self.record,
             permit_number="SYNTHETIC-RELEASE", expiration_date=date(2026, 12, 31),
@@ -238,6 +248,7 @@ class SuspensionConcurrentHttpTests(IssuanceFixture, LiveServerTestCase):
             ("POST", "/api/sanitation/inspections/", {
                 "establishment": self.record.pk, "inspector_name": "Synthetic race",
                 "inspection_date": "2026-10-18", "status_after_inspection": "good_standing",
+                "checklist_items": [{"requirement_name": "Synthetic requirement", "is_complied": True}],
             }),
             ("PATCH", f"/api/sanitation/renewals/{renewal.pk}/", {"action": "mark_released"}),
             ("PATCH", f"/api/sanitation/establishments/{self.record.pk}/", {"permit_status": "active", "remarks": "Race edit"}),

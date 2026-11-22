@@ -103,7 +103,7 @@ from api.services.public_reporting import (
 )
 from api.services.activity import log_activity
 from api.services.notifications import notify_new_feedback, notify_new_tourist_record, notify_safely
-from api.services.requirements import requirement_names_for_finalization
+from api.services.requirements import ensure_requirements_configured
 from api.services.sanitation import (
     COMMUNITY_REPORT_CATEGORY_PRIORITIES,
     community_report_category,
@@ -1469,7 +1469,7 @@ def reject_unconfigured_before_upload(data):
         establishment = fields["establishment"].to_internal_value(data.get("establishment"))
     except serializers.ValidationError:
         return  # The serializer reports it.
-    requirement_names_for_finalization(establishment)
+    ensure_requirements_configured(establishment)
 
 
 @api_view(["POST"])
@@ -1502,8 +1502,7 @@ def mobile_sanitation_inspection_submit(request):
     data["inspection_date"] = (
         data.get("inspection_date") or timezone.localdate().isoformat()
     )
-    # No default status: a final inspection must state its own result, and the
-    # serializer rejects it otherwise. The distributed app always sends one.
+    # The serializer computes the status and ignores the one the distributed app sends.
     data["is_draft"] = data.get("is_draft", False)
     upload = request.FILES.get("photo") or request.FILES.get("image")
 

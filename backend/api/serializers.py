@@ -6,6 +6,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from .services.requirements import (
+    compute_inspection_status,
     current_requirement_catalogue,
     match_rows_to_catalogue,
     requirement_names_for_finalization,
@@ -1208,6 +1209,8 @@ class SanitaryInspectionCreateSerializer(serializers.ModelSerializer):
             "is_draft",
             "checklist_items",
         ]
+        # Computed from the checklist. A status sent by any client is ignored.
+        read_only_fields = ["status_after_inspection"]
 
     def validate_establishment(self, value):
         # The first field validated: lock and re-read the establishment before the
@@ -1243,34 +1246,25 @@ class SanitaryInspectionCreateSerializer(serializers.ModelSerializer):
             )})
 
     def validate(self, attrs):
-        # A finished inspection has to say what it found. Letting the model
-        # default fill in "good_standing" would record a compliance judgement
-        # that no inspector actually made. Drafts are still in progress.
         is_draft = attrs.get(
             "is_draft",
             getattr(self.instance, "is_draft", False),
         )
-
-        result_status = attrs.get("status_after_inspection",
-                                  getattr(self.instance, "status_after_inspection", None))
         finalizing = self.instance is not None and self.instance.is_draft and not is_draft
-        if not is_draft and (not result_status or
-                             (finalizing and not attrs.get("status_after_inspection"))):
-            raise serializers.ValidationError(
-                {
-                    "status_after_inspection": (
-                        "Select the status after inspection before submitting."
-                    )
-                }
-            )
 
         establishment = attrs.get("establishment", getattr(self.instance, "establishment", None))
         self._retaining_draft = self.instance is not None and self.instance.is_draft
         saved = list(self.instance.checklist_items.order_by("id")) if self._retaining_draft else []
-        catalogue = None
-        if establishment is not None and not is_draft and (self.instance is None or finalizing):
-            # Before the row checks, so a stale form also learns the real reason.
-            catalogue = requirement_names_for_finalization(establishment)
+        # Read once per request: validation and the status use this same list.
+        self._catalogue = []
+        if establishment is not None:
+            if not is_draft and (self.instance is None or finalizing):
+                # Before the row checks, so a stale form also learns the real reason.
+                self._catalogue = requirement_names_for_finalization(establishment)
+            else:
+                self._catalogue = list(current_requirement_catalogue(establishment).values_list(
+                    "requirement_name", flat=True
+                ))
         if "checklist_items" in attrs:
             if self._retaining_draft:
                 self._retain_draft_rows(attrs["checklist_items"], saved)
@@ -1280,20 +1274,15 @@ class SanitaryInspectionCreateSerializer(serializers.ModelSerializer):
                         raise serializers.ValidationError({"checklist_items": "Row IDs are only accepted for saved drafts."})
                     item["requirement_name"] = item["requirement_name"].strip()
         # Metadata-only edits preserve recorded historical evidence. Revalidate
-        # any evidence/classification/result change and every draft finalization.
+        # any evidence/classification change and every draft finalization.
         needs_evidence_check = (
             self.instance is None
             or "checklist_items" in attrs
             or (establishment and establishment.pk != self.instance.establishment_id)
             or is_draft != self.instance.is_draft
-            or "status_after_inspection" in attrs
         )
         if establishment is not None and needs_evidence_check:
-            if catalogue is None:
-                catalogue = current_requirement_catalogue(establishment).values_list(
-                    "requirement_name", flat=True
-                )
-            applicable = list(catalogue)
+            applicable = list(self._catalogue)  # A copy: retired draft rows are added below.
             if self._retaining_draft and establishment.pk == self.instance.establishment_id:
                 # Existing evidence remains valid for its original visit. This
                 # does not permit inventing another retired name or extra copy:
@@ -1316,9 +1305,15 @@ class SanitaryInspectionCreateSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError({"checklist_items": (
                     "Record at least one applicable requirements observation before finalizing."
                 )})
-            # No required-item coverage, compliance threshold or automatic status.
+            # No required-item coverage: an item without a row counts as unchecked.
 
         return attrs
+
+    def _store_computed_status(self, inspection):
+        # From the saved rows, so an omitted tick means exactly what was stored.
+        rows = inspection.checklist_items.order_by("id").values_list("requirement_name", "is_complied")
+        inspection.status_after_inspection = compute_inspection_status(self._catalogue, rows)
+        inspection.save(update_fields=["status_after_inspection"])
 
     def create(self, validated_data):
         checklist_items = validated_data.pop("checklist_items", [])
@@ -1332,6 +1327,7 @@ class SanitaryInspectionCreateSerializer(serializers.ModelSerializer):
                 **item,
             )
 
+        self._store_computed_status(inspection)
         return inspection
 
     def update(self, instance, validated_data):
@@ -1363,6 +1359,8 @@ class SanitaryInspectionCreateSerializer(serializers.ModelSerializer):
                 for item in checklist_items:
                     SanitaryInspectionChecklistItem.objects.create(inspection=instance, **item)
 
+        if self._retaining_draft:  # A draft or its finalization; never an already final record.
+            self._store_computed_status(instance)
         return instance
 
 

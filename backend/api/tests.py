@@ -972,7 +972,7 @@ class NotificationViolationTriggerTests(TestCase):
                 "findings": "Pest infestation and improper food storage",
                 "remarks": "Immediate closure order recommended",
                 "checklist_items": [
-                    {"requirement_name": "Sanitary Permit", "is_complied": True},
+                    {"requirement_name": "Sanitary Permit", "is_complied": False},
                     {"requirement_name": "Pest Control", "is_complied": False},
                 ],
             },
@@ -9944,11 +9944,10 @@ class SanitationInspectorListTests(TestCase):
 
 
 class InspectionStatusRequiredTests(TestCase):
-    """A finished inspection must say what it found.
+    """The server says what a finished inspection found, from its checklist.
 
-    Silently defaulting a missing status to good_standing recorded a
-    compliance judgement nobody made, so a final inspection without one is now
-    rejected. Drafts are still work in progress and may omit it.
+    No client has to send a status, and none is ever defaulted to
+    good_standing: a missing one is computed (SAN-28 B4c).
     """
 
     def setUp(self):
@@ -9991,29 +9990,42 @@ class InspectionStatusRequiredTests(TestCase):
     def post(self, endpoint, **extra):
         return self.client.post(endpoint, self.payload(**extra), format="json")
 
-    def test_web_final_without_status_is_rejected(self):
-        response = self.post("/api/sanitation/inspections/", is_draft=False)
-
-        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
-        self.assertIn("status_after_inspection", response.json())
-
-        self.establishment.refresh_from_db()
-        self.assertEqual(self.establishment.compliance_status, "upcoming")
-        self.assertEqual(SanitaryInspection.objects.count(), 0)
-
-    def test_mobile_final_without_status_is_rejected(self):
-        response = self.post("/api/mobile/sanitation/inspections/", is_draft=False)
-
-        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
-        self.assertEqual(SanitaryInspection.objects.count(), 0)
-
-    def test_a_final_inspection_defaults_to_nothing_when_the_key_is_absent(self):
-        # No is_draft key at all: the serializer still treats it as final.
-        response = self.client.post(
-            "/api/sanitation/inspections/", self.payload(), format="json"
+    def test_web_final_without_status_gets_the_computed_one(self):
+        response = self.post(
+            "/api/sanitation/inspections/", is_draft=False,
+            checklist_items=[{"requirement_name": "Synthetic requirement", "is_complied": False}],
         )
 
-        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.json()["status_after_inspection"], "violation")
+
+        self.establishment.refresh_from_db()
+        self.assertEqual(self.establishment.compliance_status, "violation")
+        self.assertEqual(SanitaryInspection.objects.count(), 1)
+
+    def test_mobile_final_without_status_gets_the_computed_one(self):
+        response = self.post(
+            "/api/mobile/sanitation/inspections/", is_draft=False,
+            checklist_items=[{"requirement_name": "Synthetic requirement", "is_complied": False}],
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.json()["status_after_inspection"], "violation")
+        self.assertEqual(SanitaryInspection.objects.count(), 1)
+
+    def test_a_final_inspection_is_computed_when_the_draft_key_is_absent(self):
+        # No is_draft key at all: the serializer still treats it as final.
+        response = self.client.post(
+            "/api/sanitation/inspections/",
+            self.payload(checklist_items=[
+                {"requirement_name": "Synthetic requirement", "is_complied": False},
+            ]),
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertFalse(response.json()["is_draft"])
+        self.assertEqual(response.json()["status_after_inspection"], "violation")
 
     def test_a_draft_may_omit_the_status(self):
         response = self.post("/api/sanitation/inspections/", is_draft=True)
@@ -10050,17 +10062,20 @@ class InspectionStatusRequiredTests(TestCase):
 
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
 
-    def test_finalizing_a_draft_without_a_status_is_rejected(self):
+    def test_finalizing_a_draft_without_a_status_gets_the_computed_one(self):
         created = self.post("/api/sanitation/inspections/", is_draft=True)
         inspection_id = created.json()["id"]
 
         response = self.client.put(
             f"/api/sanitation/inspections/{inspection_id}/",
-            self.payload(is_draft=False),
+            self.payload(is_draft=False, checklist_items=[
+                {"requirement_name": "Synthetic requirement", "is_complied": True},
+            ]),
             format="json",
         )
 
-        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.json()["status_after_inspection"], "good_standing")
 
 
 class NotYetInspectedStatusTests(TestCase):

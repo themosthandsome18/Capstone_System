@@ -125,12 +125,12 @@ class InspectionEvidenceHTTPTests(LiveServerTestCase):
         self.assertEqual(saved, [("Required A", False), ("Required A", True)])
         self.reject(self.mobile, self.payload([self.item()] * 3))
 
-    def test_partial_observations_optional_and_false_do_not_grade_status(self):
+    def test_partial_observations_optional_and_false_grade_status(self):
         for name in ("Required A", "Optional C"):
             code, response = self.request(self.mobile, {
                 **self.payload([self.item(name, False)]), "status_after_inspection": "good_standing"})
             self.assertEqual(code, 201, response)
-            self.assertEqual(response["status_after_inspection"], "good_standing")
+            self.assertEqual(response["status_after_inspection"], "violation")
             self.assertEqual(response["inspector_name"], "Synthetic Inspector")
 
     def test_unconfigured_empty_final_and_incomplete_draft_preserved(self):
@@ -152,9 +152,11 @@ class InspectionEvidenceHTTPTests(LiveServerTestCase):
                                           "checklist_items": [self.item()]}, "PATCH")
         self.assertEqual(code, 200, result)
 
-    def test_draft_finalization_still_requires_explicit_inspector_selected_status(self):
+    def test_draft_finalization_needs_no_inspector_selected_status(self):
         pk = self.create(is_draft=True)
-        self.reject(self.web + str(pk) + "/", {"is_draft": False}, "PATCH")
+        code, response = self.request(self.web + str(pk) + "/", {"is_draft": False}, "PATCH")
+        self.assertEqual(code, 200, response)
+        self.assertEqual(response["status_after_inspection"], "violation")
 
     def test_put_patch_and_reassignment_revalidate_evidence(self):
         pk = self.create()
@@ -180,10 +182,12 @@ class InspectionEvidenceHTTPTests(LiveServerTestCase):
         self.assertEqual(Notification.objects.count(), 2)
         self.assertEqual(ActivityLog.objects.count(), 1)
 
-    def test_authentication_role_and_unsupported_status_rejections_have_no_writes(self):
+    def test_authentication_role_rejections_have_no_writes_and_unsupported_status_is_ignored(self):
         self.reject(self.mobile, self.payload(), expected=401, role=None)
         self.reject(self.mobile, self.payload(), expected=403, role="tourist")
-        self.reject(self.web, {**self.payload(), "status_after_inspection": "invented"})
+        code, response = self.request(self.web, {**self.payload(), "status_after_inspection": "invented"})
+        self.assertEqual(code, 201, response)
+        self.assertEqual(response["status_after_inspection"], "violation")
 
     def test_audit_failure_rolls_back_mobile_and_web_creation(self):
         for path, target in ((self.mobile, "api.views.mobile.log_activity"),

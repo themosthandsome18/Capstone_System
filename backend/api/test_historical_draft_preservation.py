@@ -109,6 +109,7 @@ class HistoricalDraftPreservationTests(HistoricalDraftFixture, TestCase):
         self.assertTrue(original_ids <= set(self.draft.checklist_items.values_list('id', flat=True)))
 
     def test_finalization_retains_saved_historical_evidence(self):
+        self.draft.checklist_items.filter(requirement_name='Current A').update(is_complied=True)
         before = self.rows()
         response = self.client.patch(self.url, {'is_draft': False,
             'status_after_inspection': 'for_completion', 'checklist_items': self.payload()}, format='json')
@@ -237,6 +238,7 @@ class HistoricalDraftHTTPTests(HistoricalDraftFixture, LiveServerTestCase):
         self.assertEqual(self.rows(), before)
 
     def test_real_http_finalization_keeps_saved_historical_rows(self):
+        self.draft.checklist_items.filter(requirement_name='Current A').update(is_complied=True)
         before = self.rows()
         status, data = self.http(self.url, {'is_draft': False,
             'status_after_inspection': 'for_completion', 'checklist_items': self.payload()}, 'PATCH')

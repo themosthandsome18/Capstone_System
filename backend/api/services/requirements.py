@@ -1,11 +1,19 @@
-"""Which requirements apply to an establishment today, and how rows match them: one definition of each."""
+"""Which requirements apply to an establishment today, how rows match them, and the status that follows.
+
+One definition of each.
+"""
 
 from collections import deque
 from typing import NamedTuple
 
 from rest_framework.exceptions import APIException
 
-from ..models import SanitaryRequirement
+from ..models import (
+    SANITARY_STATUS_FOR_COMPLETION,
+    SANITARY_STATUS_GOOD,
+    SANITARY_STATUS_VIOLATION,
+    SanitaryRequirement,
+)
 
 
 def current_requirement_catalogue(establishment):
@@ -45,6 +53,12 @@ def requirement_names_for_finalization(establishment):
     return names
 
 
+def ensure_requirements_configured(establishment):
+    """A cheap gate for work that comes before validation (an upload); it does not read the list."""
+    if not current_requirement_catalogue(establishment).exists():
+        raise RequirementsNotConfigured(establishment)
+
+
 class RequirementMatches(NamedTuple):
     matches: list  # For each catalogue name, in order: its row, or None (no row for it).
     unmatched: list  # The other rows (retired, unknown or surplus repeats), in their given order.
@@ -72,3 +86,19 @@ def match_rows_to_catalogue(catalogue, rows):
             matches.append(None)
     unmatched = [row for index, row in enumerate(rows) if index not in used]
     return RequirementMatches(matches, unmatched)
+
+
+def compute_inspection_status(catalogue, rows):
+    """The one inspection status rule. `rows` are (name, is_complied) tuples, in id order.
+
+    All of today's requirements checked: good standing. Some: for completion. None: violation.
+    A requirement without a row is unchecked; a row outside the catalogue never counts.
+    """
+    matches = match_rows_to_catalogue(catalogue, rows).matches
+    if not matches:
+        # Only a draft gets here (finalization is blocked): nothing is judged, only incomplete.
+        return SANITARY_STATUS_FOR_COMPLETION
+    checked = sum(1 for row in matches if row is not None and row[1])
+    if checked == len(matches):
+        return SANITARY_STATUS_GOOD
+    return SANITARY_STATUS_FOR_COMPLETION if checked else SANITARY_STATUS_VIOLATION

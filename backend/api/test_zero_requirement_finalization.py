@@ -263,12 +263,12 @@ class ConfiguredUnaffectedTests(Fixture):
         self.assertEqual(response.status_code, 400)
         self.assertIn("Record at least one", str(response.json()["checklist_items"]))
 
-    def test_a_missing_status_keeps_its_own_message(self):
+    def test_a_missing_status_does_not_hide_the_code(self):
         body = self.body(self.unconfigured, [])
         body.pop("status_after_inspection")
         response = self.client.post(WEB, body, format="json")
         self.assertEqual(response.status_code, 400)
-        self.assertIn("status_after_inspection", response.json())
+        self.assertEqual(response.json()["code"], CODE)
 
     def test_a_finalized_inspection_still_answers_409_first(self):
         final = SanitaryInspection.objects.create(

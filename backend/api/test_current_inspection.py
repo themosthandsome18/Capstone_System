@@ -66,8 +66,14 @@ class Fixture:
         inspection = SanitaryInspection.objects.create(
             establishment=record or self.record, inspector_name="Stored inspector",
             inspection_date=day, status_after_inspection=status, is_draft=draft, **values)
-        inspection.checklist_items.create(requirement_name="Requirement A", is_complied=True)
+        inspection.checklist_items.create(
+            requirement_name="Requirement A", is_complied=status != "violation")
         return inspection
+
+    def second_requirement(self):
+        """With it, one tick is For Completion."""
+        SanitaryRequirement.objects.create(
+            business_type=self.kind, permit_size="sp", requirement_name="Requirement B")
 
     def stamp(self, inspection, finalized, created):
         self.assertIn("finalized_at", [field.name for field in SanitaryInspection._meta.fields])
@@ -78,7 +84,7 @@ class Fixture:
         return {
             "establishment": self.record.pk, "inspection_date": day,
             "status_after_inspection": status, "is_draft": False,
-            "checklist_items": [{"requirement_name": "Requirement A", "is_complied": True}],
+            "checklist_items": [{"requirement_name": "Requirement A", "is_complied": status != "violation"}],
             **changes,
         }
 
@@ -142,7 +148,7 @@ class FinalizedAtTests(Fixture, TestCase):
                 self.assertEqual(self.finalized_at(pk), T0)
 
     def test_a_failed_finalization_does_not_set_it(self):
-        pk = self.create(is_draft=True)
+        pk = self.create(is_draft=True, checklist_items=[])
         response = self.client.patch(detail(pk), {"is_draft": False}, format="json")
         self.assertEqual(response.status_code, 400)
         self.assertIsNone(self.finalized_at(pk))
@@ -303,7 +309,7 @@ class SyncSafetyTests(Fixture, TestCase):
             with self.subTest(url=url or "draft finalization"):
                 SanitaryEstablishment.objects.filter(pk=self.record.pk).update(
                     compliance_status="good_standing", remarks="Original", enforcement_stage="")
-                draft = None if url else self.saved(draft=True)
+                draft = None if url else self.saved(status="violation", draft=True)
                 loaded = []
 
                 def edit_then_continue(inspection):
@@ -361,6 +367,7 @@ class SyncSafetyTests(Fixture, TestCase):
         self.assertEqual(self.stored(), before)
 
     def test_newer_and_same_date_later_inspections_still_apply(self):
+        self.second_requirement()
         self.create(day="2026-03-01", status="violation")
         self.create(day="2026-03-10", status="for_completion")
         self.assertEqual(self.stored()["compliance_status"], "for_completion")
@@ -391,7 +398,7 @@ class SyncSafetyTests(Fixture, TestCase):
                 self.assertGreater(after["updated_at"], T0)
 
     def test_reassigned_draft_syncs_only_its_new_establishment(self):
-        draft = self.saved(draft=True)
+        draft = self.saved(status="violation", draft=True)
         source, target = self.stored(), self.stored(self.other)
         response = self.client.patch(detail(draft.pk), {
             "establishment": self.other.pk, "is_draft": False,
@@ -646,6 +653,7 @@ class CurrentInspectionPostgresTests(Fixture, TransactionTestCase):
             "patch", detail(pk), {"is_draft": False, "status_after_inspection": status})
 
     def test_concurrent_creates_do_not_deadlock_and_current_wins(self):
+        self.second_requirement()
         results = self.race(
             lambda: self.send("post", WEB, self.body(status="violation")),
             lambda: self.send("post", MOBILE, self.body(status="for_completion")))
@@ -654,7 +662,7 @@ class CurrentInspectionPostgresTests(Fixture, TransactionTestCase):
         self.assertEqual(self.stored()["compliance_status"], current.status_after_inspection)
 
     def test_waiting_finalization_keeps_a_committed_edit(self):
-        draft = self.saved(draft=True)
+        draft = self.saved(status="violation", draft=True)
         results = self.race(
             self.finalize_job(draft.pk),
             while_held=lambda: SanitaryEstablishment.objects.filter(pk=self.record.pk).update(
@@ -679,7 +687,9 @@ class CurrentInspectionPostgresTests(Fixture, TransactionTestCase):
                          ("for_completion", "conditional"))
 
     def test_same_date_finalizations_end_on_the_current_one(self):
-        first, second = self.saved(draft=True), self.saved(draft=True)
+        self.second_requirement()
+        first = self.saved(status="violation", draft=True)
+        second = self.saved(status="for_completion", draft=True)
         results = self.race(self.finalize_job(first.pk, "violation"),
                             self.finalize_job(second.pk, "for_completion"))
         self.assertEqual(results, [200, 200])
@@ -706,7 +716,7 @@ class CurrentInspectionPostgresTests(Fixture, TransactionTestCase):
         self.assertTrue(after["tracking_code_hash"])
 
     def test_draft_reassigned_while_waiting_syncs_its_new_establishment(self):
-        draft = self.saved(draft=True)
+        draft = self.saved(status="violation", draft=True)
         results = self.race(
             self.finalize_job(draft.pk),
             while_held=lambda: SanitaryInspection.objects.filter(pk=draft.pk).update(
