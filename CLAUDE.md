@@ -350,3 +350,24 @@ venv/Scripts/python.exe -m backend.settings_inspection_checklist_test api.test_i
 That runner has no `django.contrib.admin`, so the 29 admin tests of the 52 skip there; they need an isolated runner that also installs admin (the one used for B1 is a scratch wrapper outside the repo, not committed). Verified with admin: 52/52, combined 213/213.
 
 NOT verified: PostgreSQL locking (SQLite ignores row locks), full backend suite, React, Flutter. Open: `backend/api/seeders.py:456-470` can overwrite finalized inspections when `USE_SEED_DATA` is on and a table is empty (default off; check the Render value before release); shell, raw ORM and SQL writes are not blocked.
+
+
+## SAN-28 B2: current inspection, finalized_at and safe sync (2026-11-22; LOCAL COMMIT ONLY, NOT PUSHED/DEPLOYED)
+
+Backend only; no frontend or mobile change. Code commit a5a26acdeac86c11b4eb34506d4072703cfa8b21. Migration `0083_sanitaryinspection_finalized_at` (depends on 0082; one nullable column, no backfill, reversible; do not apply it to production by hand). `finalized_at` is server time, set once when an inspection becomes finalized (web/mobile create, or draft finalization), NULL for drafts and older rows, never taken from or exposed to clients.
+
+One selector in `api/services/sanitation.py` (`current_inspection`, `finalized_inspections_newest_first`): finalized only, ordered by `inspection_date`, `COALESCE(finalized_at, created_at)`, `id`, all DESC. Use it for any "latest inspection" decision. The sync applies only the current inspection: finalizing an older-date inspection changes no establishment field and notifies nobody. The sync locks and re-reads the establishment and saves only `compliance_status`, `permit_status`, `updated_at` (`permit_status` must stay listed: `save()` forces "suspended" on it during an enforcement suspension). Status/permit mapping is unchanged until B4. Visible change: "Needs attention" dates now ignore drafts and use the tie-break.
+
+Lock order for inspection writes: establishment(s) by id, THEN the inspection; never the reverse. It covers web/mobile create, draft edit, finalize, draft delete (`lock_inspection_for_write`; creates lock in the serializer's `validate_establishment`) and the admin inspection/row change and delete forms. Exceptions, which never lock an establishment after an inspection: admin bulk delete and admin row add. Compatible with Tourism link (resort, then establishment), tracking-code reset and enforcement (establishment only) and renewal (renewal, then establishment). `regenerate_tracking_codes` locks batches not in id order: a theoretical deadlock only against a simultaneous draft move between two establishments.
+
+RELEASE RULES: B2 must NOT be released without B5 (a future-dated finalized inspection would stay current and block later syncs). Check production for future-dated inspections before release.
+
+Not changed yet: due notifications, schedule/"upcoming", adviser "latest failed", history lists, seeder; the portal is B6; the web tie-break is W1. Stale full-row writers that can still overwrite a synced status (B7): renewal release, resolve overdue, admin establishment form. `finalized_at` depends on the app server's clock.
+
+Focused run, from backend/ (admin tests need an isolated runner with admin; the 7 concurrency tests need an owned disposable PostgreSQL, see `backend.settings_owner_throttle_test`):
+
+```
+venv/Scripts/python.exe -m backend.settings_inspection_checklist_test api.test_current_inspection
+```
+
+Test-isolation issue: an existing upload test writes synthetic images into `backend/resorts/` during wider runs on the isolated runners; check `git status` afterwards.
