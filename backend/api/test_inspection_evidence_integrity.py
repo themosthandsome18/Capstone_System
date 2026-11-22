@@ -159,20 +159,18 @@ class InspectionEvidenceHTTPTests(LiveServerTestCase):
     def test_put_patch_and_reassignment_revalidate_evidence(self):
         pk = self.create()
         path = self.web + str(pk) + "/"
-        self.reject(path, {"checklist_items": [self.item("Invented")]}, "PATCH")
-        self.reject(path, {**self.payload([self.item("Large only")])}, "PUT")
-        self.reject(path, {"establishment": self.est(self.other).pk}, "PATCH")
-        self.reject(path, {"checklist_items": []}, "PATCH")
+        self.reject(path, {"checklist_items": [self.item("Invented")]}, "PATCH", expected=409)
+        self.reject(path, {**self.payload([self.item("Large only")])}, "PUT", expected=409)
+        self.reject(path, {"establishment": self.est(self.other).pk}, "PATCH", expected=409)
+        self.reject(path, {"checklist_items": []}, "PATCH", expected=409)
 
     def test_status_change_validates_existing_evidence_but_metadata_preserves_history(self):
         pk = self.create()
         SanitaryRequirement.objects.filter(business_type=self.kind, requirement_name="Required A").delete()
         path = self.web + str(pk) + "/"
-        code, response = self.request(path, {"remarks": "Historical metadata edit"}, "PATCH")
-        self.assertEqual(code, 200, response)
-        self.assertEqual(response["checklist_items"][0]["requirement_name"], "Required A")
-        self.reject(path, {"status_after_inspection": "for_completion"}, "PATCH")
-        self.reject(path, {"status_after_inspection": "violation"}, "PATCH")
+        self.reject(path, {"remarks": "Historical metadata edit"}, "PATCH", expected=409)
+        self.reject(path, {"status_after_inspection": "for_completion"}, "PATCH", expected=409)
+        self.reject(path, {"status_after_inspection": "violation"}, "PATCH", expected=409)
 
     def test_valid_violation_creates_expected_notifications_and_audit(self):
         code, response = self.request(self.mobile, {**self.payload(), "status_after_inspection": "violation"})

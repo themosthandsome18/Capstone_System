@@ -383,18 +383,31 @@ def sanitation_inspection_list(request):
     )
 
 
+INSPECTION_FINALIZED_CODE = "inspection_finalized"
+INSPECTION_FINALIZED_MESSAGE = (
+    "This inspection is finalized and cannot be edited or deleted. "
+    "Record a new inspection instead."
+)
+
+
 @api_view(["GET", "PUT", "PATCH", "DELETE"])
 @module_required("sanitation")
 @transaction.atomic
 def sanitation_inspection_detail(request, inspection_id):
     inspections = SanitaryInspection.objects.all()
-    if request.method in ("PUT", "PATCH"):
-        # Validate the incoming snapshot against the locked, current saved rows.
+    if request.method in ("PUT", "PATCH", "DELETE"):
+        # Judge finalization, and validate the snapshot, against the locked saved state.
         inspections = inspections.select_for_update()
     inspection = get_object_or_404(inspections, pk=inspection_id)
 
     if request.method == "GET":
         return Response(SanitaryInspectionSerializer(inspection).data)
+
+    if not inspection.is_draft:
+        return Response(
+            {"code": INSPECTION_FINALIZED_CODE, "detail": INSPECTION_FINALIZED_MESSAGE},
+            status=status.HTTP_409_CONFLICT,
+        )
 
     if request.method == "DELETE":
         inspection_label = str(inspection)

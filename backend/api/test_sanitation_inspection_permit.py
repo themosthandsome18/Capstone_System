@@ -69,7 +69,7 @@ class ViolationPermitPreservationTests(IssuanceFixture, TestCase):
                     self.assert_preserved(before)
                     notify.assert_called_once()
                     response = getattr(self.client, method)(url, self.payload(is_draft=False), format="json")
-                    self.assertEqual(response.status_code, 200)
+                    self.assertEqual(response.status_code, 409)
                     notify.assert_called_once()
 
     def test_manual_suspension_remains_effective_and_historical_blank_is_not_inferred(self):

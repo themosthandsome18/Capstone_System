@@ -262,13 +262,33 @@ class SanitaryEstablishmentAdmin(admin.ModelAdmin):
     )
 
 
-class SanitaryInspectionChecklistItemInline(admin.TabularInline):
+class FinalizedInspectionReadOnly:
+    """A finalized inspection and its checklist rows can be viewed, not changed or deleted."""
+
+    def is_finalized(self, obj):
+        # Read the stored state: Django also passes objects already mutated by the posted form.
+        return obj is not None and SanitaryInspection.objects.filter(
+            pk=obj.pk, is_draft=False,
+        ).exists()
+
+    def has_change_permission(self, request, obj=None):
+        return super().has_change_permission(request, obj) and not self.is_finalized(obj)
+
+    def has_delete_permission(self, request, obj=None):
+        return super().has_delete_permission(request, obj) and not self.is_finalized(obj)
+
+
+class SanitaryInspectionChecklistItemInline(FinalizedInspectionReadOnly, admin.TabularInline):
+    # For an inline, obj is the parent inspection.
     model = SanitaryInspectionChecklistItem
     extra = 0
 
+    def has_add_permission(self, request, obj):
+        return super().has_add_permission(request, obj) and not self.is_finalized(obj)
+
 
 @admin.register(SanitaryInspection)
-class SanitaryInspectionAdmin(admin.ModelAdmin):
+class SanitaryInspectionAdmin(FinalizedInspectionReadOnly, admin.ModelAdmin):
     list_display = (
         "establishment",
         "inspector_name",
@@ -285,13 +305,54 @@ class SanitaryInspectionAdmin(admin.ModelAdmin):
         "is_draft",
     )
     inlines = [SanitaryInspectionChecklistItemInline]
+    # Inspections are created and finalized only through the app endpoints.
+    readonly_fields = ("is_draft",)
+
+    def has_add_permission(self, request):
+        return False
+
+    def get_object(self, request, object_id, from_field=None):
+        if request.method == "POST":
+            # A concurrent finalization must not be overwritten by a stale form. The lock
+            # lasts until the change/delete view's transaction ends.
+            with transaction.atomic():
+                obj = super().get_object(request, object_id, from_field)
+                if obj is not None:
+                    obj = SanitaryInspection.objects.select_for_update().order_by().filter(
+                        pk=obj.pk,
+                    ).first()
+            return obj
+        return super().get_object(request, object_id, from_field)
 
 
 @admin.register(SanitaryInspectionChecklistItem)
-class SanitaryInspectionChecklistItemAdmin(admin.ModelAdmin):
+class SanitaryInspectionChecklistItemAdmin(FinalizedInspectionReadOnly, admin.ModelAdmin):
     list_display = ("inspection", "requirement_name", "is_complied")
     search_fields = ("requirement_name", "inspection__establishment__business_name")
     list_filter = ("is_complied",)
+
+    def is_finalized(self, obj):
+        return obj is not None and SanitaryInspectionChecklistItem.objects.filter(
+            pk=obj.pk, inspection__is_draft=False,
+        ).exists()
+
+    def get_object(self, request, object_id, from_field=None):
+        if request.method == "POST":
+            with transaction.atomic():
+                obj = super().get_object(request, object_id, from_field)
+                if obj is not None:
+                    # Finalization locks the inspection, so a row edit locks it as well.
+                    SanitaryInspection.objects.select_for_update().order_by().filter(
+                        pk=obj.inspection_id,
+                    ).first()
+                    obj = super().get_object(request, object_id, from_field)
+            return obj
+        return super().get_object(request, object_id, from_field)
+
+    def formfield_for_foreignkey(self, db_field, request, **kwargs):
+        if db_field.name == "inspection":
+            kwargs["queryset"] = SanitaryInspection.objects.filter(is_draft=True)
+        return super().formfield_for_foreignkey(db_field, request, **kwargs)
 
 
 @admin.register(HouseholdSanitationRecord)
