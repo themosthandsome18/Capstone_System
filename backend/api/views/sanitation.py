@@ -3,9 +3,10 @@ from functools import wraps
 from django.contrib.auth.models import User
 from django.db import transaction
 from django.db.models import Q
+from django.http import Http404
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
-from rest_framework import status
+from rest_framework import serializers, status
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
@@ -73,6 +74,7 @@ from api.services.sanitation import (
     mark_renewal_unpaid,
     resolve_overdue_renewal,
     apply_default_next_due_date,
+    lock_inspection_for_write,
     sync_establishment_after_inspection,
     sync_renewal_progress,
     with_establishment_rollups,
@@ -390,18 +392,35 @@ INSPECTION_FINALIZED_MESSAGE = (
 )
 
 
+def requested_establishment_id(request):
+    """The establishment a draft edit moves to, if valid; validation reports anything else."""
+    data = request.data
+    if not isinstance(data, dict) or not data.get("establishment"):
+        return None
+    field = SanitaryInspectionCreateSerializer().fields["establishment"]
+    try:
+        return field.to_internal_value(data["establishment"]).pk
+    except serializers.ValidationError:
+        return None
+
+
 @api_view(["GET", "PUT", "PATCH", "DELETE"])
 @module_required("sanitation")
 @transaction.atomic
 def sanitation_inspection_detail(request, inspection_id):
-    inspections = SanitaryInspection.objects.all()
-    if request.method in ("PUT", "PATCH", "DELETE"):
-        # Judge finalization, and validate the snapshot, against the locked saved state.
-        inspections = inspections.select_for_update()
-    inspection = get_object_or_404(inspections, pk=inspection_id)
+    inspection = get_object_or_404(SanitaryInspection, pk=inspection_id)
 
     if request.method == "GET":
         return Response(SanitaryInspectionSerializer(inspection).data)
+
+    new_establishment_id = None
+    # A finalized inspection answers 409 whatever the body is, so only a draft's is read.
+    if inspection.is_draft and request.method in ("PUT", "PATCH"):
+        new_establishment_id = requested_establishment_id(request)
+    # Judge finalization, and validate the snapshot, against the locked saved state.
+    inspection = lock_inspection_for_write(inspection_id, new_establishment_id)
+    if inspection is None:
+        raise Http404("No SanitaryInspection matches the given query.")
 
     if not inspection.is_draft:
         return Response(

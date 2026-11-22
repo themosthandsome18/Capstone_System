@@ -4,6 +4,7 @@ import math
 from rest_framework import serializers
 from django.contrib.auth.models import User
 from django.db import transaction
+from django.utils import timezone
 
 from .services.upload import absolute_media_url, relative_media_url
 from .location_serializers import SanitationLocationSerializer
@@ -1204,6 +1205,11 @@ class SanitaryInspectionCreateSerializer(serializers.ModelSerializer):
             "checklist_items",
         ]
 
+    def validate_establishment(self, value):
+        # The first field validated: lock and re-read the establishment before the
+        # catalogue is checked and before any inspection row is written.
+        return SanitaryEstablishment.objects.select_for_update().get(pk=value.pk)
+
     def _retain_draft_rows(self, items, saved):
         by_id = {row.pk: row for row in saved}
         by_name = {}
@@ -1306,6 +1312,8 @@ class SanitaryInspectionCreateSerializer(serializers.ModelSerializer):
 
     def create(self, validated_data):
         checklist_items = validated_data.pop("checklist_items", [])
+        if not validated_data.get("is_draft", False):
+            validated_data["finalized_at"] = timezone.now()
         inspection = SanitaryInspection.objects.create(**validated_data)
 
         for item in checklist_items:
@@ -1318,6 +1326,8 @@ class SanitaryInspectionCreateSerializer(serializers.ModelSerializer):
 
     def update(self, instance, validated_data):
         checklist_items = validated_data.pop("checklist_items", None)
+        if instance.is_draft and not validated_data.get("is_draft", True):
+            validated_data["finalized_at"] = timezone.now()
 
         for field, value in validated_data.items():
             setattr(instance, field, value)

@@ -1,7 +1,9 @@
 import calendar
 from datetime import timedelta
 
-from django.db.models import Count, Q
+from django.db import transaction
+from django.db.models import Count, F, Q
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from ..models import (
@@ -142,6 +144,21 @@ def with_establishment_rollups(queryset):
     )
 
 
+def finalized_inspections_newest_first(inspections):
+    """The one definition of "latest inspection": an establishment's first row is its current one."""
+    return inspections.filter(is_draft=False).order_by(
+        F("inspection_date").desc(),
+        Coalesce("finalized_at", "created_at").desc(),
+        F("id").desc(),
+    )
+
+
+def current_inspection(establishment):
+    return finalized_inspections_newest_first(
+        SanitaryInspection.objects.filter(establishment=establishment)
+    ).first()
+
+
 def attach_establishment_rollups(establishments):
     rows = list(establishments)
     establishment_ids = [row.id for row in rows]
@@ -161,9 +178,9 @@ def attach_establishment_rollups(establishments):
     latest_inspections = {}
 
     for item in (
-        SanitaryInspection.objects.filter(establishment_id__in=establishment_ids)
-        .order_by("establishment_id", "-inspection_date", "-id")
-        .values("establishment_id", "inspection_date", "next_due_date")
+        finalized_inspections_newest_first(
+            SanitaryInspection.objects.filter(establishment_id__in=establishment_ids)
+        ).values("establishment_id", "inspection_date", "next_due_date")
     ):
         latest_inspections.setdefault(item["establishment_id"], item)
 
@@ -940,9 +957,7 @@ def build_needs_attention_list(establishments):
             and latest_inspection_date is None
             and latest_inspection_next_due_date is None
         ):
-            latest_inspection = establishment.inspections.order_by(
-                "-inspection_date"
-            ).first()
+            latest_inspection = current_inspection(establishment)
             if latest_inspection:
                 latest_inspection_date = latest_inspection.inspection_date
                 latest_inspection_next_due_date = latest_inspection.next_due_date
@@ -1403,6 +1418,43 @@ def apply_default_next_due_date(inspection):
         inspection.save(update_fields=["next_due_date"])
 
 
+def lock_inspection_for_write(inspection_id, new_establishment_id=None):
+    """Lock the establishment(s) by id, then the inspection; return it fresh, or None.
+
+    Must run inside the write's transaction. This is the order of every inspection
+    write: never lock an establishment after its inspection. If the inspection moved
+    while we waited, the savepoint releases those locks and we try again.
+    """
+    while True:
+        with transaction.atomic():
+            establishment_ids = set(
+                SanitaryInspection.objects.filter(pk=inspection_id)
+                .values_list("establishment_id", flat=True)
+            )
+            if not establishment_ids:
+                return None
+            if new_establishment_id is not None:
+                establishment_ids.add(new_establishment_id)
+            locked = {
+                row.pk: row
+                for row in SanitaryEstablishment.objects.select_for_update()
+                .filter(pk__in=establishment_ids)
+                .order_by("pk")
+            }
+            inspection = (
+                SanitaryInspection.objects.select_for_update()
+                .order_by()
+                .filter(pk=inspection_id)
+                .first()
+            )
+            if inspection is None:
+                return None
+            if inspection.establishment_id in locked:
+                inspection.establishment = locked[inspection.establishment_id]
+                return inspection
+            transaction.set_rollback(True)
+
+
 def sync_establishment_after_inspection(inspection):
     # A draft is work in progress, not a result. It must not change the
     # establishment's compliance or permit status, and must not raise a
@@ -1410,21 +1462,31 @@ def sync_establishment_after_inspection(inspection):
     if inspection.is_draft:
         return
 
-    establishment = inspection.establishment
-    previous_status = establishment.compliance_status
-    new_status = inspection.status_after_inspection
+    with transaction.atomic():
+        establishment = SanitaryEstablishment.objects.select_for_update().get(
+            pk=inspection.establishment_id
+        )
+        current = current_inspection(establishment)
+        # Only the current inspection's result describes the establishment.
+        if current is None or current.pk != inspection.pk:
+            return
 
-    establishment.compliance_status = new_status
+        previous_status = establishment.compliance_status
+        new_status = current.status_after_inspection
 
-    permit_status = PERMIT_STATUS_BY_COMPLIANCE.get(new_status)
-    if permit_status:
-        establishment.permit_status = permit_status
+        establishment.compliance_status = new_status
 
-    establishment.save()
+        permit_status = PERMIT_STATUS_BY_COMPLIANCE.get(new_status)
+        if permit_status:
+            establishment.permit_status = permit_status
 
-    if new_status == SANITARY_STATUS_VIOLATION and previous_status != SANITARY_STATUS_VIOLATION:
-        from .notifications import notify_violation
-        notify_violation(establishment, inspection=inspection)
+        # permit_status is always written: save() forces "suspended" on it during a suspension.
+        establishment.save(update_fields=["compliance_status", "permit_status", "updated_at"])
+        inspection.establishment = establishment
+
+        if new_status == SANITARY_STATUS_VIOLATION and previous_status != SANITARY_STATUS_VIOLATION:
+            from .notifications import notify_violation
+            notify_violation(establishment, inspection=inspection)
 
 
 def build_sanitation_question_answers(establishments):

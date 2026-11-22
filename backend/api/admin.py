@@ -5,6 +5,7 @@ from django.core.exceptions import PermissionDenied
 from django.http import HttpResponseForbidden
 
 from .services.establishment_retention import ESTABLISHMENT_RETENTION_MESSAGE
+from .services.sanitation import lock_inspection_for_write
 from .services.public_reporting import (
     PublicSubmissionDeletionProtected, RETENTION_MESSAGE, is_public_submission_digest,
 )
@@ -313,14 +314,14 @@ class SanitaryInspectionAdmin(FinalizedInspectionReadOnly, admin.ModelAdmin):
 
     def get_object(self, request, object_id, from_field=None):
         if request.method == "POST":
-            # A concurrent finalization must not be overwritten by a stale form. The lock
-            # lasts until the change/delete view's transaction ends.
+            # A concurrent finalization must not be overwritten by a stale form. The locks
+            # last until the change/delete view's transaction ends.
+            posted = request.POST.get("establishment", "")
+            new_id = int(posted) if posted.isdecimal() and len(posted) < 19 else None
             with transaction.atomic():
                 obj = super().get_object(request, object_id, from_field)
                 if obj is not None:
-                    obj = SanitaryInspection.objects.select_for_update().order_by().filter(
-                        pk=obj.pk,
-                    ).first()
+                    obj = lock_inspection_for_write(obj.pk, new_id)
             return obj
         return super().get_object(request, object_id, from_field)
 
@@ -341,10 +342,8 @@ class SanitaryInspectionChecklistItemAdmin(FinalizedInspectionReadOnly, admin.Mo
             with transaction.atomic():
                 obj = super().get_object(request, object_id, from_field)
                 if obj is not None:
-                    # Finalization locks the inspection, so a row edit locks it as well.
-                    SanitaryInspection.objects.select_for_update().order_by().filter(
-                        pk=obj.inspection_id,
-                    ).first()
+                    # Finalization takes these locks, so a row edit takes them as well.
+                    lock_inspection_for_write(obj.inspection_id)
                     obj = super().get_object(request, object_id, from_field)
             return obj
         return super().get_object(request, object_id, from_field)

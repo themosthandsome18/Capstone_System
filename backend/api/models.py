@@ -1219,6 +1219,9 @@ class SanitaryInspection(models.Model):
 
     photo_documentation = models.CharField(max_length=255, blank=True)
     is_draft = models.BooleanField(default=False)
+    # Server time, set once on finalization. NULL: a draft, or finalized before
+    # 0083 (readers use COALESCE(finalized_at, created_at)).
+    finalized_at = models.DateTimeField(null=True, blank=True, editable=False)
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
