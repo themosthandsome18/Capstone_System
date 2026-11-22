@@ -3602,3 +3602,24 @@ Lock order: establishment(s) by id, then the inspection, on every app write path
 Evidence: RED 43 (SQLite) and 45 (PostgreSQL), then GREEN; 7 real PostgreSQL concurrency tests 5/5 runs via `backend.settings_owner_throttle_test` (disposable loopback cluster); combined 269 (262 pass, 7 skipped); Tourism 55/55; no existing test edited. NOT run: full backend suite, React, Flutter, browser.
 
 RELEASE RULES: B2 must not be released without B5 (a future-dated finalized inspection would stay current and block later syncs); check production for future-dated inspections before release. OPEN: due notifications, schedule/"upcoming", adviser "latest failed", history lists and the seeder do not use the selector yet (portal = B6, web tie-break = W1); stale full-row writers renewal release, resolve overdue and the admin establishment form = B7; `finalized_at` depends on the server clock; test isolation: an existing upload test writes synthetic images into `backend/resorts/` during wider runs (cleaned up this time).
+
+
+## SAN-28 B3: read-only requirement state (2026-11-23; LOCAL COMMIT ONLY, NOT PUSHED/DEPLOYED)
+
+Backend only; no migration, no frontend or mobile change. Code commit 966bdafe8eee7c1504331c470c6d59fd5ba000b2. `GET /api/sanitation/establishments/<id>/requirement-state/` (sanitation and admin; the same token auth serves web and the mobile staff app) returns `{establishment_id, base_inspection_id, base_inspection_date, zero_requirements, requirements: [{requirement_id, name, is_complied, from_base}]}` for pre-fill: today's catalogue, ticked from `current_inspection()`. Drafts are ignored, new requirements are unchecked (`from_base` false), retired rows are omitted, and notes, inspector and findings are never returned. It writes nothing, never seeds, and uses a fixed number of queries.
+
+`current_requirement_catalogue(establishment)` in `api/services/requirements.py` is the one catalogue definition (business type + permit size, no fallback); the inspection validator uses it (pure refactor). Names match after strip(), case-sensitively, keeping repeats; repeats pair with base rows in saved order, and B4 must count the same way. The portal still differs until B6 (other-size fallback, case- and space-insensitive, de-duplicated, lists submitted extras, reads renewal paperwork).
+
+Evidence: 35 new tests (RED first; GREEN on SQLite and disposable PostgreSQL); combined 304 (297 pass, 7 skipped); affected 382 with only the 2 known SYS-12 failures; Tourism 55/55; no existing test edited. NOT run: full backend suite, React, Flutter, browser.
+
+Before B4 release: on local data, 4 of 5 inspected establishments would change status at their next inspection if the pre-fill is submitted unchanged, mostly because the catalogue has grown since their last inspection. The dry-run report on production data is required.
+
+Seeder finding: the local launcher (`local-dev/local_backend.py`, outside the repo) had `USE_SEED_DATA=true`; it is now false. `backend/api/seeders.py` can overwrite finalized inspections and establishment statuses when seeding is on and one of its trigger tables is empty. Check the Render value before release.
+
+Existing edge (by reading): the shared permission check creates a profile for a superuser without one on first module request (one row write); not changed.
+
+Focused run, from backend/:
+
+```
+venv/Scripts/python.exe -m backend.settings_inspection_checklist_test api.test_requirement_state
+```

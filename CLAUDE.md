@@ -371,3 +371,24 @@ venv/Scripts/python.exe -m backend.settings_inspection_checklist_test api.test_c
 ```
 
 Test-isolation issue: an existing upload test writes synthetic images into `backend/resorts/` during wider runs on the isolated runners; check `git status` afterwards.
+
+
+## SAN-28 B3: read-only requirement state (2026-11-23; LOCAL COMMIT ONLY, NOT PUSHED/DEPLOYED)
+
+Backend only; no migration, no frontend or mobile change. Code commit 966bdafe8eee7c1504331c470c6d59fd5ba000b2. `GET /api/sanitation/establishments/<id>/requirement-state/` (sanitation and admin; the same token auth serves web and the mobile staff app) returns `{establishment_id, base_inspection_id, base_inspection_date, zero_requirements, requirements: [{requirement_id, name, is_complied, from_base}]}` for pre-fill: today's catalogue, ticked from `current_inspection()`. Drafts are ignored, new requirements are unchecked (`from_base` false), retired rows are omitted, and notes, inspector and findings are never returned. It writes nothing, never seeds, and uses a fixed number of queries.
+
+`current_requirement_catalogue(establishment)` in `api/services/requirements.py` is the one catalogue definition (business type + permit size, no fallback); the inspection validator uses it (pure refactor). Names match after strip(), case-sensitively, keeping repeats; repeats pair with base rows in saved order, and B4 must count the same way. The portal still differs until B6 (other-size fallback, case- and space-insensitive, de-duplicated, lists submitted extras, reads renewal paperwork).
+
+Evidence: 35 new tests (RED first; GREEN on SQLite and disposable PostgreSQL); combined 304 (297 pass, 7 skipped); affected 382 with only the 2 known SYS-12 failures; Tourism 55/55; no existing test edited. NOT run: full backend suite, React, Flutter, browser.
+
+Before B4 release: on local data, 4 of 5 inspected establishments would change status at their next inspection if the pre-fill is submitted unchanged, mostly because the catalogue has grown since their last inspection. The dry-run report on production data is required.
+
+Seeder finding: the local launcher (`local-dev/local_backend.py`, outside the repo) had `USE_SEED_DATA=true`; it is now false. `backend/api/seeders.py` can overwrite finalized inspections and establishment statuses when seeding is on and one of its trigger tables is empty. Check the Render value before release.
+
+Existing edge (by reading): the shared permission check creates a profile for a superuser without one on first module request (one row write); not changed.
+
+Focused run, from backend/:
+
+```
+venv/Scripts/python.exe -m backend.settings_inspection_checklist_test api.test_requirement_state
+```
