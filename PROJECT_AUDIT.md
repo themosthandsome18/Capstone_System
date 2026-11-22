@@ -3708,3 +3708,44 @@ Focused run, from backend/:
 ```
 venv/Scripts/python.exe -m backend.settings_inspection_checklist_test api.test_requirement_matcher api.test_requirement_state
 ```
+
+
+## SAN-28 B4b: zero-requirement finalization block and SYS-12 fix (2026-11-23; LOCAL COMMIT ONLY, NOT PUSHED/DEPLOYED)
+
+Backend only; no migration. Code commit d8f494c5445361a0c204e722d830909770844155. Finalizing an inspection (web create, mobile create, draft finalization) answers 400 `{"code": "no_requirements_configured", "detail": "No sanitary requirements are configured for <type>. Ask the Sanitation Section to add them before finalizing this inspection."}` when the current catalogue (business type + permit size) is empty.
+
+- Judged on the catalogue only: retired draft rows do not bypass it. The block runs before the row checks, so a stale form gets this code instead of "unknown observations".
+- Drafts are unaffected. Status, permit and labels are unchanged (B4c/B4d/B4e).
+- A rejection writes nothing, including no photo upload: the mobile photo upload now happens after this check, so this rejection cannot leave an orphaned upload. Other validation failures on that endpoint still upload the photo first and can still leave an orphan.
+
+SYS-12 CLOSED: both stale fixtures were fixed by adding real catalogue rows, with the checklists and assertions unchanged (`MobilePublicApiTests.test_mobile_sanitation_inspection_creates_establishment_inspection`, `EstablishmentRetentionHTTPTests.test_real_http_contract_auth_creation_edit_and_inspection`).
+
+Existing tests edited (owner-approved), besides those two:
+
+- **20 tests got a requirement row in the fixture and a submitted checklist row**, because an existing rule requires at least one row when a catalogue exists:
+  - `InspectionNextDueDateTests` (6): `test_annual_adds_one_year`, `test_quarterly_adds_three_months`, `test_monthly_adds_one_month`, `test_unknown_frequency_suggests_nothing`, `test_explicit_next_due_date_wins`, `test_month_end_rolls_back_to_a_real_date` (through the class's shared helpers, which its draft test also uses).
+  - `InspectionStatusRequiredTests` (2): `test_a_final_with_a_status_is_accepted`, `test_the_mobile_client_still_works_because_it_always_sends_one`.
+  - `NotYetInspectedStatusTests` (1, two rows): `test_the_first_final_inspection_replaces_the_status`.
+  - `InspectionLargePhotoTests` (1): `test_a_large_inspection_photo_is_saved`.
+  - `SuspensionProtectionTests` (2): `test_web_mobile_inspections_preserve_suspension_and_findings`, `test_violation_notifications_still_fire`.
+  - `MobileInspectionAttributionTests` (1): `test_client_cannot_attribute_alices_inspection_to_bob`.
+  - `MobileInspectionAttributionCompatibilityTests` (7): `test_omitted_name_uses_authenticated_full_name`, `test_legacy_alias_cannot_override_authenticated_identity`, `test_ordinary_matching_name_is_preserved`, `test_whitespace_full_name_falls_back_to_username`, `test_full_name_is_trimmed`, `test_multipart_submission_uses_authenticated_identity`, `test_admin_role_remains_authorized`. Their shared assertion "no rows" became "exactly the submitted row".
+- **2 tests that asserted a zero-requirement success now expect the 400:** `InspectionEvidenceHTTPTests.test_unconfigured_empty_final_and_incomplete_draft_preserved` (its count 2 became 1) and `WebInspectionAttributionTests.test_ordinary_matching_name_and_multipart_creation_remain_valid` (its inspector-name check went, because a 400 has no name).
+- **1 test now expects the new code** instead of the `checklist_items` error: `ClientListHTTPTests.test_food_types_get_standard_and_stool_in_api_and_mobile_save`.
+
+Evidence (isolated runners): 30 new tests (16 RED first; GREEN 30/30 on SQLite and disposable PostgreSQL); affected classes 441 (430 pass, 11 skipped, 0 fail); combined 351 (344 pass, 7 skipped, 0 fail); Tourism 55/55; no migration detected.
+
+What staff see (by reading; not run):
+
+- Web: the message is shown and Save Draft still works.
+- Installed APK (origin/main code): a snackbar cut at 160 characters, no draft option, and a now-false warning "this inspection may be submitted without requirements evidence". M1 must remove that warning, disable Submit for zero-requirement types and offer a way to keep the visit.
+
+RELEASE CHECK: list production business types (both sizes) with zero requirements before the release; their inspections will be blocked.
+
+NOT run: full backend suite, React, Flutter, browser.
+
+Focused run, from backend/:
+
+```
+venv/Scripts/python.exe -m backend.settings_inspection_checklist_test api.test_zero_requirement_finalization
+```
