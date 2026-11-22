@@ -1,4 +1,3 @@
-from collections import Counter
 import math
 
 from rest_framework import serializers
@@ -6,7 +5,7 @@ from django.contrib.auth.models import User
 from django.db import transaction
 from django.utils import timezone
 
-from .services.requirements import current_requirement_catalogue
+from .services.requirements import current_requirement_catalogue, match_rows_to_catalogue
 from .services.upload import absolute_media_url, relative_media_url
 from .location_serializers import SanitationLocationSerializer
 from .models import (
@@ -1282,22 +1281,23 @@ class SanitaryInspectionCreateSerializer(serializers.ModelSerializer):
             or "status_after_inspection" in attrs
         )
         if establishment is not None and needs_evidence_check:
-            names = current_requirement_catalogue(establishment).values_list(
+            applicable = list(current_requirement_catalogue(establishment).values_list(
                 "requirement_name", flat=True
-            )
-            # Match the existing CharField whitespace normalization, retaining
-            # case and multiplicity instead of merging same-name catalogue IDs.
-            applicable = Counter(name.strip() for name in names)
+            ))
             if self._retaining_draft and establishment.pk == self.instance.establishment_id:
                 # Existing evidence remains valid for its original visit. This
-                # does not permit inventing another retired name or extra copy.
-                applicable |= Counter(row.requirement_name.strip() for row in saved)
+                # does not permit inventing another retired name or extra copy:
+                # only the saved rows the catalogue does not already cover are added.
+                retired = match_rows_to_catalogue(
+                    applicable, [(row.requirement_name,) for row in saved]
+                ).unmatched
+                applicable += [name for (name,) in retired]
             items = attrs.get("checklist_items")
             if items is None:
                 items = (list(self.instance.checklist_items.values("requirement_name"))
                          if self.instance is not None else [])
-            observed = Counter(item["requirement_name"].strip() for item in items)
-            if observed - applicable:
+            observed = [(item["requirement_name"],) for item in items]
+            if match_rows_to_catalogue(applicable, observed).unmatched:
                 raise serializers.ValidationError({"checklist_items": (
                     "Observations contain unknown, inapplicable or excess duplicate requirements. "
                     "Reload requirements for this establishment and permit size."

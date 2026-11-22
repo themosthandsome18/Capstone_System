@@ -54,7 +54,7 @@ from ..models import (
     HouseholdSanitationRecord,
 )
 from ..seeders import ensure_initial_sanitation_data
-from .requirements import current_requirement_catalogue
+from .requirements import current_requirement_catalogue, match_rows_to_catalogue
 from ..serializers import (
     SanitaryComplaintSerializer,
     SanitaryEstablishmentSerializer,
@@ -163,22 +163,23 @@ def current_inspection(establishment):
 def build_requirement_state(establishment):
     """Today's catalogue, ticked from the current inspection. Read-only; carries no notes."""
     base = current_inspection(establishment)
-    base_ticks = {}
+    base_rows = []
     if base is not None:
-        for name, is_complied in base.checklist_items.order_by("id").values_list(
+        base_rows = list(base.checklist_items.order_by("id").values_list(
             "requirement_name", "is_complied"
-        ):
-            base_ticks.setdefault(name.strip(), []).append(is_complied)
+        ))
 
+    catalogue = list(current_requirement_catalogue(establishment))
+    matches = match_rows_to_catalogue(
+        [requirement.requirement_name for requirement in catalogue], base_rows
+    ).matches
     requirements = []
-    for requirement in current_requirement_catalogue(establishment):
-        # As in the validator, a repeated name needs a base row for each repeat.
-        ticks = base_ticks.get(requirement.requirement_name.strip())
+    for requirement, row in zip(catalogue, matches):
         requirements.append({
             "requirement_id": requirement.pk,
             "name": requirement.requirement_name,
-            "from_base": bool(ticks),
-            "is_complied": ticks.pop(0) if ticks else False,
+            "from_base": row is not None,
+            "is_complied": row[1] if row else False,
         })
 
     return {
