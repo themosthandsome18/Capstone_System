@@ -1838,3 +1838,54 @@ A read-only release-preparation run for the held batch was started and stopped p
 - Flutter full suite (2026-11-22, `flutter test --no-pub`): 1964 passed, 4 failed. SYS-11 stale "Cagbalete" label test, plus 3 PRE-EXISTING failures that also fail on an unmodified HEAD export (`git archive`): `sanitation_household_remarks_test` "household create omits remarks" and "household update omits remarks" ("Your session expired, please sign in again." from `TourismApi._requireStaffToken`, api.dart:876) and `sanitation_reports_map_api_test` "HTTP 401 rejects reports without clearing another/global session" (expected 'session-a', got null). Likely SEC-NEW-4 (65bc49a) tests not updated. The owner's on-device household submission worked, so these are likely stale tests, NOT proven. They BLOCK building any APK from local main until triaged. `flutter analyze` on the changed files: 4 info findings (missing braces after `if`) in existing SEC-NEW-4 lines of `sanitation_screens.dart` (1017, 2497, 5501, 6468).
 - Local-dev (outside the repo): optional `local-dev\run_backend_lan.cmd` runs the same `local_backend.py` on 0.0.0.0:8000 and adds the PC's private LAN IPv4 to ALLOWED_HOSTS via `LOCAL_DEV_EXTRA_HOSTS` (non-private addresses are refused; `run_backend_local.cmd` is unchanged). The Windows Wi-Fi profile must be Private for the phone to connect. Run the app with `C:/src/flutter/bin/flutter.bat run --no-pub --flavor sanitation -t lib/main_sanitation.dart --dart-define=API_BASE_URL=http://<LAN-IP>:8000/api`; without the define the app talks to production. The debug app has the same app ID (`com.mauban.sanitation`) as the production APK.
 - Status: LOCALLY COMMITTED ONLY. Shipping needs a new APK, which is blocked until the 3 Flutter failures are triaged.
+
+
+## SAN-28 shared requirement state + automatic inspection status — owner decisions 2026-11-22 (overrides earlier client decisions)
+
+DECISIONS ONLY: nothing in this section is implemented, pushed or deployed at the time of recording (base cb3a1b6).
+
+Decision record:
+
+> **2026-11-22, owner decision, overrides earlier client decisions.** (a) One requirement state per establishment is shared by web inspections, mobile inspections and the Establishment Portal. A new inspection starts pre-filled from it; finalized inspections are immutable snapshots. (b) Inspection status is computed by the server from the checklist: all = Good Standing, some = For Completion, none = Non-Compliant (stored value `violation`, formerly labelled "Violation"); the manual "Status After Inspection" choice is removed. This supersedes "checklists start unchecked" and "status is the inspector's judgement" (PROGRESS.md:1151, 1183, 1311; PROJECT_AUDIT.md:2779-2812, 3441; CLAUDE.md "Manual overall status remains unchanged").
+
+Design (a) and rules:
+
+- **Current state:** an establishment's current requirement state is the checklist of its latest FINALIZED inspection, ordered by `inspection_date`, `COALESCE(finalized_at, created_at)`, `id`, all descending. No new table. `finalized_at` does not exist yet (planned in B2).
+- **History:** finalized inspections are immutable snapshots.
+- **Pre-fill:** new inspections (web and mobile) start pre-filled from the current state.
+- **Portal:** the Establishment Portal shows the shared state only. Renewal `submitted_requirements` stays staff paperwork.
+- **Status, computed by the server:** every current requirement checked -> `good_standing` (Good Standing); some -> `for_completion` (For Completion); none -> stored value `violation`, label "Non-Compliant" (label-only rename). "All" means every current requirement.
+- **No manual status:** "Status After Inspection" is removed on web and mobile. A manual status sent by a client is ignored.
+- **Zero-requirement business types:** finalizing an inspection is BLOCKED with a clear message until requirements are configured.
+- **Permit:** the automatic status NEVER changes the permit status. Active/Conditional/Suspended stay staff-controlled via renewal/suspension.
+- **Installed old APK:** once `base_inspection_id` is mandatory (R1), its inspections that are not the establishment's first are rejected with an "Update the app" message. The new APK ships the same day.
+- **Existing data:** existing establishment statuses are left as they are until the next inspection. A dry-run report is produced before release.
+- **Other writers:** other manual compliance writers become read-only or closed (B7).
+- **Upcoming:** no longer produced as an inspection result; legacy values are kept.
+- **Dates:** future-dated inspections, and inspections older than the current one, are rejected.
+
+Planned steps (each plan -> build -> verify -> separate commit):
+
+- **B1:** block changes to finalized inspections (fixes SAN-23: non-draft saves delete and recreate checklist rows).
+- **B2:** `finalized_at` migration, one "current inspection" selector, establishment lock and narrow writes.
+- **B3:** read-only requirement-state endpoint.
+- **B4:** automatic status, no permit change, zero-requirement block, SYS-12 fixtures.
+- **B5:** `base_inspection_id` conflict check when sent, draft and date rules.
+- **B6:** the portal reads the shared state.
+- **B7:** close the other compliance writers.
+- **W1:** web pre-fill, remove the status choice, send the base id, fix the latest-inspection tie-break.
+- **W2:** colours by status code, then the "Non-Compliant" label.
+- **M0:** triage MOB-NEW-2.
+- **M1:** mobile pre-fill, remove the status choice, send the base id, labels; new APK.
+- **R1:** make the base id mandatory, full suites, PostgreSQL rehearsal.
+- **Release rule: B4 must never be released without B5, W1, M1 and R1.**
+
+Definitions:
+
+- **SAN-24:** "mobile blocks Good Standing with unchecked items, web does not". Superseded by automatic status.
+- **MOB-NEW-2:** the 3 failing Flutter tests (`sanitation_household_remarks_test` create and update, `sanitation_reports_map_api_test` 401), diagnosed by reading as stale tests (not yet fixed or re-run).
+
+Findings:
+
+- The web picks the "latest" inspection by date without a tie-break (`frontend/src/sanitation/pages/InspectionManagement.js:60-65`, `frontend/src/sanitation/pages/PermitMonitoring.js:143-150`).
+- SYS-12's two backend tests are stale fixtures: they submit requirement names that are not in any catalogue.

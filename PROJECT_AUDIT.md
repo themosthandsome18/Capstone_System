@@ -3531,3 +3531,54 @@ Evidence: trackingPrint 12 new tests; owner-approved edits to print.test.js (tra
 Mobile only (no backend change, no migration, no APK built). Optional scan callback on OwnerPortalView (main Sanitation app only; the public build shows no button). parseOwnerTrackingCodeQr accepts only MBN + 8 characters from 23456789ABCDEFGHJKMNPQRSTUVWXYZ (matches backend tracking_codes.py ALPHABET/CODE_PREFIX/BODY_LENGTH; the scanner requires the prefix). A valid scan fills the field and checks once; an invalid scan shows "This QR is not a tracking code…"; cancel does nothing; the scanned code is never logged or stored. QrScannerScreen shows a camera-denied message (also Tourism check-in). New tests in sanitation_owner_portal_test.dart; related files 75/75. Owner device test (Infinix X6528, debug build against the LAN backend): scan filled the code and showed the status; a non-tracking QR showed the message; a household survey as sanitation_admin did not show "Your session expired". Locally committed only, not deployed.
 
 Flutter full suite (2026-11-22, --no-pub): 1964 passed, 4 failed: SYS-11 stale "Cagbalete" label test plus 3 PRE-EXISTING failures that also fail on unmodified HEAD (sanitation_household_remarks_test create/update "Your session expired…" from TourismApi._requireStaffToken; sanitation_reports_map_api_test 401 session test, expected 'session-a', got null). Likely SEC-NEW-4 (65bc49a) tests not updated; likely stale tests given the device result, NOT proven. They BLOCK building any APK from local main until triaged. flutter analyze: 4 info findings (missing braces) in existing SEC-NEW-4 lines of sanitation_screens.dart. Local-dev LAN demo: local-dev\run_backend_lan.cmd (0.0.0.0:8000, private LAN IPv4 only); Wi-Fi profile must be Private; flutter run needs --no-pub and --dart-define=API_BASE_URL (otherwise production). See PROGRESS.md.
+
+
+## SAN-28 shared requirement state + automatic inspection status — owner decisions 2026-11-22 (overrides earlier client decisions)
+
+DECISIONS ONLY: nothing in this section is implemented, pushed or deployed at the time of recording (base cb3a1b6).
+
+Decision record:
+
+> **2026-11-22, owner decision, overrides earlier client decisions.** (a) One requirement state per establishment is shared by web inspections, mobile inspections and the Establishment Portal. A new inspection starts pre-filled from it; finalized inspections are immutable snapshots. (b) Inspection status is computed by the server from the checklist: all = Good Standing, some = For Completion, none = Non-Compliant (stored value `violation`, formerly labelled "Violation"); the manual "Status After Inspection" choice is removed. This supersedes "checklists start unchecked" and "status is the inspector's judgement" (PROGRESS.md:1151, 1183, 1311; PROJECT_AUDIT.md:2779-2812, 3441; CLAUDE.md "Manual overall status remains unchanged").
+
+Design (a) and rules:
+
+- **Current state:** an establishment's current requirement state is the checklist of its latest FINALIZED inspection, ordered by `inspection_date`, `COALESCE(finalized_at, created_at)`, `id`, all descending. No new table. `finalized_at` does not exist yet (planned in B2).
+- **History:** finalized inspections are immutable snapshots.
+- **Pre-fill:** new inspections (web and mobile) start pre-filled from the current state.
+- **Portal:** the Establishment Portal shows the shared state only. Renewal `submitted_requirements` stays staff paperwork.
+- **Status, computed by the server:** every current requirement checked -> `good_standing` (Good Standing); some -> `for_completion` (For Completion); none -> stored value `violation`, label "Non-Compliant" (label-only rename). "All" means every current requirement.
+- **No manual status:** "Status After Inspection" is removed on web and mobile. A manual status sent by a client is ignored.
+- **Zero-requirement business types:** finalizing an inspection is BLOCKED with a clear message until requirements are configured.
+- **Permit:** the automatic status NEVER changes the permit status. Active/Conditional/Suspended stay staff-controlled via renewal/suspension.
+- **Installed old APK:** once `base_inspection_id` is mandatory (R1), its inspections that are not the establishment's first are rejected with an "Update the app" message. The new APK ships the same day.
+- **Existing data:** existing establishment statuses are left as they are until the next inspection. A dry-run report is produced before release.
+- **Other writers:** other manual compliance writers become read-only or closed (B7).
+- **Upcoming:** no longer produced as an inspection result; legacy values are kept.
+- **Dates:** future-dated inspections, and inspections older than the current one, are rejected.
+
+Planned steps (each plan -> build -> verify -> separate commit):
+
+- **B1:** block changes to finalized inspections (fixes SAN-23: non-draft saves delete and recreate checklist rows).
+- **B2:** `finalized_at` migration, one "current inspection" selector, establishment lock and narrow writes.
+- **B3:** read-only requirement-state endpoint.
+- **B4:** automatic status, no permit change, zero-requirement block, SYS-12 fixtures.
+- **B5:** `base_inspection_id` conflict check when sent, draft and date rules.
+- **B6:** the portal reads the shared state.
+- **B7:** close the other compliance writers.
+- **W1:** web pre-fill, remove the status choice, send the base id, fix the latest-inspection tie-break.
+- **W2:** colours by status code, then the "Non-Compliant" label.
+- **M0:** triage MOB-NEW-2.
+- **M1:** mobile pre-fill, remove the status choice, send the base id, labels; new APK.
+- **R1:** make the base id mandatory, full suites, PostgreSQL rehearsal.
+- **Release rule: B4 must never be released without B5, W1, M1 and R1.**
+
+Definitions:
+
+- **SAN-24:** "mobile blocks Good Standing with unchecked items, web does not". Superseded by automatic status.
+- **MOB-NEW-2:** the 3 failing Flutter tests (`sanitation_household_remarks_test` create and update, `sanitation_reports_map_api_test` 401), diagnosed by reading as stale tests (not yet fixed or re-run).
+
+Findings:
+
+- The web picks the "latest" inspection by date without a tie-break (`frontend/src/sanitation/pages/InspectionManagement.js:60-65`, `frontend/src/sanitation/pages/PermitMonitoring.js:143-150`).
+- SYS-12's two backend tests are stale fixtures: they submit requirement names that are not in any catalogue.
