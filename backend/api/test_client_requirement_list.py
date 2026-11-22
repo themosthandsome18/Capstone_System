@@ -203,7 +203,7 @@ class ClientListHTTPTests(TestCase):
             with self.subTest(type=type_name):
                 refused = self.post_inspection(type_name, "sp")
                 self.assertEqual(refused.status_code, 400)
-                self.assertEqual(set(refused.data), {"checklist_items"}, refused.data)
+                self.assertEqual(set(refused.data), {"code", "detail"}, refused.data)
         migration_module().apply_client_requirement_list(global_apps, None)
         payload = self.client.get("/api/sanitation/business-types/").json()
         for type_name in ("Food Establishment", "Ambulant Food Vendor"):

@@ -17,12 +17,21 @@ from django.test import LiveServerTestCase, TestCase, override_settings
 from django.urls import reverse
 from rest_framework.authtoken.models import Token
 
-from .models import ROLE_ADMIN, ROLE_SANITATION, SanitaryEstablishment, SanitaryPermitRenewal
+from .models import (
+    ROLE_ADMIN, ROLE_SANITATION, SanitaryEstablishment, SanitaryPermitRenewal, SanitaryRequirement,
+)
 from .test_sanitation_enforcement_issuance import IssuanceFixture
 
 
 @override_settings(USE_SEED_DATA=False)
 class SuspensionProtectionTests(IssuanceFixture, TestCase):
+    def setUp(self):
+        super().setUp()
+        SanitaryRequirement.objects.create(
+            business_type=self.record.business_type, permit_size="sp",
+            requirement_name="Synthetic requirement",
+        )
+
     def suspend_fixture(self):
         SanitaryEstablishment.objects.filter(pk=self.record.pk).update(
             enforcement_stage="suspension", permit_status="suspended",
@@ -87,6 +96,7 @@ class SuspensionProtectionTests(IssuanceFixture, TestCase):
                         "establishment": self.record.pk, "inspector_name": "Synthetic inspector",
                         "inspection_date": "2026-10-18", "status_after_inspection": result,
                         "findings": "Keep finding", "remarks": "Keep inspection remarks",
+                        "checklist_items": [{"requirement_name": "Synthetic requirement", "is_complied": False}],
                     }, format="json")
                     self.assertEqual(response.status_code, 201, response.data)
                     self.assert_suspended()
@@ -102,6 +112,7 @@ class SuspensionProtectionTests(IssuanceFixture, TestCase):
             response = self.client.post("/api/sanitation/inspections/", {
                 "establishment": self.record.pk, "inspector_name": "Synthetic inspector",
                 "inspection_date": "2026-10-18", "status_after_inspection": "violation",
+                "checklist_items": [{"requirement_name": "Synthetic requirement", "is_complied": False}],
             }, format="json")
         self.assertEqual(response.status_code, 201)
         notify.assert_called_once()

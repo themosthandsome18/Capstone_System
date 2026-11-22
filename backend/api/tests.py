@@ -580,6 +580,10 @@ class MobilePublicApiTests(TestCase):
             name="Food Establishment",
             defaults={"inspection_frequency": "quarterly"},
         )
+        SanitaryRequirement.objects.get_or_create(
+            business_type=cls.btype, permit_size="sp",
+            requirement_name="Proper waste disposal system",
+        )
         cls.establishment, _ = SanitaryEstablishment.objects.get_or_create(
             permit_number="LG-2026-001",
             defaults={
@@ -9753,6 +9757,9 @@ class InspectionNextDueDateTests(TestCase):
             name=f"Due Date {name}",
             inspection_frequency=frequency,
         )
+        SanitaryRequirement.objects.create(
+            business_type=btype, permit_size="sp", requirement_name="Synthetic requirement",
+        )
         return SanitaryEstablishment.objects.create(
             business_name=f"Due Date {name} Shop",
             owner_name="Owner",
@@ -9769,6 +9776,7 @@ class InspectionNextDueDateTests(TestCase):
             "inspector_name": "Inspector Test",
             "inspection_date": "2026-03-15",
             "status_after_inspection": "good_standing",
+            "checklist_items": [{"requirement_name": "Synthetic requirement", "is_complied": True}],
         }
         payload.update(extra)
         return self.client.post(
@@ -9958,6 +9966,9 @@ class InspectionStatusRequiredTests(TestCase):
             name="Status Required Cafe",
             inspection_frequency="monthly",
         )
+        SanitaryRequirement.objects.create(
+            business_type=self.btype, permit_size="sp", requirement_name="Synthetic requirement",
+        )
         self.establishment = SanitaryEstablishment.objects.create(
             business_name="Status Required Shop",
             owner_name="Owner",
@@ -10015,6 +10026,7 @@ class InspectionStatusRequiredTests(TestCase):
             "/api/sanitation/inspections/",
             is_draft=False,
             status_after_inspection="violation",
+            checklist_items=[{"requirement_name": "Synthetic requirement", "is_complied": False}],
         )
 
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
@@ -10031,7 +10043,7 @@ class InspectionStatusRequiredTests(TestCase):
                 remarks="",
                 status_after_inspection="good_standing",
                 is_draft=False,
-                checklist_items=[],
+                checklist_items=[{"requirement_name": "Synthetic requirement", "is_complied": True}],
             ),
             format="json",
         )
@@ -10074,6 +10086,10 @@ class NotYetInspectedStatusTests(TestCase):
             name="Not Yet Inspected Cafe",
             inspection_frequency="monthly",
         )
+        for name in ("Synthetic requirement", "Synthetic second requirement"):
+            SanitaryRequirement.objects.create(
+                business_type=self.btype, permit_size="sp", requirement_name=name,
+            )
 
     def make_establishment(self, name, **extra):
         return SanitaryEstablishment.objects.create(
@@ -10156,6 +10172,10 @@ class NotYetInspectedStatusTests(TestCase):
                 "inspection_date": "2026-03-15",
                 "status_after_inspection": "for_completion",
                 "is_draft": False,
+                "checklist_items": [
+                    {"requirement_name": "Synthetic requirement", "is_complied": True},
+                    {"requirement_name": "Synthetic second requirement", "is_complied": False},
+                ],
             },
             format="json",
         )
@@ -11314,6 +11334,9 @@ class InspectionLargePhotoTests(_LargePhotoMixin, TestCase):
         self.client = APIClient()
         self.client.credentials(HTTP_AUTHORIZATION=f"Token {Token.objects.create(user=user).key}")
         btype = SanitaryBusinessType.objects.create(name="Large Photo Cafe", inspection_frequency="monthly")
+        SanitaryRequirement.objects.create(
+            business_type=btype, permit_size="sp", requirement_name="Synthetic requirement",
+        )
         self.establishment = SanitaryEstablishment.objects.create(
             business_name="Large Photo Shop",
             owner_name="Owner",
@@ -11332,6 +11355,8 @@ class InspectionLargePhotoTests(_LargePhotoMixin, TestCase):
                 "inspection_date": "2026-09-27",
                 "status_after_inspection": "good_standing",
                 "is_draft": "false",
+                "checklist_items[0]requirement_name": "Synthetic requirement",
+                "checklist_items[0]is_complied": "true",
                 "photo": photo,
             },
             format="multipart",

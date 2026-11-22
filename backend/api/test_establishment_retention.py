@@ -24,7 +24,7 @@ from rest_framework.test import APIClient
 from .models import (
     ActivityLog, Notification, SanitaryBusinessType, SanitaryComplaint,
     SanitaryEstablishment, SanitaryInspection, SanitaryInspectionChecklistItem,
-    SanitaryPermitRenewal, UserProfile,
+    SanitaryPermitRenewal, SanitaryRequirement, UserProfile,
 )
 from .services.establishment_retention import (
     ESTABLISHMENT_RETENTION_CODE, ESTABLISHMENT_RETENTION_MESSAGE, EstablishmentDeletionProtected,
@@ -41,6 +41,9 @@ class RetentionFixture:
         UserProfile.objects.create(user=self.user, role="sanitation")
         self.token = Token.objects.create(user=self.user)
         self.kind = SanitaryBusinessType.objects.create(name="Synthetic retention cafe")
+        SanitaryRequirement.objects.create(
+            business_type=self.kind, permit_size="sp", requirement_name="New synthetic checklist",
+        )
         self.record = SanitaryEstablishment.objects.create(
             business_name="Synthetic Retained Cafe", owner_name="Synthetic Owner", business_type=self.kind,
             barangay="Daungan", address="Exact synthetic address", contact_number="synthetic contact",

@@ -5,7 +5,11 @@ from django.contrib.auth.models import User
 from django.db import transaction
 from django.utils import timezone
 
-from .services.requirements import current_requirement_catalogue, match_rows_to_catalogue
+from .services.requirements import (
+    current_requirement_catalogue,
+    match_rows_to_catalogue,
+    requirement_names_for_finalization,
+)
 from .services.upload import absolute_media_url, relative_media_url
 from .location_serializers import SanitationLocationSerializer
 from .models import (
@@ -1263,6 +1267,10 @@ class SanitaryInspectionCreateSerializer(serializers.ModelSerializer):
         establishment = attrs.get("establishment", getattr(self.instance, "establishment", None))
         self._retaining_draft = self.instance is not None and self.instance.is_draft
         saved = list(self.instance.checklist_items.order_by("id")) if self._retaining_draft else []
+        catalogue = None
+        if establishment is not None and not is_draft and (self.instance is None or finalizing):
+            # Before the row checks, so a stale form also learns the real reason.
+            catalogue = requirement_names_for_finalization(establishment)
         if "checklist_items" in attrs:
             if self._retaining_draft:
                 self._retain_draft_rows(attrs["checklist_items"], saved)
@@ -1281,9 +1289,11 @@ class SanitaryInspectionCreateSerializer(serializers.ModelSerializer):
             or "status_after_inspection" in attrs
         )
         if establishment is not None and needs_evidence_check:
-            applicable = list(current_requirement_catalogue(establishment).values_list(
-                "requirement_name", flat=True
-            ))
+            if catalogue is None:
+                catalogue = current_requirement_catalogue(establishment).values_list(
+                    "requirement_name", flat=True
+                )
+            applicable = list(catalogue)
             if self._retaining_draft and establishment.pk == self.instance.establishment_id:
                 # Existing evidence remains valid for its original visit. This
                 # does not permit inventing another retired name or extra copy:

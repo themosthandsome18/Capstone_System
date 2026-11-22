@@ -12,6 +12,7 @@ from .models import (
     SanitaryBusinessType,
     SanitaryEstablishment,
     SanitaryInspection,
+    SanitaryRequirement,
     UserProfile,
 )
 
@@ -33,6 +34,9 @@ class MobileInspectionAttributionTests(TestCase):
             business_name="Synthetic establishment", owner_name="Synthetic owner",
             business_type=business_type, barangay="Abo-abo", address="Synthetic address",
         )
+        SanitaryRequirement.objects.create(
+            business_type=business_type, permit_size="sp", requirement_name="Synthetic requirement",
+        )
         client = APIClient()
         token = Token.objects.create(user=alice)
         client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
@@ -42,6 +46,7 @@ class MobileInspectionAttributionTests(TestCase):
             "inspector_name": bob.get_full_name(),
             "inspection_date": "2026-11-01",
             "status_after_inspection": "good_standing",
+            "checklist_items": [{"requirement_name": "Synthetic requirement", "is_complied": True}],
         }, format="json")
 
         self.assertEqual(response.status_code, 201, response.data)
@@ -78,6 +83,9 @@ class MobileInspectionAttributionCompatibilityTests(TestCase):
             business_name="Synthetic establishment", owner_name="Synthetic owner",
             business_type=business_type, barangay="Abo-abo", address="Synthetic address",
         )
+        SanitaryRequirement.objects.create(
+            business_type=business_type, permit_size="sp", requirement_name="Synthetic requirement",
+        )
         historical = SanitaryInspection.objects.create(
             establishment=self.establishment, inspector_name="Historical Bob",
             inspection_date="2025-01-01", findings="Historical findings",
@@ -91,7 +99,9 @@ class MobileInspectionAttributionCompatibilityTests(TestCase):
             "status_after_inspection": "good_standing",
             "findings": "Synthetic findings", "remarks": "Synthetic remarks",
             "next_due_date": "2026-12-01",
-            "checklist_items": [],
+            **({"checklist_items[0]requirement_name": "Synthetic requirement",
+                "checklist_items[0]is_complied": "true"} if format == "multipart" else
+               {"checklist_items": [{"requirement_name": "Synthetic requirement", "is_complied": True}]}),
             **(identity or {}),
         }, format=format)
 
@@ -105,7 +115,8 @@ class MobileInspectionAttributionCompatibilityTests(TestCase):
         self.assertEqual(inspection.status_after_inspection, "good_standing")
         self.assertEqual(str(inspection.next_due_date), "2026-12-01")
         self.assertFalse(inspection.is_draft)
-        self.assertEqual(list(inspection.checklist_items.all()), [])
+        self.assertEqual(list(inspection.checklist_items.values_list(
+            "requirement_name", "is_complied")), [("Synthetic requirement", True)])
         self.assertEqual(
             SanitaryInspection.objects.values().get(pk=self.historical["id"]),
             self.historical,

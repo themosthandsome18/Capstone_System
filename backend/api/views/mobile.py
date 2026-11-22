@@ -103,6 +103,7 @@ from api.services.public_reporting import (
 )
 from api.services.activity import log_activity
 from api.services.notifications import notify_new_feedback, notify_new_tourist_record, notify_safely
+from api.services.requirements import requirement_names_for_finalization
 from api.services.sanitation import (
     COMMUNITY_REPORT_CATEGORY_PRIORITIES,
     community_report_category,
@@ -1456,6 +1457,21 @@ def date_to_iso(value):
     return value.isoformat() if value else ""
 
 
+def reject_unconfigured_before_upload(data):
+    """Storage does not roll back, so a photo must not be saved for a finalization that will be blocked.
+
+    Takes no lock (none may be held during an upload); the serializer checks again under the lock.
+    """
+    fields = SanitaryInspectionCreateSerializer().fields
+    try:
+        if fields["is_draft"].to_internal_value(data["is_draft"]):
+            return
+        establishment = fields["establishment"].to_internal_value(data.get("establishment"))
+    except serializers.ValidationError:
+        return  # The serializer reports it.
+    requirement_names_for_finalization(establishment)
+
+
 @api_view(["POST"])
 @parser_classes([JSONParser, FormParser, MultiPartParser])
 @permission_classes([IsAuthenticated])
@@ -1492,6 +1508,7 @@ def mobile_sanitation_inspection_submit(request):
     upload = request.FILES.get("photo") or request.FILES.get("image")
 
     if upload and not data.get("photo_documentation"):
+        reject_unconfigured_before_upload(data)
         try:
             data["photo_documentation"] = save_image_file(upload, "inspections")
         except UploadValidationError as val_err:

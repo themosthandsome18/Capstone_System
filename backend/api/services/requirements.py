@@ -3,6 +3,8 @@
 from collections import deque
 from typing import NamedTuple
 
+from rest_framework.exceptions import APIException
+
 from ..models import SanitaryRequirement
 
 
@@ -16,6 +18,31 @@ def current_requirement_catalogue(establishment):
         business_type_id=establishment.business_type_id,
         permit_size=establishment.permit_size,
     )
+
+
+class RequirementsNotConfigured(APIException):
+    # Not a ValidationError: a serializer would turn these strings into one-element lists,
+    # and both clients display `detail` as it is. Raising also rolls the request back.
+    status_code = 400
+
+    def __init__(self, establishment):
+        super().__init__({
+            "code": "no_requirements_configured",
+            "detail": (
+                f"No sanitary requirements are configured for {establishment.business_type.name}. "
+                "Ask the Sanitation Section to add them before finalizing this inspection."
+            ),
+        })
+
+
+def requirement_names_for_finalization(establishment):
+    """Today's catalogue names. An empty catalogue blocks finalization, whatever rows a draft holds."""
+    names = list(current_requirement_catalogue(establishment).values_list(
+        "requirement_name", flat=True
+    ))
+    if not names:
+        raise RequirementsNotConfigured(establishment)
+    return names
 
 
 class RequirementMatches(NamedTuple):

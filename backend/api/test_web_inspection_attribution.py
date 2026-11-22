@@ -156,11 +156,11 @@ class WebInspectionAttributionTests(TestCase):
     def test_ordinary_matching_name_and_multipart_creation_remain_valid(self):
         payload = self.payload(inspector_name="Alice Inspector")
         payload.pop("checklist_items")
-        # This test exercises the valid unconfigured multipart workflow.
+        # B4b: the unconfigured multipart workflow can no longer finalize.
         SanitaryRequirement.objects.filter(business_type=self.record.business_type).delete()
         response = self.client.post("/api/sanitation/inspections/", payload, format="multipart")
-        self.assertEqual(response.status_code, 201, response.data)
-        self.assertEqual(response.data["inspector_name"], "Alice Inspector")
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertEqual(response.data["code"], "no_requirements_configured")
 
     def test_unauthenticated_requests_remain_blocked(self):
         self.client.credentials()

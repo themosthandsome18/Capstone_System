@@ -135,10 +135,10 @@ class InspectionEvidenceHTTPTests(LiveServerTestCase):
 
     def test_unconfigured_empty_final_and_incomplete_draft_preserved(self):
         self.establishment = self.est(self.empty)
-        self.create(checklist_items=[])
+        self.reject(self.web, self.payload([]))  # B4b: no requirements configured.
         self.establishment = self.est()
         self.create(checklist_items=[], is_draft=True)
-        self.assertEqual(SanitaryInspection.objects.count(), 2)
+        self.assertEqual(SanitaryInspection.objects.count(), 1)
 
     def test_incomplete_draft_accepts_partial_but_not_invented_evidence(self):
         self.create(checklist_items=[self.item()], is_draft=True)
