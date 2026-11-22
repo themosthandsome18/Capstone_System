@@ -2066,3 +2066,65 @@ Focused run, from backend/:
 ```
 venv/Scripts/python.exe -m backend.settings_inspection_checklist_test api.test_zero_requirement_finalization
 ```
+
+
+## SAN-28 B4c: automatic inspection status (2026-11-23; LOCAL COMMIT ONLY, NOT PUSHED/DEPLOYED)
+
+Backend only; no migration. Code commit 62518fcf01c0ef4bda20165c0fa7d6307c7c65b1. **RELEASE RULE: B4c must NEVER be released without B4d.** Reproduced: until B4d, all ticked makes a manually suspended or no-permit establishment Active, and some ticked makes Active -> Conditional.
+
+As built:
+
+- `compute_inspection_status(catalogue, rows)` in `backend/api/services/requirements.py`: all current requirements ticked = `good_standing`, some = `for_completion`, none = `violation`. An item without a row counts as unticked and retired rows never count. Label changes wait for B4e.
+- One serializer method applies it once per request, after the rows are saved and in the same transaction: web create, mobile create, draft edit and draft finalization. The catalogue is read once (a mobile photo upload first makes a separate yes/no existence check).
+- Status is read-only for clients: any value sent is ignored. The "Select the status…" rule is removed.
+- Drafts store a provisional status and never sync or notify. A zero-requirement draft gets `for_completion`.
+- Inspections no longer produce Upcoming, No Permit or Not Yet Inspected. Legacy values are untouched.
+- Other writers of an inspection status, not changed: seeder (S0); Django admin draft form and draft row edit (B7; finalization recomputes); shell, ORM and SQL.
+- Notifications: an alert fires whenever an establishment becomes Violation, to every active admin and sanitation user. This includes first inspections with nothing ticked, which alert all staff.
+- Until W1/M1, web and the APK still ask staff to choose a status that is ignored.
+
+Correction to B2: the adviser's "latest failed" value is computed and never used.
+
+Existing tests changed (owner-approved patch, 24 tests; current names, former names in brackets).
+
+Group A, failing after B4c (17):
+
+| Class | Test | Change | Meaning |
+|---|---|---|---|
+| FinalizedAtTests | `test_a_failed_finalization_does_not_set_it` | Empty checklist in the payload | Same, another failure cause |
+| SyncSafetyTests | `test_edit_between_load_and_sync_survives_on_every_endpoint` | Fixture ticks follow the status | Same |
+| SyncSafetyTests | `test_newer_and_same_date_later_inspections_still_apply` | Fixture ticks, second requirement | Same |
+| SyncSafetyTests | `test_reassigned_draft_syncs_only_its_new_establishment` | Fixture ticks | Same |
+| CurrentInspectionPostgresTests | `test_waiting_finalization_keeps_a_committed_edit` | Fixture ticks | Same |
+| CurrentInspectionPostgresTests | `test_draft_reassigned_while_waiting_syncs_its_new_establishment` | Fixture ticks | Same |
+| CurrentInspectionPostgresTests | `test_inspection_tracking_reset_and_tourism_link_do_not_deadlock` | Fixture ticks | Same |
+| HistoricalDraftPreservationTests | `test_finalization_retains_saved_historical_evidence` | Fixture ticks one current item | Same |
+| HistoricalDraftHTTPTests | `test_real_http_finalization_keeps_saved_historical_rows` | Fixture ticks one current item | Same |
+| InspectionEvidenceHTTPTests | `test_partial_observations_optional_and_false_grade_status` [`test_partial_observations_optional_and_false_do_not_grade_status`] | Assertion, rename | Reversed |
+| InspectionEvidenceHTTPTests | `test_draft_finalization_needs_no_inspector_selected_status` [`test_draft_finalization_still_requires_explicit_inspector_selected_status`] | Assertion, rename | Reversed |
+| InspectionEvidenceHTTPTests | `test_authentication_role_rejections_have_no_writes_and_unsupported_status_is_ignored` [`test_authentication_role_and_unsupported_status_rejections_have_no_writes`] | Last assertion, rename | Reversed for that part |
+| ViolationPermitPreservationTests | `test_other_inspection_mappings_are_unchanged` | Payload ticks, second requirement | Narrowed: no Upcoming case |
+| SuspensionProtectionTests | `test_web_mobile_inspections_preserve_suspension_and_findings` | Payload ticks, second requirement | Narrowed: no Upcoming case |
+| ConfiguredUnaffectedTests | `test_a_missing_status_does_not_hide_the_code` [`test_a_missing_status_keeps_its_own_message`] | Assertion, rename | Reversed |
+| InspectionStatusRequiredTests | `test_web_final_without_status_gets_the_computed_one` [`test_web_final_without_status_is_rejected`] | Payload, assertions, rename | Reversed |
+| NotificationViolationTriggerTests | `test_inspection_violation_triggers_notifications_and_prevents_duplicates` | Payload unticked | Same |
+
+Group B, passing but hollow (7):
+
+| Class | Test | Change | Meaning |
+|---|---|---|---|
+| SyncSafetyTests | `test_older_date_violation_notifies_nobody` | Fixture ticks | Restored |
+| CurrentInspectionPostgresTests | `test_concurrent_creates_do_not_deadlock_and_current_wins` | Fixture ticks, second requirement | Restored |
+| CurrentInspectionPostgresTests | `test_same_date_finalizations_end_on_the_current_one` | Fixture ticks, second requirement | Restored |
+| SuspensionConcurrentHttpTests | `test_suspension_races_with_inspection_renewal_and_general_edit` | Requirement row and submitted row | Restored. B4b miss: this PostgreSQL race was hollow since B4b (the inspection got 400 and nothing raced) |
+| InspectionStatusRequiredTests | `test_mobile_final_without_status_gets_the_computed_one` [`test_mobile_final_without_status_is_rejected`] | Payload, assertions, rename | Reversed |
+| InspectionStatusRequiredTests | `test_a_final_inspection_is_computed_when_the_draft_key_is_absent` [`test_a_final_inspection_defaults_to_nothing_when_the_key_is_absent`] | Payload, assertions, rename | Reversed |
+| InspectionStatusRequiredTests | `test_finalizing_a_draft_without_a_status_gets_the_computed_one` [`test_finalizing_a_draft_without_a_status_is_rejected`] | Payload, assertions, rename | Reversed |
+
+Evidence (isolated runners): 45 new tests (42 RED first; GREEN 45/45 on SQLite and disposable PostgreSQL); affected 486 (475 pass, 11 skipped, 0 fail); combined 396 (389 pass, 7 skipped, 0 fail); PostgreSQL inspection set 244 (209 pass, 33 skipped, the 2 known admin-app errors); Tourism 55/55; no migration detected. NOT run: full backend suite, React, Flutter, browser.
+
+Focused run, from backend/:
+
+```
+venv/Scripts/python.exe -m backend.settings_inspection_checklist_test api.test_automatic_inspection_status
+```
