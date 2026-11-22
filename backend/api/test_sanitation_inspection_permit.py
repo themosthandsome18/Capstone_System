@@ -89,15 +89,15 @@ class ViolationPermitPreservationTests(IssuanceFixture, TestCase):
         self.assertEqual((self.record.enforcement_stage, self.record.permit_status), ("suspension", "suspended"))
         self.assertEqual(self.events().count(), 5)
 
-    def test_other_inspection_mappings_are_unchanged(self):
+    def test_other_inspection_results_preserve_the_permit(self):
         SanitaryRequirement.objects.create(business_type=self.record.business_type,
             permit_size=self.record.permit_size, requirement_name="Synthetic second requirement")
-        # Inspections no longer produce "upcoming"; its legacy mapping is pinned in test_current_inspection.
-        for result, expected, ticks in (("good_standing", "active", (True, True)),
-                                        ("for_completion", "conditional", (True, False))):
+        # B4d: inspections never change the permit. The start value differs from both old mapped values.
+        for result, expected, ticks in (("good_standing", "renewal_due", (True, True)),
+                                        ("for_completion", "renewal_due", (True, False))):
             with self.subTest(result=result):
                 SanitaryEstablishment.objects.filter(pk=self.record.pk).update(
-                    enforcement_stage="", permit_status="conditional",
+                    enforcement_stage="", permit_status="renewal_due",
                 )
                 items = [{"requirement_name": name, "is_complied": tick} for name, tick in
                          zip(("Synthetic requirement", "Synthetic second requirement"), ticks)]

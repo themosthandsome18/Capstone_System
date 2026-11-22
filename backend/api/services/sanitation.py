@@ -100,14 +100,6 @@ def community_report_category(category):
     return None
 
 
-PERMIT_STATUS_BY_COMPLIANCE = {
-    SANITARY_STATUS_GOOD: PERMIT_STATUS_ACTIVE,
-    SANITARY_STATUS_UPCOMING: PERMIT_STATUS_RENEWAL_DUE,
-    SANITARY_STATUS_FOR_COMPLETION: PERMIT_STATUS_CONDITIONAL,
-    # A violation records a finding, not a suspension order. Leave permit
-    # standing unchanged; suspension is issued through manual enforcement.
-}
-
 RENEWAL_STAGE_ORDER = [
     RENEWAL_STAGE_NOTICE_SENT,
     RENEWAL_STAGE_APPLICATION_FILED,
@@ -1489,7 +1481,7 @@ def lock_inspection_for_write(inspection_id, new_establishment_id=None):
 
 def sync_establishment_after_inspection(inspection):
     # A draft is work in progress, not a result. It must not change the
-    # establishment's compliance or permit status, and must not raise a
+    # establishment's compliance status, and must not raise a
     # violation notification. Finalizing the draft runs this for real.
     if inspection.is_draft:
         return
@@ -1508,12 +1500,9 @@ def sync_establishment_after_inspection(inspection):
 
         establishment.compliance_status = new_status
 
-        permit_status = PERMIT_STATUS_BY_COMPLIANCE.get(new_status)
-        if permit_status:
-            establishment.permit_status = permit_status
-
-        # permit_status is always written: save() forces "suspended" on it during a suspension.
-        establishment.save(update_fields=["compliance_status", "permit_status", "updated_at"])
+        # An inspection never changes the permit (owner decision, SAN-28 B4d): renewal
+        # release, enforcement and staff edits do. So never list permit_status here.
+        establishment.save(update_fields=["compliance_status", "updated_at"])
         inspection.establishment = establishment
 
         if new_status == SANITARY_STATUS_VIOLATION and previous_status != SANITARY_STATUS_VIOLATION:

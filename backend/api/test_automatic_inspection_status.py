@@ -358,14 +358,14 @@ class SyncAndNotificationTests(Fixture):
 
     def test_the_sync_gets_the_computed_status(self):
         for path in (WEB, MOBILE, "draft finalization"):
-            for ticks, expected, permit in (((True, True, True), GOOD, "active"),
-                                            ((True, False, False), SOME, "conditional"),
+            for ticks, expected, permit in (((True, True, True), GOOD, "renewal_due"),
+                                            ((True, False, False), SOME, "renewal_due"),
                                             ((False, False, False), NONE, "renewal_due")):
                 with self.subTest(path=path, ticks=ticks):
                     record = self.establishment()
                     response, code = self.send(path, ticks, record, status="upcoming")
                     self.saved(response, expected, code)
-                    # The permit mapping is today's: B4d removes it.
+                    # B4d: the inspection leaves the permit as it was.
                     self.assertEqual(self.state(record), (expected, permit))
 
     def test_an_enforcement_suspension_is_preserved(self):
@@ -381,7 +381,7 @@ class SyncAndNotificationTests(Fixture):
             older, _ = self.send(WEB, (False, False, False), inspection_date="2026-03-01", status=GOOD)
             self.saved(older, NONE)
         notify.assert_not_called()
-        self.assertEqual(self.state(self.record), (GOOD, "active"))
+        self.assertEqual(self.state(self.record), (GOOD, "renewal_due"))
 
     def test_notifies_only_for_a_computed_violation(self):
         for path in (WEB, MOBILE, "draft finalization"):

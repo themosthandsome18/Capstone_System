@@ -10138,10 +10138,21 @@ class NotYetInspectedStatusTests(TestCase):
 
         self.assertEqual(establishment.compliance_status, "violation")
 
-    def test_it_is_not_mapped_to_a_permit_status(self):
-        from api.services.sanitation import PERMIT_STATUS_BY_COMPLIANCE
+    def test_leaving_it_does_not_change_the_permit(self):
+        from api.services.sanitation import sync_establishment_after_inspection
 
-        self.assertNotIn("not_yet_inspected", PERMIT_STATUS_BY_COMPLIANCE)
+        establishment = self.make_establishment("Keeps Its Permit", permit_status="no_permit")
+        inspection = SanitaryInspection.objects.create(
+            establishment=establishment,
+            inspector_name="Inspector Test",
+            inspection_date="2026-03-15",
+            status_after_inspection="good_standing",
+        )
+        sync_establishment_after_inspection(inspection)
+
+        establishment.refresh_from_db()
+        self.assertEqual(establishment.compliance_status, "good_standing")
+        self.assertEqual(establishment.permit_status, "no_permit")
 
     def test_the_status_counts_give_it_its_own_bucket(self):
         from api.services.sanitation import get_establishment_status_counts

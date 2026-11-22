@@ -338,7 +338,7 @@ class SyncSafetyTests(Fixture, TestCase):
                    if q["sql"].startswith('UPDATE "api_sanitaryestablishment"')]
         self.assertEqual(len(updates), 1)
         columns = set(re.findall(r'"(\w+)" = ', updates[0].split(" WHERE ")[0]))
-        self.assertEqual(columns, {"compliance_status", "permit_status", "updated_at"})
+        self.assertEqual(columns, {"compliance_status", "updated_at"})
 
     def test_older_date_finalization_changes_nothing(self):
         self.create(day="2026-03-10", status="good_standing")
@@ -374,15 +374,15 @@ class SyncSafetyTests(Fixture, TestCase):
         self.create(day="2026-03-10", status="violation")
         self.assertEqual(self.stored()["compliance_status"], "violation")
 
-    def test_status_and_permit_behaviour_is_unchanged(self):
+    def test_status_is_applied_and_the_permit_is_never_changed(self):
         cases = (
-            ("good_standing", "", "conditional", "active"),
-            ("upcoming", "", "active", "renewal_due"),
-            ("for_completion", "", "active", "conditional"),
+            ("good_standing", "", "conditional", "conditional"),
+            ("upcoming", "", "active", "active"),
+            ("for_completion", "", "active", "active"),
             ("violation", "", "renewal_due", "renewal_due"),
-            ("good_standing", "", "suspended", "active"),
+            ("good_standing", "", "suspended", "suspended"),
             ("good_standing", "suspension", "suspended", "suspended"),
-            ("violation", "suspension", "active", "suspended"),  # save() repairs this legacy state.
+            ("violation", "suspension", "active", "active"),  # B4d: the sync writes no permit, even here.
         )
         for status, stage, permit, expected in cases:
             with self.subTest(status=status, stage=stage, permit=permit):
