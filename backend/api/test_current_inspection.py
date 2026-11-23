@@ -169,9 +169,13 @@ class FinalizedAtTests(Fixture, TestCase):
             self.create(day="2026-03-10")
         self.assertEqual(self.finalized_at(pk), T0)
 
-    def test_it_is_not_exposed_in_responses(self):
-        response = self.client.post(WEB, self.body(), format="json")
-        self.assertNotIn("finalized_at", response.data)
+    def test_server_time_is_exposed_as_read_only_metadata(self):
+        # Report ordering contract approved after B7.2; input/immutability
+        # protections above remain unchanged.
+        with patch("django.utils.timezone.now", return_value=T0):
+            response = self.client.post(WEB, self.body(), format="json")
+        self.assertIn("finalized_at", response.data)
+        self.assertEqual(response.data["finalized_at"], "2026-03-10T10:00:00+08:00")
 
 
 @override_settings(USE_SEED_DATA=False)

@@ -846,6 +846,7 @@ class SanitaryInspectionChecklistItemSerializer(serializers.ModelSerializer):
 
 
 class SanitaryInspectionSerializer(serializers.ModelSerializer):
+    finalized_at = serializers.DateTimeField(read_only=True, allow_null=True, format="iso-8601")
     base_inspection_id = serializers.IntegerField(read_only=True, allow_null=True)
     establishment_name = serializers.CharField(
         source="establishment.business_name",
@@ -898,6 +899,7 @@ class SanitaryInspectionSerializer(serializers.ModelSerializer):
             "checklist_items",
             "created_at",
             "updated_at",
+            "finalized_at",
             "base_inspection_id",
             "base_inspection_known_empty",
             "expected_requirement_catalogue",
