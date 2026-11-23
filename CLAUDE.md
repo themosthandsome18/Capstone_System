@@ -689,3 +689,56 @@ venv/Scripts/python.exe -m backend.settings_compliance_write_authority_test
 The unit path reuses the owned SQLite/admin runner. Default mode owns a fresh loopback PostgreSQL cluster and two HTTP workers, reuses existing connection/file/network guards, and stops its processes. PostgreSQL evidence: Windows Temp `capstone-login-owned-ttfzri0q/b71-verification-evidence.json`. Existing schema initialization is limited to disposable test databases; no project migration files/schema change or production database access. Master Checklist absent, not recreated.
 
 **B7 is NOT complete. B7.2 remains an open integrity/release risk:** conditional seeder compliance/history upserts, permit importer `upcoming` assignment and mock utility status writes are untouched. No seeder/import/mock changes, historical backfill, W1/later work, UI/APK changes, staging, commit, push or deployment. Production remains ON HOLD, including B6 wording and existing coordinated release gates; Auto-Deploy OFF is owner-reported.
+
+
+## SAN-28 B7.2 importer, seeder and disposable utilities (2026-11-23; local, uncommitted)
+
+Supersedes the earlier OPEN B7.2 writer inventory. Permit import and ordinary seeding exclude inspection compliance from updates; new real establishments use `not_yet_inspected`. Import has an atomic command-batch boundary, with nested protection for direct `import_file` callers. Ambiguous permit matching still fails and rolls back; missing files keep their warning/skip behavior. Input columns, permit/renewal rules and suspension protection remain unchanged.
+
+Ordinary seeding never creates or updates inspections/checklists, including missing historical items and multiple same-day inspections. Reference/catalogue/type/size, renewal and complaint functionality remains. Seed mutations are atomic; readiness is published on commit. PostgreSQL catalogue synchronization takes SHARE ROW EXCLUSIVE before establishment reassignment, consistently preceding B5 establishment locks and conflicting with finalization's SHARE lock. Broader catalogue policy is unchanged (SAN-29 deferred). Authoritative finalization, models/migrations, API authorization and B6 projection are unchanged.
+
+Historical definitions remain in `api/seed_data.py`. Explicit replacement workflow, from `backend/`:
+
+```
+venv/Scripts/python.exe -m mock_scripts.disposable_launcher
+venv/Scripts/python.exe -m mock_scripts.disposable_launcher --utility add_mock_data
+venv/Scripts/python.exe -m mock_scripts.disposable_launcher --utility update_all_mock_data
+```
+
+Each invocation provisions its own fresh PostgreSQL 17 cluster/database, attests live process/listener/data-directory ownership, installs connection/file/network guards, initializes only that disposable schema from existing migrations, and stops the cluster on exit. Synthetic data and receipts remain in its temporary folder outside the repo. No existing database/path arguments, normal settings, DEBUG/SQLite/environment-only authorization or production credentials. Requires local PostgreSQL 17 binaries; no unsafe fallback. This is a disposable fixture workflow, not a production administration interface or application server.
+
+Fixture hydration preserves declared synthetic relationships/scenarios on creation. Any matching existing inspection (including duplicate dates) is skipped completely, without filling missing items. Historical finalized_at, base and expected catalogue remain unknown/NULL; no provenance is fabricated. Ordinary requests cannot hydrate history. Mocks are harmless on import and refuse direct execution before Django setup. Their whole bodies, including Tourism and deletion paths, require a live launcher capability and one transaction. Retention stays enabled: attempted cleanup of retained establishments aborts and rolls back. Each utility needs a fresh launcher; existing demo databases cannot be adopted. Unique mock renewal/complaint IDs avoid random collisions; the invalid synthetic `non_compliant` choice was replaced with the existing `violation` value.
+
+Verification:
+
+- RED: 15 methods produced 15 assertion failures plus one duplicate-date MultipleObjectsReturned error; subtests account for multiple failures. Demonstrated importer/seeder/history/mock initialization bypasses.
+- GREEN: 18 new focused B7.2 methods. Final focused plus Ambulant catalogue compatibility run: 25/25. Affected B5/B6/B7.1, requirements, history, suspension and related regressions: 422 run, 411 passed, 11 PostgreSQL-specific skips.
+- Additional API run: 62 run, 61 passed, one pre-existing mobile checklist failure (400 != 201). The identical failure was reproduced from an unchanged HEAD `6bd1e62c` export using isolated disposable settings. No assertion weakened or test skipped to hide it.
+- PostgreSQL acceptance: 8/8 cases, 15 actual HTTP requests, two independent workers, four verified lock waits covering importer/finalizer and seeder/finalizer in both orders. Committed compliance/history and expected permit behavior preserved. Actual command/reimport, request seeding, fixture idempotency/unknown provenance, injected command/mock rollback, expired capability and retention checks passed.
+- Launcher runs: fixtures 13 establishments/4 inspections/15 items; add mock 63/4/15; update mock 13/304/15. Owned clusters stopped. Real direct scripts refuse with unowned SQLite/PostgreSQL environment settings; arbitrary database launcher arguments are rejected before provisioning.
+
+Commands: `venv/Scripts/python.exe -m backend.settings_seed_import_write_safety_test --unit` and `venv/Scripts/python.exe -m backend.settings_seed_import_write_safety_test`. Existing isolated SQLite/admin runner supplies the unit path; default owns PostgreSQL and two loopback HTTP workers. No ordinary manage.py. Receipts: Windows Temp `capstone-login-owned-jp5apz4o/b72-verification-evidence.json`, `capstone-checklist-tests-zgu_h3rb/receipt.json`, `capstone-checklist-tests-oujcd0zw/receipt.json`; logs `capstone-b72-*.log`.
+
+B7.2 implementation is ready for owner/local commit review, not committed or production-complete. Production remains ON HOLD with existing migration, ingress, client and coordinated-release gates; Auto-Deploy OFF is owner-reported. Full backend/React/Flutter/browser/device acceptance is not claimed. Master Checklist absent, not created. No schema changes, existing-database migration execution, project/live database access, .env reads, staging, commit, push, deployment, APK or later SAN-28 work. All 31 unrelated owner entries preserved.
+
+
+### B7.2 targeted cleanup correction (2026-11-23; uncommitted)
+
+Supersedes the earlier unconditional statement that the disposable cluster always stops on exit. Final review blocked the commit; no commit was made. The launcher now attempts connection closure and cluster cleanup independently and reports failures without forwarding raw exception/connection details. Shared `backend/settings_login_throttle_test.py` also required correction: launcher-only finally blocks cannot repair stop() failures used by the other isolated PostgreSQL runners. Added `backend/test_disposable_cluster_cleanup.py`; the proposed B7.2 manifest is now 15 files (original 13 plus shared helper and cleanup tests). No login/token policy, production settings, database guard, importer/seeder behavior or migration files changed in this correction.
+
+Shutdown requires retained launch evidence (same process object/native Windows handle, creator process, original descriptor, root/data directory identities and binary path) plus current postmaster/listener attestation. A transient failure is retried once. PostgreSQL fast shutdown may fall back to immediate shutdown only after verification succeeds again; there is no terminate/kill/taskkill, PID-only targeting, DROP or directory removal. Immediate mode is restricted to disposable test clusters; retained data may require PostgreSQL crash recovery before any authorized reuse. Process waiting and owned log closure are independently attempted. Repeated cleanup is safe; recovered failures still produce sanitized diagnostics and a non-success result rather than being silently swallowed.
+
+If identity cannot be re-established, cleanup refuses to target the process, closes safe owned resources, and reports a candidate PID/retained directory plus manual-verification instructions. Failure to attest is uncertainty, not proof that the process belongs to someone else. No automatic force-kill is permitted. An initdb timeout also reports bootstrap-child ownership as unknown/manual verification required; it must not falsely claim that all possible children were cleaned up. Do not kill by PID/name alone: independently verify the original launcher, process executable/data directory and ownership before PostgreSQL shutdown. Existing databases and unrelated processes are never adopted or cleaned. Temporary synthetic directories are retained, not recursively deleted.
+
+Verification commands from backend:
+
+```
+venv/Scripts/python.exe -B -m unittest -v backend.test_disposable_cluster_cleanup
+venv/Scripts/python.exe -B -m backend.test_disposable_cluster_cleanup --real
+```
+
+Initial RED: 12 methods, eight assertion failures and four error outcomes (including subtests); supplementary initdb-timeout RED: one error. GREEN: 14 connection-free cleanup tests. Real disposable acceptance: nine cases covering normal/repeated cleanup, failure after real process startup, graceful control error/timeout, transient and persistent attestation failures, missing launch evidence, log-close failure/retry and connection-close failure. Retained OS observation handles verify postmaster/observed child exits and prevent PID reuse from invalidating the checks. Refusal cases verify no shutdown invocation while evidence is withheld, then restore original evidence and safely stop the owned instance. No forced termination of an unknown process is tested or allowed.
+
+B7.2 reruns: 18 focused methods and eight PostgreSQL HTTP cases pass (15 requests, two workers, four lock waits). Both authorized mock launchers succeed with fixture relationships/counts retained. Shared-helper compatibility runs pass: login throttling 16 cases; token lifecycle 11; inspection HTTP 11 plus four PostgreSQL race/migration-preservation tests; B7.1 compliance/admin/renewal HTTP 13. Previous 411 passed/11 skips and 61 passed/one independently reproduced baseline mobile failure remain recorded, not claimed as new full-suite runs. No assertions weakened. All owner-file hashes and unchanged importer/seeder/fixture/mock sources checked against the earlier receipt. Production and all existing client/ingress/release blockers remain ON HOLD. No staging, commit, push, merge, deployment or production/.env access.
+
+Cleanup logs: Windows Temp `capstone-b72-cleanup-*.log`; real acceptance writes an owned `capstone-cleanup-real-*/cleanup-evidence.json`. No full backend, frontend, Flutter, browser or device acceptance claim.

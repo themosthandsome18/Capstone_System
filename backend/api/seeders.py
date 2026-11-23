@@ -3,6 +3,7 @@ from datetime import timedelta
 from pathlib import Path
 
 from django.conf import settings
+from django.db import connection, transaction
 from django.db.models import Max
 from django.utils import timezone
 
@@ -19,8 +20,6 @@ from .models import (
     SanitaryBusinessType,
     SanitaryComplaint,
     SanitaryEstablishment,
-    SanitaryInspection,
-    SanitaryInspectionChecklistItem,
     SanitaryPermitRenewal,
     SanitaryRequirement,
     TouristRecord,
@@ -36,7 +35,6 @@ from .seed_data import (
     REFERENCE_TABLES,
     SANITARY_BUSINESS_TYPES,
     SANITARY_ESTABLISHMENTS,
-    SANITARY_INSPECTIONS,
     SANITARY_REQUIREMENTS,
 )
 
@@ -415,69 +413,56 @@ def ensure_initial_sanitation_data():
         SanitaryBusinessType.objects.exists()
         and SanitaryRequirement.objects.exists()
         and SanitaryEstablishment.objects.exists()
-        and SanitaryInspection.objects.exists()
         and SanitaryPermitRenewal.objects.exists()
         and SanitaryComplaint.objects.exists()
     ):
-        _SANITATION_DATA_READY = True
+        transaction.on_commit(_mark_sanitation_ready)
         return
 
-    business_type_lookup = sync_sanitary_business_types_and_requirements()
+    with transaction.atomic():
+        _seed_sanitation_reference_data()
+        transaction.on_commit(_mark_sanitation_ready)
 
-    establishment_lookup = {}
+
+def _mark_sanitation_ready():
+    global _SANITATION_DATA_READY
+    _SANITATION_DATA_READY = True
+
+
+def _seed_sanitation_reference_data():
+    business_type_lookup = sync_sanitary_business_types_and_requirements()
 
     for row in SANITARY_ESTABLISHMENTS:
         data = row.copy()
+        # Inspection compliance belongs exclusively to inspection finalization.
+        data.pop("compliance_status", None)
         business_type_name = data.pop("business_type")
         business_type = business_type_lookup.get(business_type_name)
 
         if not business_type:
             continue
 
-        establishment, _ = SanitaryEstablishment.objects.update_or_create(
+        SanitaryEstablishment.objects.update_or_create(
             business_name=data["business_name"],
             defaults={
                 **data,
                 "business_type": business_type,
             },
         )
-        establishment_lookup[establishment.business_name] = establishment
-
-    for row in SANITARY_INSPECTIONS:
-        data = row.copy()
-        business_name = data.pop("business_name")
-        checklist = data.pop("checklist", [])
-
-        establishment = establishment_lookup.get(business_name)
-
-        if not establishment:
-            continue
-
-        inspection, _ = SanitaryInspection.objects.update_or_create(
-            establishment=establishment,
-            inspection_date=data["inspection_date"],
-            defaults={
-                **data,
-                "establishment": establishment,
-            },
-        )
-
-        for item in checklist:
-            SanitaryInspectionChecklistItem.objects.update_or_create(
-                inspection=inspection,
-                requirement_name=item["requirement_name"],
-                defaults={
-                    "is_complied": item.get("is_complied", False),
-                    "notes": item.get("notes", ""),
-                },
-            )
 
     ensure_initial_permit_renewals()
     ensure_initial_sanitary_complaints()
-    _SANITATION_DATA_READY = True
 
 
+@transaction.atomic
 def sync_sanitary_business_types_and_requirements():
+    # Same catalogue-before-establishment order as finalization. Serialize
+    # catalogue writers before legacy-type reassignment touches an establishment.
+    # SHARE ROW EXCLUSIVE also excludes B5's SHARE lock, including phantom rows.
+    if connection.vendor == "postgresql":
+        with connection.cursor() as cursor:
+            cursor.execute("LOCK TABLE " + connection.ops.quote_name(SanitaryRequirement._meta.db_table)
+                           + " IN SHARE ROW EXCLUSIVE MODE")
     rename_legacy_sanitary_business_types()
 
     business_type_lookup = {}

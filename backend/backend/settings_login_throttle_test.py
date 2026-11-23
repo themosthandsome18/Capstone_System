@@ -19,6 +19,18 @@ import time
 from unittest.mock import patch
 
 
+def _process_handle_pid(handle):
+    """Query the retained Windows process handle, never reopen a supplied PID."""
+    from ctypes import wintypes
+    query = ctypes.windll.kernel32.GetProcessId
+    query.argtypes = [wintypes.HANDLE]
+    query.restype = wintypes.DWORD
+    pid = query(handle)
+    if not pid:
+        raise RuntimeError('Launch handle identity unavailable')
+    return pid
+
+
 def listeners(port):
     size = ctypes.c_ulong()
     api = ctypes.windll.iphlpapi.GetExtendedTcpTable
@@ -55,8 +67,25 @@ class OwnedCluster:
         self.process = None
         self.log = None
         self.descriptor = None
+        self._created_root = self.root
+        self._launch = None
+        self._bootstrap_uncertain = False
 
     def start(self):
+        try:
+            self._start()
+        except BaseException:
+            try:
+                self.stop()
+            except Exception:
+                # stop prints sanitized diagnostics; never forward raw exceptions.
+                raise RuntimeError('Owned PostgreSQL startup failed; cleanup also reported a failure; '
+                                   'see the sanitized cleanup status') from None
+            raise
+
+    def _start(self):
+        if self.root != self._created_root or self.process is not None:
+            raise RuntimeError('Fresh launcher-owned cluster required')
         password_file = self.root / 'init-password'
         password_file.write_text(self.password)
         try:
@@ -65,6 +94,11 @@ class OwnedCluster:
                             '--no-locale', '--pwfile=' + str(password_file)],
                            check=True, timeout=60, stdout=subprocess.DEVNULL,
                            stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
+        except subprocess.TimeoutExpired:
+            # subprocess.run reaps initdb itself, but we have no retained proof
+            # for any bootstrap children it may have launched. Never guess/kill.
+            self._bootstrap_uncertain = True
+            raise
         finally:
             password_file.write_text('')
         with socket.socket() as reservation:
@@ -76,6 +110,10 @@ class OwnedCluster:
             creationflags=subprocess.CREATE_NO_WINDOW)
         self.descriptor = dict(root=str(self.root), pg_pid=self.process.pid, port=port,
                                password=self.password, name=self.name, owner_pid=os.getpid())
+        self._launch = dict(process=self.process, handle=int(self.process._handle),
+            descriptor=self.descriptor.copy(), root=self.root, binary=self.binary,
+            root_identity=self._directory_identity(self.root),
+            data_identity=self._directory_identity(self.root / 'data'))
         deadline = time.monotonic() + 20
         while time.monotonic() < deadline:
             if self.process.poll() is not None:
@@ -87,18 +125,89 @@ class OwnedCluster:
                 time.sleep(.05)
         raise RuntimeError('Owned PostgreSQL attestation timeout')
 
+    @staticmethod
+    def _directory_identity(path):
+        info = path.stat()
+        return info.st_dev, info.st_ino
+
+    def _verify_launch(self):
+        """Creation evidence AND current attestation are required before pg_ctl.
+
+        A name/PID/path or a previous successful attestation alone is insufficient.
+        A missing/unreadable live identity is not proof that a process is external;
+        it is a refusal to target it until ownership can be verified again.
+        """
+        launch = self._launch
+        if (not launch or self.process is not launch['process']
+                or int(self.process._handle) != launch['handle']
+                or self.descriptor != launch['descriptor']
+                or self.descriptor['owner_pid'] != os.getpid()
+                or self.root != launch['root'] or self.binary != launch['binary']
+                or self._directory_identity(self.root) != launch['root_identity']
+                or self._directory_identity(self.root / 'data') != launch['data_identity']):
+            raise RuntimeError('Launch ownership evidence mismatch')
+        if _process_handle_pid(launch['handle']) != self.process.pid:
+            raise RuntimeError('Launch process identity mismatch')
+        attest(launch['descriptor'])
+
     def stop(self):
-        if self.process and self.process.poll() is None:
-            attest(self.descriptor)
-            subprocess.run([str(self.binary.with_name('pg_ctl.exe')), '-D', str(self.root / 'data'),
-                '-m', 'fast', '-w', 'stop'], check=True, timeout=25,
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                creationflags=subprocess.CREATE_NO_WINDOW)
-            self.process.wait(timeout=10)
-        if self.log:
-            self.log.close()
-        print(json.dumps({'cluster_stopped': not self.process or self.process.poll() is not None,
-                          'retained_directory': str(self.root)}), flush=True)
+        failures = []
+        try:
+            if self.process:
+                # Retry a transient verification/control failure once. Immediate
+                # is PostgreSQL's own shutdown mode, not a PID-based force kill.
+                for mode in ('fast', 'immediate'):
+                    if self.process.poll() is not None:
+                        break
+                    try:
+                        self._verify_launch()
+                    except Exception:
+                        failures.append('ownership_verification_failed')
+                        continue
+                    try:
+                        subprocess.run([str(self._launch['binary'].with_name('pg_ctl.exe')),
+                            '-D', str(self._launch['root'] / 'data'), '-m', mode, '-w', 'stop'],
+                            check=True, timeout=25, stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
+                    except Exception:
+                        failures.append('shutdown_control_failed')
+                    # Even a failed pg_ctl can have initiated shutdown. Reap it
+                    # independently before considering another verified attempt.
+                    try:
+                        self.process.wait(timeout=2)
+                    except Exception:
+                        failures.append('process_wait_failed')
+                if self._launch and self.process is self._launch['process']:
+                    try:
+                        self.process.wait(timeout=2 if self.process.poll() is None else 0)
+                    except Exception:
+                        failures.append('process_wait_failed')
+        finally:
+            try:
+                if self.log:
+                    self.log.close()
+            except Exception:
+                failures.append('log_close_failed')
+        stopped = self.process is None or self.process.poll() is not None
+        bootstrap_uncertain = getattr(self, '_bootstrap_uncertain', False)
+        if bootstrap_uncertain:
+            failures.append('bootstrap_children_unverified')
+        # No DROP, directory deletion, terminate(), kill(), taskkill or lookup
+        # by name/PID. Unknown targets remain untouched for manual verification.
+        result = {'cluster_stopped': stopped, 'retained_directory': str(self._created_root),
+                  'cleanup_failures': sorted(set(failures)),
+                  'manual_cleanup_required': not stopped or bootstrap_uncertain}
+        if result['manual_cleanup_required']:
+            result['candidate_pid'] = (self.process.pid if self.process is not None
+                and isinstance(self.process.pid, int) else 'unknown')
+            result['manual_instructions'] = ('Verify the original launcher process and retained directory '
+                'independently before PostgreSQL shutdown; never kill by PID/name alone.')
+        print(json.dumps(result), flush=True)
+        if failures or result['manual_cleanup_required']:
+            detail = ','.join(sorted(set(failures))) or 'process_still_running'
+            instruction = ('; manual cleanup required: verify the original launcher process and retained '
+                           'directory before shutdown; never kill by PID/name alone') if result['manual_cleanup_required'] else ''
+            raise RuntimeError('Owned PostgreSQL cleanup reported ' + detail + instruction) from None
 
 
 class NoNormalSettings(importlib.abc.MetaPathFinder):

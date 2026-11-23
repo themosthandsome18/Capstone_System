@@ -3,12 +3,12 @@ from datetime import date, datetime
 from pathlib import Path
 
 from django.core.management.base import BaseCommand
+from django.db import transaction
 
 from api.models import (
     PERMIT_STATUS_RENEWAL_DUE,
     RENEWAL_PAYMENT_UNPAID,
     RENEWAL_STAGE_LAPSED,
-    SANITARY_STATUS_UPCOMING,
     SanitaryBusinessType,
     SanitaryEstablishment,
     SanitaryPermitRenewal,
@@ -55,6 +55,7 @@ class Command(BaseCommand):
             help="Optional Excel file paths. Defaults to the 2025 SP and Large files in Downloads.",
         )
 
+    @transaction.atomic
     def handle(self, *args, **options):
         if load_workbook is None:
             raise RuntimeError("openpyxl is required to import sanitary permit files.")
@@ -85,6 +86,7 @@ class Command(BaseCommand):
             )
         )
 
+    @transaction.atomic
     def import_file(self, path):
         workbook = load_workbook(path, data_only=True)
         created_count = 0
@@ -133,7 +135,6 @@ class Command(BaseCommand):
                         "has_permit": True,
                         "permit_issued_date": issued_date,
                         "permit_expiry_date": date(2025, 12, 31),
-                        "compliance_status": SANITARY_STATUS_UPCOMING,
                         "permit_status": PERMIT_STATUS_RENEWAL_DUE,
                         "remarks": f"Imported from {path.name} / {sheet.title}.",
                     },
