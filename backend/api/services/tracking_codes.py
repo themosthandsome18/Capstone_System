@@ -20,10 +20,7 @@ from django.utils import timezone
 
 from api.models import (
     PERMIT_STATUS_SUSPENDED,
-    RENEWAL_STAGE_RELEASED,
     SanitaryEstablishment,
-    SanitaryPermitRenewal,
-    SanitaryRequirement,
 )
 
 logger = logging.getLogger(__name__)
@@ -42,7 +39,7 @@ NOT_CONFIGURED_MESSAGE = (
 )
 
 RENEWAL_NOTICE_DAYS = 60
-REQUIREMENTS_BRING_TO_RENEWAL = "Bring at renewal"
+REQUIREMENTS_NOT_INSPECTED = "No finalized inspection recorded yet."
 REQUIREMENTS_NOT_CONFIGURED = "No requirements set yet"
 
 
@@ -213,63 +210,22 @@ def owner_status_payload(establishment, today):
     }
 
 
-def configured_requirement_names(establishment):
-    """The requirement names for the business type and permit size, picked as
-    the web renewal screen does: the size's own list, else the whole type's."""
-    rows = list(
-        SanitaryRequirement.objects.filter(
-            business_type_id=establishment.business_type_id
-        ).values_list("permit_size", "requirement_name")
-    )
-    names = [name for size, name in rows if size == establishment.permit_size]
-    if not names:
-        names = [name for _, name in rows]
-    return _unique_names(names)
-
-
 def owner_requirements_checklist(establishment):
-    """([{name, submitted}], note).
+    """Public projection only: legacy `submitted` now means inspected compliance.
 
-    Against the newest renewal that is not released yet, each requirement is
-    submitted (True) or missing (False). Without such a renewal nothing is
-    judged: submitted is None and the note says to bring them to the renewal.
+    No finalized inspection is neutral, not a failed inspection. Keep internal
+    IDs, provenance and all private evidence out of this public response.
     """
-    required = configured_requirement_names(establishment)
-    renewal = (
-        SanitaryPermitRenewal.objects.filter(establishment_id=establishment.pk)
-        .exclude(stage=RENEWAL_STAGE_RELEASED)
-        .order_by("-created_at", "-id")
-        .first()
-    )
+    # Local import avoids coupling tracking-code startup checks to serializers.
+    from .sanitation import build_requirement_state
 
-    if renewal is None:
-        items = [{"name": name, "submitted": None} for name in required]
-        note = REQUIREMENTS_BRING_TO_RENEWAL if items else REQUIREMENTS_NOT_CONFIGURED
-        return items, note
-
-    raw = renewal.submitted_requirements
-    submitted = _unique_names(raw if isinstance(raw, list) else [])
-    submitted_keys = {name.lower() for name in submitted}
-    required_keys = {name.lower() for name in required}
-    items = [{"name": name, "submitted": name.lower() in submitted_keys} for name in required]
-    # Something submitted that is no longer configured is still listed.
-    items += [
-        {"name": name, "submitted": True}
-        for name in submitted
-        if name.lower() not in required_keys
-    ]
-    return items, (None if items else REQUIREMENTS_NOT_CONFIGURED)
-
-
-def _unique_names(names):
-    seen = set()
-    unique = []
-    for name in names:
-        name = " ".join(str(name).split())
-        if name and name.lower() not in seen:
-            seen.add(name.lower())
-            unique.append(name)
-    return unique
+    state = build_requirement_state(establishment)
+    inspected = state["base_inspection_id"] is not None
+    items = [{"name": row["name"], "submitted": row["is_complied"] if inspected else None}
+             for row in state["requirements"]]
+    note = (REQUIREMENTS_NOT_CONFIGURED if state["zero_requirements"] else
+            REQUIREMENTS_NOT_INSPECTED if not inspected else None)
+    return items, note
 
 
 def issue_tracking_code(establishment_id, user, require_encryption=False):

@@ -12168,10 +12168,19 @@ class EstablishmentStatusTests(TestCase):
             )
         return renewal
 
-    def test_the_newest_unreleased_renewal_marks_submitted_and_missing(self):
+    def _finalized_requirements(self, rows):
+        inspection = SanitaryInspection.objects.create(
+            establishment=self.establishment, inspector_name="Synthetic B6 inspector",
+            inspection_date=self.today, is_draft=False)
+        for name, complied in rows:
+            inspection.checklist_items.create(requirement_name=name, is_complied=complied)
+        return inspection
+
+    def test_the_current_finalized_inspection_overrides_renewal_paperwork(self):
         self._renewal(renewal_id="REN-OLD", submitted=["Health Certificate", "Water Potability Test"], days=40)
-        self._renewal(renewal_id="REN-NEW", submitted=["health certificate "])
+        self._renewal(renewal_id="REN-NEW", submitted=["Water Potability Test"])
         self._renewal(renewal_id="REN-DONE", stage="released", submitted=[])
+        self._finalized_requirements([("Health Certificate", True), ("Water Potability Test", False)])
 
         body = self._status()
 
@@ -12185,16 +12194,18 @@ class EstablishmentStatusTests(TestCase):
         self.assertIsNone(body["requirements_note"])
 
     def test_a_large_permit_uses_the_large_requirements(self):
-        self._renewal(submitted=["Pest Control Contract"])
+        self._renewal(submitted=[])
+        self._finalized_requirements([("Pest Control Contract", True)])
         body = self._status(permit_size="large")
         self.assertEqual(body["requirements"], [{"name": "Pest Control Contract", "submitted": True}])
 
-    def test_a_submitted_item_that_is_no_longer_configured_is_still_listed(self):
+    def test_retired_paperwork_and_inspection_items_are_not_listed(self):
         self._renewal(submitted=["Old Barangay Clearance"])
+        self._finalized_requirements([("Old Barangay Clearance", True)])
         names = [item["name"] for item in self._status()["requirements"]]
-        self.assertEqual(names, ["Health Certificate", "Water Potability Test", "Old Barangay Clearance"])
+        self.assertEqual(names, ["Health Certificate", "Water Potability Test"])
 
-    def test_without_an_open_renewal_the_list_is_neutral(self):
+    def test_without_a_finalized_inspection_the_list_is_neutral(self):
         self._renewal(stage="released", submitted=["Health Certificate"])
 
         body = self._status()
@@ -12206,7 +12217,7 @@ class EstablishmentStatusTests(TestCase):
                 {"name": "Water Potability Test", "submitted": None},
             ],
         )
-        self.assertEqual(body["requirements_note"], "Bring at renewal")
+        self.assertEqual(body["requirements_note"], "No finalized inspection recorded yet.")
 
     def test_a_type_without_requirements_says_so(self):
         from .models import SanitaryRequirement
@@ -12221,15 +12232,16 @@ class EstablishmentStatusTests(TestCase):
         self.assertEqual(body["requirements"], [])
         self.assertEqual(body["requirements_note"], "No requirements set yet")
 
-    def test_a_size_without_its_own_list_falls_back_to_the_type_list(self):
+    def test_a_size_without_its_own_list_has_no_other_size_fallback(self):
         from .models import SanitaryRequirement
 
         SanitaryRequirement.objects.filter(permit_size="large").delete()
         body = self._status(permit_size="large")
         self.assertEqual(
             [item["name"] for item in body["requirements"]],
-            ["Health Certificate", "Water Potability Test"],
+            [],
         )
+        self.assertEqual(body["requirements_note"], "No requirements set yet")
 
 
 class TourismThemeSettingTests(TestCase):
