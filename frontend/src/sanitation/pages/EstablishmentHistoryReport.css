@@ -1,34 +1,50 @@
-.establishment-history-report {
-  min-width: 0; padding: 22px; border: 1px solid #cbd5d1;
-  border-radius: 12px; background: #fff; color: #172b24;
-}
-.establishment-history-report .ehr-controls { display: flex; flex-wrap: wrap; gap: 16px; justify-content: space-between; }
-.establishment-history-report h2 { margin: 0; font-size: 21px; }
-.establishment-history-report p { line-height: 1.5; }
-.establishment-history-report .ehr-controls > div { min-width: 0; flex: 1 1 300px; }
-.establishment-history-report .ehr-actions { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 10px; }
-.establishment-history-report button {
-  border: 1px solid #0a6844; border-radius: 7px; padding: 10px 14px;
-  background: #f0f8f4; color: #064d33; font: inherit; cursor: pointer;
-}
-.establishment-history-report button:disabled { opacity: .55; cursor: not-allowed; }
-.establishment-history-report .ehr-selector { display: flex; flex-direction: column; gap: 6px; font-weight: 700; margin: 16px 0; }
-.establishment-history-report select { width: 100%; min-width: 0; padding: 10px; font: inherit; border: 1px solid #81978c; border-radius: 6px; }
-.ehr-body { min-width: 0; overflow-wrap: anywhere; }
-.ehr-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 20px; }
-.ehr-fields > div { min-width: 0; }
-.ehr-fields dt { color: #43574c; font-size: 13px; font-weight: 700; }
-.ehr-fields dd { margin: 5px 0 0; white-space: pre-wrap; }
-.ehr-inspection { padding: 16px; margin: 16px 0; border: 1px solid #d8e2dc; border-radius: 8px; }
-.ehr-inspection h4 { margin: 0 0 12px; font-size: 16px; }
-.ehr-inspection h5 { margin: 12px 0; font-size: 14px; }
-.ehr-table-scroll { max-width: 100%; overflow-x: auto; }
-.ehr-body table { width: 100%; border-collapse: collapse; table-layout: fixed; }
-.ehr-body th, .ehr-body td { padding: 9px; text-align: left; vertical-align: top; border: 1px solid #d8e2dc; white-space: pre-wrap; overflow-wrap: anywhere; }
-.ehr-body th { background: #f0f5f2; }
-.ehr-body .ehr-renewals { min-width: 640px; }
-.ehr-metadata { font-size: 12px; color: #43574c; }
-.establishment-history-print { display: none; }
+.establishment-history-report,.establishment-history-print { font-family:inherit; }
+.establishment-history-report { min-width:0; overflow-wrap:anywhere; padding:26px; border:1px solid #d3e2da; border-top:4px solid #14754d; border-radius:14px; background:#fff; color:#20372d; box-shadow:0 4px 18px #193e2810; }
+.establishment-history-report .ehr-controls { display:flex; align-items:flex-start; justify-content:space-between; gap:20px; flex-wrap:wrap; padding-bottom:20px; border-bottom:1px solid #e3ebe6; }
+.establishment-history-report h2 { margin:6px 0 8px; font-size:24px; line-height:1.25; color:#174d35; }
+.establishment-history-report p { line-height:1.6; }
+.establishment-history-report .ehr-controls p { margin:0; color:#53675d; max-width:620px; }
+.ehr-eyebrow { display:flex; align-items:center; gap:7px; margin:0; font-size:11px; font-weight:800; letter-spacing:.09em; text-transform:uppercase; color:#397356; }
+.ehr-actions { display:flex; flex-wrap:wrap; gap:9px; }
+.establishment-history-report button { display:inline-flex; justify-content:center; align-items:center; gap:7px; min-height:44px; padding:10px 13px; border:1px solid #a4c5b2; border-radius:8px; color:#155536; background:#f2f8f4; cursor:pointer; font:inherit; font-size:13px; font-weight:700; }
+.establishment-history-report .ehr-actions button:last-child { color:#fff; background:#176b46; border-color:#176b46; }
+.establishment-history-report button:hover:enabled { background:#dfeee4; color:#10452d; }
+.establishment-history-report button:disabled { opacity:.48; cursor:not-allowed; }
+.establishment-history-report button:focus-visible,.establishment-history-report select:focus-visible { outline:3px solid #2674ad; outline-offset:3px; }
+.ehr-selector { display:flex; flex-direction:column; gap:8px; font-weight:700; margin:20px 0 24px; font-size:13px; color:#355344; }
+.ehr-selector select { width:100%; min-width:0; min-height:46px; padding:11px 12px; border:1px solid #9eb8aa; border-radius:8px; background:#fafcfb; color:#20372d; font:inherit; }
+.ehr-body { min-width:0; overflow-wrap:anywhere; }
+.ehr-profile-header { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:20px; border-radius:10px; background:#edf6f0; border:1px solid #dbe9df; }
+.ehr-profile-header h3 { font-size:23px; line-height:1.35; margin:8px 0 6px; color:#194b33; }
+.ehr-profile-header p:last-child { margin:0; color:#4a6255; font-size:14px; }
+.ehr-record-tag { display:inline-block; flex-shrink:0; padding:6px 9px; border-radius:6px; border:1px solid #c9dad0; color:#456250; background:#f8fbf9; font-size:11px; font-weight:700; }
+.ehr-profile-grid { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:16px; margin:20px 0 26px; }
+.ehr-panel { padding:18px; border:1px solid #dce6df; border-radius:10px; min-width:0; }
+.ehr-panel h4 { margin:0 0 16px; color:#244e37; font-size:16px; }
+.ehr-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px 20px; margin:0; }
+.ehr-fields > div { min-width:0; }
+.ehr-fields dt { color:#607268; font-size:12px; font-weight:600; }
+.ehr-fields dd { margin:6px 0 0; white-space:pre-wrap; font-size:14px; line-height:1.6; }
+.ehr-section-title { display:flex; align-items:center; gap:12px; justify-content:space-between; flex-wrap:wrap; }
+.ehr-section-title h3 { margin:0; color:#224e37; font-size:19px; }
+.ehr-inspection-nav { display:flex; align-items:center; justify-content:space-between; gap:14px; padding:14px; margin-top:18px; border:1px solid #cee0d4; border-radius:10px; background:#f0f7f2; }
+.ehr-inspection-nav > div { text-align:center; min-width:0; }
+.ehr-inspection-nav strong { display:block; color:#1e4b32; font-size:16px; }
+.ehr-inspection-nav span { display:block; color:#556c5c; margin-top:5px; font-size:12px; }
+.ehr-inspection-nav button { flex-shrink:0; background:#fff; }
+.ehr-inspection { padding:20px; margin:14px 0 24px; border:1px solid #d3e2d8; border-radius:10px; background:#fff; }
+.ehr-inspection-heading { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; flex-wrap:wrap; padding-bottom:16px; margin-bottom:18px; border-bottom:1px solid #e5ece7; }
+.ehr-inspection h4 { margin:0; font-size:16px; line-height:1.5; color:#214c35; }
+.ehr-inspection h5 { margin:22px 0 12px; font-size:15px; color:#264f39; }
+.ehr-result { border-radius:6px; padding:5px 9px; font-size:12px; font-weight:700; border:1px solid currentColor; }
+.ehr-result-good { color:#21633e; background:#eef8f0; }.ehr-result-pending { color:#855816; background:#fff8e7; }.ehr-result-alert { color:#9b3535; background:#fff0f0; }.ehr-result-neutral { color:#53636b; background:#f3f5f6; }
+.ehr-table-scroll { max-width:100%; overflow-x:auto; border-radius:6px; }
+.ehr-body table { width:100%; border-collapse:collapse; table-layout:fixed; }
+.ehr-body th,.ehr-body td { padding:11px; text-align:left; vertical-align:top; border:1px solid #dce6df; white-space:pre-wrap; overflow-wrap:anywhere; font-size:13px; line-height:1.6; }
+.ehr-body th { background:#eff5f1; color:#36533f; font-size:12px; font-weight:700; }
+.ehr-body .ehr-renewals { min-width:640px; }.ehr-metadata { font-size:12px; color:#5d7165; }
+.ehr-notice,.ehr-empty { padding:14px; border:1px solid #d3e2d8; border-radius:8px; background:#f7faf8; }
+.ehr-all-inspections-print,.establishment-history-print { display:none; }
 @media screen and (max-width: 700px) {
   .establishment-history-report { padding: 14px; }
   .establishment-history-report .ehr-fields { grid-template-columns: minmax(0, 1fr); }
@@ -41,15 +57,61 @@
   .sanitation-main:has(.establishment-history-report) .admin { min-width: 0; }
   .sanitation-main:has(.establishment-history-report) .admin-text { overflow-wrap: anywhere; }
 }
+
+@media screen and (max-width:1000px) { .ehr-profile-grid { grid-template-columns:minmax(0,1fr); } }
+@media screen and (max-width:700px) { .ehr-profile-header { align-items:flex-start; flex-direction:column; padding:16px; }.ehr-profile-header h3 { font-size:20px; }.ehr-panel { padding:14px; }.ehr-actions { width:100%; }.ehr-actions button { flex:1 1 160px; }.ehr-inspection-nav { gap:8px; padding:10px 8px; }.ehr-inspection-nav button { padding:8px; font-size:12px; }.ehr-inspection-nav strong { font-size:14px; }.ehr-inspection-nav span { font-size:11px; }.ehr-inspection { padding:12px; } }
 @media print {
-  body:has(> .establishment-history-print) > :not(.establishment-history-print) { display: none !important; }
-  .establishment-history-print { display: block !important; background: white; color: #111; font-size: 10pt; }
-  .establishment-history-print h1 { font-size: 18pt; }
-  .establishment-history-print h3 { font-size: 12pt; }
-  .establishment-history-print .ehr-inspection { break-inside: avoid; }
-  .establishment-history-print .ehr-table-scroll { overflow: visible; }
-  .establishment-history-print .ehr-renewals { min-width: 0; }
-  .establishment-history-print th, .establishment-history-print td { padding: 5px; }
-  .establishment-history-print tr { break-inside: avoid; }
-  .establishment-history-print thead { display: table-header-group; }
+ body:has(> .establishment-history-print) > :not(.establishment-history-print) { display:none !important; }
+ .establishment-history-print { display:block !important; background:#fff; color:#111; font-size:10pt; }
+ .ehr-all-inspections-print { display:block !important; }
+ .ehr-screen-inspection,.ehr-screen-only,.ehr-controls,.ehr-selector,.ehr-notice { display:none !important; }
+ .ehr-body { color:#111; }.ehr-profile-grid { display:block; }.ehr-panel { margin:12px 0; }
+ .ehr-profile-header { background:#fff; }.ehr-record-tag { background:#fff; }
+ .establishment-history-print h1 { font-size:18pt; }.ehr-body h3 { font-size:12pt; }
+ .ehr-inspection { break-inside:auto; padding:10px; margin:12px 0; }
+ .ehr-inspection h4,.ehr-inspection h5 { break-after:avoid; }
+ .ehr-table-scroll { overflow:visible; }.ehr-body .ehr-renewals { min-width:0; }
+ .ehr-body table { table-layout:fixed; }.ehr-body th,.ehr-body td { padding:5px; font-size:9pt; }
+ .ehr-inspection th:nth-child(1) { width:38%; }.ehr-inspection th:nth-child(2) { width:22%; }.ehr-inspection th:nth-child(3) { width:40%; }
+ .ehr-body tr { break-inside:auto; }.ehr-body thead { display:table-header-group; }
 }
+
+@media screen and (max-width:700px) {
+ .ehr-inspection-nav { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:12px; }
+ .ehr-inspection-nav > div { grid-column:1 / -1; grid-row:1; }
+ .ehr-inspection-nav button { grid-row:2; justify-self:start; }
+ .ehr-inspection-nav button:last-child { justify-self:end; }
+ .ehr-inspection table { min-width:480px; }
+}
+
+/* The screen viewer stays bounded; full-history print rendering is separate. */
+.establishment-history-report .ehr-controls { gap:12px; padding-bottom:14px; }
+.establishment-history-report .ehr-selector { margin:14px 0; }
+.establishment-history-report .ehr-profile-header { padding:12px 16px; }
+.establishment-history-report .ehr-profile-header h3 { font-size:20px; margin:4px 0; }
+.ehr-screen-viewer .ehr-inspection-nav { margin-top:10px; padding:10px 12px; }
+.ehr-screen-viewer > .ehr-metadata { margin:8px 0; }
+.ehr-tabs { display:flex; gap:4px; padding:5px; margin-top:12px; border:1px solid #d3e2d8; border-radius:9px 9px 0 0; background:#f0f6f2; }
+.establishment-history-report .ehr-tabs button { flex:1; border-color:transparent; background:transparent; min-width:0; }
+.establishment-history-report .ehr-tabs button[aria-selected="true"] { color:#fff; background:#176b46; border-color:#176b46; }
+.ehr-viewer-panel { box-sizing:border-box; height:clamp(300px,50vh,460px); overflow:auto; overscroll-behavior:contain; scrollbar-gutter:stable; padding:14px; border:1px solid #d3e2d8; border-top:0; border-radius:0 0 9px 9px; background:#fcfdfc; }
+.ehr-viewer-panel:focus-visible { outline:3px solid #2674ad; outline-offset:2px; }
+.ehr-viewer-panel .ehr-profile-grid { gap:12px; margin:0 0 12px; }
+.ehr-viewer-panel .ehr-panel { padding:12px; background:white; }
+.ehr-viewer-panel .ehr-panel h4 { font-size:14px; margin-bottom:10px; }
+.ehr-viewer-panel .ehr-fields { gap:10px 14px; }
+.ehr-viewer-panel .ehr-fields dd { font-size:13px; margin-top:3px; }
+.ehr-viewer-panel .ehr-inspection { margin:0; padding:14px; }
+.ehr-viewer-panel .ehr-inspection-heading { margin-bottom:12px; padding-bottom:10px; }
+.ehr-viewer-panel .ehr-inspection h5 { margin:14px 0 10px; }
+.ehr-viewer-panel > h3 { margin-top:0; font-size:16px; }
+.ehr-viewer-help { margin-bottom:0; }
+@media screen and (max-width:700px) {
+ .ehr-viewer-panel { height:clamp(300px,50svh,420px); padding:10px; }
+ .ehr-viewer-panel .ehr-fields { grid-template-columns:minmax(0,1fr); }
+ .ehr-tabs { gap:0; }.establishment-history-report .ehr-tabs button { padding:8px 4px; font-size:12px; }
+}
+@media print { .ehr-screen-viewer { display:none !important; } }
+
+/* Preserve the approved heading hierarchy when Tailwind preflight is active. */
+.establishment-history-report h2,.ehr-profile-header h3,.ehr-section-title h3,.ehr-panel h4,.ehr-inspection h4,.ehr-inspection h5,.ehr-viewer-panel > h3 { font-weight:700; }

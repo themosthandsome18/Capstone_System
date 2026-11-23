@@ -21,7 +21,7 @@ test("recorded identification, inspection chronology, findings and renewals are 
  const body=document.querySelector(".ehr-body");
  expect(body).toHaveTextContent("Recorded permit expiry date2026-12-31");
  expect(body).not.toHaveTextContent("2099-12-31");
- expect([...body.querySelectorAll(".ehr-inspection h4")].map(e=>e.textContent)).toEqual([
+ expect([...body.querySelectorAll(".ehr-all-inspections-print .ehr-inspection h4")].map(e=>e.textContent)).toEqual([
   "Inspection ID 10 — 2026-01-01","Inspection ID 11 — 2026-01-01","Inspection ID 12 — 2026-02-01","Inspection ID 13 — Not recorded",
  ]);
  expect(body).toHaveTextContent("Recorded deficiency A"); expect(body).toHaveTextContent("Recorded follow-up note A");
@@ -31,6 +31,7 @@ test("recorded identification, inspection chronology, findings and renewals are 
  expect(body).not.toHaveTextContent(/Excellent|Delinquent|Fully Compliant|Passed|MHO Team|Payment|500\.00/);
  expect(body.querySelector("script, img")).toBeNull();
  expect(body).toHaveTextContent('Literal <img src=x onerror="window.__unsafe=2">');
+ fireEvent.click(screen.getByRole("button",{name:"Older inspection"}));
  const unknown=within(screen.getByRole("article",{name:"Inspection 11"}));
  expect(unknown.getByText("Inspector (recorded name)").nextElementSibling).toHaveTextContent("Not recorded");
  expect(api.fetchSanitationRenewals).toHaveBeenCalledWith();
@@ -39,6 +40,7 @@ test("recorded identification, inspection chronology, findings and renewals are 
 });
 test("unknown findings differ from explicit negative checklist results",async()=>{
  render(<EstablishmentHistoryReport/>);await loaded();select("1");
+ fireEvent.click(screen.getByRole("tab",{name:"Checklist"}));
  const inspection=screen.getByRole("article",{name:"Inspection 12"});
  const unknown=within(inspection).getByText("Unknown checklist finding").closest("tr");
  expect(within(unknown).getAllByText("Not recorded")).toHaveLength(2);

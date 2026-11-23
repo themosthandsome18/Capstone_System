@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
+import { FiChevronLeft, FiChevronRight, FiFileText, FiPrinter, FiRefreshCw } from "react-icons/fi";
 import { fetchSanitationEstablishments, fetchSanitationInspections, fetchSanitationRenewals } from "../services/sanitationApi";
 import { buildEstablishmentReport, recordId, recordedDate, recordedText, recordedTimestamp, validateReportResponses } from "./establishmentReportData";
 import "./EstablishmentHistoryReport.css";
@@ -14,6 +15,7 @@ async function readSource(label, request) {
 }
 export default function EstablishmentHistoryReport() {
   const [selectedId, setSelectedId] = useState("");
+  const [inspectionSelection, setInspectionSelection] = useState({ establishmentId: "", id: "", notice: "" });
   const [reload, setReload] = useState(0);
   const [state, setState] = useState({ status: "loading", data: EMPTY, error: "", retrievedAt: "" });
   const [printSnapshot, setPrintSnapshot] = useState(null);
@@ -37,6 +39,18 @@ export default function EstablishmentHistoryReport() {
   const report = useMemo(() => state.status === "success" ? buildEstablishmentReport(state.data, selectedId) : null,
     [state, selectedId]);
   useEffect(() => {
+    if (!report) return;
+    setInspectionSelection((previous) => {
+      const rows = report.navigationInspections;
+      const newestId = recordId(rows[rows.length - 1]?.id);
+      if (previous.establishmentId !== selectedId) return { establishmentId: selectedId, id: newestId, notice: "" };
+      if (rows.some((row) => recordId(row.id) === previous.id)) return previous;
+      return { establishmentId: selectedId, id: newestId,
+        notice: previous.id ? "The selected inspection is no longer available. " +
+          (newestId ? "The newest available inspection is now selected." : "No finalized inspections remain.") : "" };
+    });
+  }, [report, selectedId]);
+  useEffect(() => {
     if (!printSnapshot) return undefined;
     const finish = () => setPrintSnapshot(null);
     window.addEventListener("afterprint", finish);
@@ -54,10 +68,10 @@ export default function EstablishmentHistoryReport() {
   return (
     <section className="establishment-history-report" aria-labelledby="establishment-history-heading">
       <div className="ehr-controls">
-        <div><h2 id="establishment-history-heading">Individual Establishment Report</h2><p>{SCOPE_NOTE}</p></div>
+        <div><span className="ehr-eyebrow"><FiFileText aria-hidden="true" /> ESTABLISHMENT RECORD</span><h2 id="establishment-history-heading">Individual Establishment Report</h2><p>Recorded establishment details, inspection evidence and renewal records.</p></div>
         <div className="ehr-actions">
-          <button type="button" onClick={refresh} disabled={state.status === "loading"}>Reload report data</button>
-          <button type="button" onClick={print} disabled={!report}>Print selected establishment</button>
+          <button type="button" onClick={refresh} disabled={state.status === "loading"}><FiRefreshCw aria-hidden="true" /> Reload report data</button>
+          <button type="button" onClick={print} disabled={!report}><FiPrinter aria-hidden="true" /> Print selected establishment</button>
         </div>
       </div>
       <label className="ehr-selector">Select establishment
@@ -76,68 +90,120 @@ export default function EstablishmentHistoryReport() {
       {state.status === "success" && (!state.data.establishments.length ? <p role="status">No establishment records were returned.</p> :
         !selectedId ? <p role="status">Select an establishment to view its recorded information.</p> :
         !report ? <p role="status">The selected establishment is not in the loaded records. Select another establishment or reload.</p> :
-        <ReportBody report={report} retrievedAt={state.retrievedAt} />)}
+        <ReportBody key={selectedId} report={report} retrievedAt={state.retrievedAt} selectedInspectionId={inspectionSelection.id}
+          selectionNotice={inspectionSelection.notice} onSelectInspection={(id) => setInspectionSelection({ establishmentId: selectedId, id, notice: "" })} />)}
       {printSnapshot && createPortal(
         <div className="establishment-history-print" aria-label="Selected establishment print report">
           <h1>Individual Establishment Report</h1>
           <p>{SCOPE_NOTE}</p>
-          <ReportBody {...printSnapshot} />
+          <ReportBody {...printSnapshot} mode="print" />
         </div>, document.body)}
     </section>
   );
 }
 function Field({ label, children }) { return <div><dt>{label}</dt><dd>{children}</dd></div>; }
-function ReportBody({ report, retrievedAt }) {
+function ReportBody({ report, retrievedAt, selectedInspectionId, onSelectInspection, selectionNotice, mode = "screen" }) {
+  const [activeTab, setActiveTab] = useState("Overview");
+  const tabId = useId();
   const { establishment: row, inspections, renewals, drafts, unknownFinalization } = report;
+  const navigation = report.navigationInspections;
+  const foundIndex = navigation.findIndex((item) => recordId(item.id) === selectedInspectionId);
+  const index = foundIndex >= 0 ? foundIndex : navigation.length - 1;
+  const selected = navigation[index];
+  const tabs = ["Overview", "Checklist", "Renewals"];
+  function tabKeyDown(event) {
+    const index = tabs.indexOf(activeTab);
+    const next = { ArrowRight: (index + 1) % tabs.length, ArrowLeft: (index + tabs.length - 1) % tabs.length, Home: 0, End: tabs.length - 1 }[event.key];
+    if (next === undefined) return;
+    event.preventDefault(); setActiveTab(tabs[next]);
+    event.currentTarget.parentElement.querySelectorAll('[role="tab"]')[next].focus();
+  }
   return <div className="ehr-body">
-    <h3>{recordedText(row.business_name)} — Establishment ID {recordId(row.id)}</h3>
+    <header className="ehr-profile-header"><div><p className="ehr-eyebrow">Establishment ID {recordId(row.id)}</p>
+      <h3>{recordedText(row.business_name)}</h3>
+      <p>{recordedText(row.business_type_name)} &middot; {recordedText(row.barangay)}</p></div>
+      <span className="ehr-record-tag">Recorded information</span></header>
     <p className="ehr-metadata">Data retrieved: {retrievedAt}</p>
-    <dl className="ehr-fields">
+    {mode === "screen" && <div className="ehr-screen-viewer">
+      <div className="ehr-section-title"><h3>Inspection history</h3><span className="ehr-record-tag">{inspections.length} finalized &middot; {renewals.length} renewals</span></div>
+      <p className="ehr-metadata">Excluded from this chronology: {drafts} draft record(s); {unknownFinalization} record(s) with no recorded finalization state.</p>
+      {selectionNotice && <p role="status" aria-label="Inspection selection update" className="ehr-notice">{selectionNotice}</p>}
+      <div className="ehr-screen-inspection">
+        {selected && <nav className="ehr-inspection-nav" aria-label="Inspection history">
+          <button type="button" aria-label="Older inspection" disabled={index <= 0}
+            onClick={() => onSelectInspection(recordId(navigation[index - 1].id))}><FiChevronLeft aria-hidden="true" /> Older</button>
+          <div aria-live="polite" aria-atomic="true"><strong>Inspection {index + 1} of {navigation.length}</strong>
+            <span>{recordedDate(selected.inspection_date)} &middot; {index === navigation.length - 1 ? "Latest finalized inspection" : "Historical inspection"}</span></div>
+          <button type="button" aria-label="Newer inspection" disabled={index >= navigation.length - 1}
+            onClick={() => onSelectInspection(recordId(navigation[index + 1].id))}>Newer <FiChevronRight aria-hidden="true" /></button>
+        </nav>}
+        <div role="tablist" aria-label="Report sections" className="ehr-tabs">
+          {tabs.map((tab) => <button key={tab} type="button" role="tab" id={`${tabId}-${tab}`} aria-controls={`${tabId}-panel`}
+            aria-selected={activeTab === tab} tabIndex={activeTab === tab ? 0 : -1} onClick={() => setActiveTab(tab)} onKeyDown={tabKeyDown}>{tab}</button>)}
+        </div>
+        <div role="tabpanel" id={`${tabId}-panel`} aria-labelledby={`${tabId}-${activeTab}`} tabIndex={0} className="ehr-viewer-panel" key={activeTab}>
+          {activeTab === "Overview" && <><ProfileSummary row={row} />{selected ? <InspectionRecord inspection={selected} section="overview" /> : <p>No finalized inspection records were returned for this establishment.</p>}</>}
+          {activeTab === "Checklist" && (selected ? <InspectionRecord inspection={selected} section="checklist" /> : <p>No finalized inspection records were returned for this establishment.</p>)}
+          {activeTab === "Renewals" && <RenewalRecords renewals={renewals} />}
+        </div>
+      </div>
+      <p className="ehr-metadata ehr-viewer-help">Scroll within the selected section for complete recorded details. Printing includes all finalized inspections and renewals.</p>
+      {inspections.some((item) => !item.inspection_date) && <p className="ehr-metadata">Undated records are retained; their chronology is not established.</p>}
+    </div>}
+    <div hidden={mode === "screen"} className={mode === "screen" ? "ehr-all-inspections-print" : "ehr-print-records"}>
+      <ProfileSummary row={row} />
+      <h3>Finalized inspection records ({inspections.length})</h3>
+      <p className="ehr-metadata">Excluded from this chronology: {drafts} draft record(s); {unknownFinalization} record(s) with no recorded finalization state.</p>
+      <p className="ehr-metadata">Ordered by recorded inspection date, earliest first. Same-date records use ID order; this does not establish their sequence within that day. Undated records appear last.</p>
+      {inspections.map((inspection) => <InspectionRecord key={recordId(inspection.id)} inspection={inspection} />)}
+      <RenewalRecords renewals={renewals} />
+      <p className="ehr-metadata">{SCOPE_NOTE} Current permit information does not establish past permit validity. No scores or historical transitions are inferred.</p>
+    </div>
+  </div>;
+}
+function ProfileSummary({ row }) { return <div className="ehr-profile-grid"><section className="ehr-panel"><h4>Establishment profile</h4><dl className="ehr-fields">
       <Field label="Owner / manager">{recordedText(row.owner_name)}</Field>
       <Field label="Business type">{recordedText(row.business_type_name)}</Field>
       <Field label="Barangay">{recordedText(row.barangay)}</Field>
       <Field label="Address">{recordedText(row.address)}</Field>
       <Field label="Contact number">{recordedText(row.contact_number)}</Field>
+    </dl></section><section className="ehr-panel"><h4>Permit summary</h4><p className="ehr-metadata">Permit standing is separate from inspection findings.</p><dl className="ehr-fields">
       <Field label="Permit on record">{row.has_permit === true ? "Yes (recorded)" : row.has_permit === false ? "No (recorded)" : "Not recorded"}</Field>
       <Field label="Permit number">{recordedText(row.permit_number)}</Field>
       <Field label="Permit class">{recordedText(row.permit_size_label || row.permit_size)}</Field>
       <Field label="Current recorded permit status">{recordedText(row.permit_status_label || row.permit_status)}</Field>
       <Field label="Recorded permit issue date">{recordedDate(row.permit_issued_date)}</Field>
       <Field label="Recorded permit expiry date">{recordedDate(row.permit_expiry_date)}</Field>
-    </dl>
-    <h3>Finalized inspection records ({inspections.length})</h3>
-    <p>Ordered by recorded inspection date, earliest first. Same-date records use ID order; this does not establish their sequence within that day. Undated records appear last.</p>
-    <p>Excluded from this chronology: {drafts} draft record(s); {unknownFinalization} record(s) with no recorded finalization state.</p>
-    <p>Inspector names below are stored text, not authenticated identities established by this report.</p>
-    {!inspections.length && <p>No finalized inspection records were returned for this establishment.</p>}
-    {inspections.map((inspection) => <article className="ehr-inspection" key={recordId(inspection.id)} aria-label={`Inspection ${recordId(inspection.id)}`}>
-      <h4>Inspection ID {recordId(inspection.id)} — {recordedDate(inspection.inspection_date)}</h4>
-      <dl className="ehr-fields">
-        <Field label="Recorded result">{recordedText(inspection.status_after_inspection_label || inspection.status_after_inspection)}</Field>
-        <Field label="Inspector (recorded name)">{recordedText(inspection.inspector_name)}</Field>
-        <Field label="Recorded next due date">{recordedDate(inspection.next_due_date)}</Field>
-        <Field label="Findings">{recordedText(inspection.findings)}</Field>
-        <Field label="Remarks">{recordedText(inspection.remarks)}</Field>
-      </dl>
-      <h5>Recorded checklist</h5>
-      {!inspection.checklist_items?.length ? <p>No checklist entries were returned; compliance cannot be inferred.</p> :
-        <div className="ehr-table-scroll"><table><thead><tr><th>Requirement</th><th>Recorded finding</th><th>Notes</th></tr></thead><tbody>
-          {inspection.checklist_items.map((item, index) => <tr key={item.id || index}>
-            <td>{recordedText(item.requirement_name)}</td><td>{item.is_complied === true ? "Recorded complied" : item.is_complied === false ? "Recorded not complied" : "Not recorded"}</td><td>{recordedText(item.notes)}</td>
-          </tr>)}
-        </tbody></table></div>}
-    </article>)}
-    <h3>Current renewal records ({renewals.length})</h3>
+    </dl></section></div>; }
+function RenewalRecords({ renewals }) { return <><h3>Current renewal records ({renewals.length})</h3>
     <p>Ordered by record creation timestamp, earliest first; ties use ID. Missing creation timestamps appear last. Stages are current recorded values, not a history of stage transitions. Dates are displayed as recorded; timestamps retain their supplied time zone.</p>
     {!renewals.length ? <p>No renewal records were returned for this establishment.</p> :
-      <div className="ehr-table-scroll"><table className="ehr-renewals"><thead><tr><th>Renewal</th><th>Current recorded stage</th><th>Actual recorded dates</th><th>Recorded remarks</th></tr></thead><tbody>
+      <div className="ehr-table-scroll" tabIndex={0} role="region" aria-label="Renewal table"><table className="ehr-renewals"><thead><tr><th>Renewal</th><th>Current recorded stage</th><th>Actual recorded dates</th><th>Recorded remarks</th></tr></thead><tbody>
         {renewals.map((renewal) => <tr key={recordId(renewal.id)}>
           <td>ID {recordId(renewal.id)}<br />{recordedText(renewal.renewal_id)}<br />Permit: {recordedText(renewal.permit_number)}<br />{recordedText(renewal.permit_type)}</td>
           <td>{recordedText(renewal.stage_label || renewal.stage)}</td>
           <td>Record created: {recordedTimestamp(renewal.created_at)}<br />Last updated: {recordedTimestamp(renewal.updated_at)}<br />Expiry: {recordedDate(renewal.expiration_date)}<br />Recorded release date: {recordedDate(renewal.released_at)}</td>
           <td>{recordedText(renewal.remarks)}</td>
         </tr>)}
-      </tbody></table></div>}
-    <p className="ehr-metadata">All records returned for the selected ID are included. Current permit information does not establish past permit validity. No scores or historical transitions are inferred.</p>
-  </div>;
+      </tbody></table></div>}</>; }
+
+function InspectionRecord({ inspection, section = "all" }) {
+  const tone = { good_standing: "good", for_completion: "pending", violation: "alert" }[inspection.status_after_inspection] || "neutral";
+  return <article className="ehr-inspection" aria-label={`Inspection ${recordId(inspection.id)}`}>
+      <div className="ehr-inspection-heading"><h4>Inspection ID {recordId(inspection.id)} — {recordedDate(inspection.inspection_date)}</h4><span className={`ehr-result ehr-result-${tone}`}>{recordedText(inspection.status_after_inspection_label || inspection.status_after_inspection)}</span></div>
+      {section !== "checklist" && <><p className="ehr-metadata">Inspector names are stored text, not authenticated identities established by this report.</p><dl className="ehr-fields">
+        <Field label="Recorded result">{recordedText(inspection.status_after_inspection_label || inspection.status_after_inspection)}</Field>
+        <Field label="Inspector (recorded name)">{recordedText(inspection.inspector_name)}</Field>
+        <Field label="Recorded next due date">{recordedDate(inspection.next_due_date)}</Field>
+        <Field label="Findings">{recordedText(inspection.findings)}</Field>
+        <Field label="Remarks">{recordedText(inspection.remarks)}</Field>
+      </dl></>}
+      {section !== "overview" && <><h5>Recorded checklist</h5>
+      {!inspection.checklist_items?.length ? <p>No checklist entries were returned; compliance cannot be inferred.</p> :
+        <div className="ehr-table-scroll" tabIndex={0} role="region" aria-label="Checklist table"><table><thead><tr><th>Requirement</th><th>Recorded finding</th><th>Notes</th></tr></thead><tbody>
+          {inspection.checklist_items.map((item, index) => <tr key={item.id || index}>
+            <td>{recordedText(item.requirement_name)}</td><td>{item.is_complied === true ? "Recorded complied" : item.is_complied === false ? "Recorded not complied" : "Not recorded"}</td><td>{recordedText(item.notes)}</td>
+          </tr>)}
+        </tbody></table></div>}</>}
+    </article>;
 }

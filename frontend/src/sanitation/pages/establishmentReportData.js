@@ -1,3 +1,4 @@
+/* global BigInt */
 // This report reads current records. It does not reconstruct earlier versions.
 export const NOT_RECORDED = "Not recorded";
 export function recordedText(value) {
@@ -29,6 +30,30 @@ export function recordedTimestamp(value) {
   return timestampKey(value) === null ? `Unrecognized recorded timestamp: ${String(value)}` : value;
 }
 function compareIds(a, b) { return recordId(a.id).localeCompare(recordId(b.id), "en", { numeric: true }); }
+// Parse the whole second with its offset, then add all six fractional digits.
+// Date.parse on the complete string would discard sub-millisecond precision.
+export function timestampMicroseconds(value) {
+  if (typeof value !== "string" || !dateKey(value.slice(0, 10))) return null;
+  const match = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,6}))?(Z|[+-]\d{2}:\d{2})$/.exec(value);
+  if (!match) return null;
+  if (Number(match[1].slice(11,13)) > 23 || Number(match[1].slice(14,16)) > 59 || Number(match[1].slice(17,19)) > 59) return null;
+  const whole = Date.parse(match[1] + match[3]);
+  return Number.isFinite(whole) ? BigInt(whole) * BigInt(1000) + BigInt((match[2] || "").padEnd(6, "0")) : null;
+}
+function compareNavigation(a, b) {
+  const dateA = dateKey(a.inspection_date), dateB = dateKey(b.inspection_date);
+  // Retain undated evidence, without presenting it as the current dated record.
+  if (!dateA || !dateB) return dateA ? 1 : dateB ? -1 : compareIds(a, b);
+  if (dateA !== dateB) return dateA.localeCompare(dateB);
+  const timeA = timestampMicroseconds(a.finalized_at ?? a.created_at);
+  const timeB = timestampMicroseconds(b.finalized_at ?? b.created_at);
+  if (timeA !== timeB) {
+    if (timeA === null || timeB === null) return timeA === null ? -1 : 1;
+    return timeA < timeB ? -1 : 1;
+  }
+  const idA = BigInt(recordId(a.id)), idB = BigInt(recordId(b.id));
+  return idA === idB ? 0 : idA < idB ? -1 : 1;
+}
 function compareDates(a, b) {
   const first = dateKey(a.inspection_date), second = dateKey(b.inspection_date);
   if (!first || !second) return first ? -1 : second ? 1 : compareIds(a, b);
@@ -55,6 +80,12 @@ function assertRows(rows, name, related = false) {
 export function validateReportResponses(establishments, inspections, renewalResponse) {
   assertRows(establishments, "Establishments");
   assertRows(inspections, "Inspections", true);
+  inspections.filter((row) => row.is_draft === false).forEach((row) => {
+    if (!Object.prototype.hasOwnProperty.call(row, "finalized_at") ||
+        timestampMicroseconds(row.finalized_at ?? row.created_at) === null) {
+      throw new Error("Inspections: ordering metadata is missing or invalid. Reload against the updated backend before printing.");
+    }
+  });
   if (!renewalResponse || typeof renewalResponse !== "object" || Array.isArray(renewalResponse) || ["next", "previous", "results", "count"].some((key) => key in renewalResponse)) {
     throw new Error("Renewals: paginated or unsupported response. Complete report data is unavailable.");
   }
@@ -70,6 +101,7 @@ export function buildEstablishmentReport(data, selectedId) {
   return {
     establishment,
     inspections: related.filter((row) => row.is_draft === false).sort(compareDates),
+    navigationInspections: related.filter((row) => row.is_draft === false).sort(compareNavigation),
     drafts: related.filter((row) => row.is_draft === true).length,
     unknownFinalization: related.filter((row) => row.is_draft !== true && row.is_draft !== false).length,
     renewals: data.renewals.filter((row) => recordId(row.establishment) === id).sort(compareCreation),

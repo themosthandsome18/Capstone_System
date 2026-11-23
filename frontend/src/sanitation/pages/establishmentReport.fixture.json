@@ -61,7 +61,9 @@
           "is_complied": null,
           "notes": ""
         }
-      ]
+      ],
+      "finalized_at": "2026-02-01T02:00:00.123456Z",
+      "created_at": "2026-02-01T02:00:00.100000Z"
     },
     {
       "id": 11,
@@ -72,7 +74,9 @@
       "status_after_inspection": "legacy_unknown_result",
       "findings": "",
       "remarks": "Literal <img src=x onerror=\"window.__unsafe=2\">",
-      "checklist_items": []
+      "checklist_items": [],
+      "finalized_at": null,
+      "created_at": "2026-01-01T02:00:00.100000Z"
     },
     {
       "id": 10,
@@ -91,7 +95,9 @@
           "is_complied": true,
           "notes": ""
         }
-      ]
+      ],
+      "finalized_at": null,
+      "created_at": "2026-01-01T02:00:00.100000Z"
     },
     {
       "id": 13,
@@ -100,20 +106,26 @@
       "inspection_date": null,
       "updated_at": "2000-01-01T00:00:00Z",
       "findings": "Undated recorded inspection",
-      "checklist_items": []
+      "checklist_items": [],
+      "finalized_at": null,
+      "created_at": "2026-01-01T02:00:00.100000Z"
     },
     {
       "id": 14,
       "establishment": 1,
       "is_draft": true,
       "inspection_date": "2025-01-01",
-      "findings": "DRAFT NOT FINAL"
+      "findings": "DRAFT NOT FINAL",
+      "finalized_at": null,
+      "created_at": "2025-01-01T02:00:00.100000Z"
     },
     {
       "id": 15,
       "establishment": 1,
       "inspection_date": "2025-01-02",
-      "findings": "FINALIZATION UNKNOWN"
+      "findings": "FINALIZATION UNKNOWN",
+      "finalized_at": null,
+      "created_at": "2025-01-02T02:00:00.100000Z"
     },
     {
       "id": 22,
@@ -122,7 +134,9 @@
       "inspection_date": "2026-01-02",
       "inspector_name": "Inspector B",
       "findings": "OTHER ESTABLISHMENT FINDING",
-      "checklist_items": []
+      "checklist_items": [],
+      "finalized_at": null,
+      "created_at": "2026-01-02T02:00:00.100000Z"
     }
   ],
   "renewals": {
