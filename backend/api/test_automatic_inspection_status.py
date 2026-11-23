@@ -379,7 +379,8 @@ class SyncAndNotificationTests(Fixture):
         self.saved(newer, GOOD)
         with patch("api.services.notifications.notify_violation") as notify:
             older, _ = self.send(WEB, (False, False, False), inspection_date="2026-03-01", status=GOOD)
-            self.saved(older, NONE)
+            self.assertEqual(older.status_code, 400)
+            self.assertEqual(older.data['code'], 'older_than_current')
         notify.assert_not_called()
         self.assertEqual(self.state(self.record), (GOOD, "renewal_due"))
 
@@ -435,7 +436,9 @@ class CatalogueReadTests(Fixture):
             }, format="multipart")
         self.saved(response, SOME)
         reads = self.catalogue_reads(queries)
-        self.assertEqual(sum('."requirement_name" AS' in sql for sql in reads), 1)
+        # B5 reads IDs/names/is_required together for its catalogue snapshot.
+        # Still exactly one full catalogue read plus the pre-upload EXISTS.
+        self.assertEqual(sum('."requirement_name"' in sql for sql in reads), 1)
         self.assertEqual(len(reads), 2)
 
     def test_the_status_uses_the_list_that_was_validated(self):

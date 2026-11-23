@@ -1222,6 +1222,20 @@ class SanitaryInspection(models.Model):
     # Server time, set once on finalization. NULL: a draft, or finalized before
     # 0083 (readers use COALESCE(finalized_at, created_at)).
     finalized_at = models.DateTimeField(null=True, blank=True, editable=False)
+    # The current inspection the client pre-filled from (SAN-28 B5). NULL: none, or the
+    # client sent none (an older client). Checked again when a draft is finalized.
+    base_inspection = models.ForeignKey(
+        "self",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        editable=False,
+        related_name="+",
+    )
+    # NULL FK + False is unknown legacy provenance; NULL FK + True is known empty.
+    base_inspection_known_empty = models.BooleanField(default=False, editable=False)
+    # NULL means unknown, whereas a captured empty requirements list is known empty.
+    expected_requirement_catalogue = models.JSONField(null=True, blank=True, editable=False)
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

@@ -288,8 +288,22 @@ class SanitaryInspectionChecklistItemInline(FinalizedInspectionReadOnly, admin.T
         return super().has_add_permission(request, obj) and not self.is_finalized(obj)
 
 
+class InspectionDraftForm(forms.ModelForm):
+    def clean(self):
+        data = super().clean()
+        if self.instance.pk:
+            saved = SanitaryInspection.objects.get(pk=self.instance.pk)
+            target = data.get("establishment")
+            captured = (saved.base_inspection_id is not None or saved.base_inspection_known_empty
+                        or saved.expected_requirement_catalogue is not None)
+            if target and captured and target.pk != saved.establishment_id:
+                self.add_error("establishment", "A captured draft cannot be reassigned. Record a new inspection.")
+        return data
+
+
 @admin.register(SanitaryInspection)
 class SanitaryInspectionAdmin(FinalizedInspectionReadOnly, admin.ModelAdmin):
+    form = InspectionDraftForm
     list_display = (
         "establishment",
         "inspector_name",

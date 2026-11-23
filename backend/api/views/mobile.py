@@ -103,6 +103,7 @@ from api.services.public_reporting import (
 )
 from api.services.activity import log_activity
 from api.services.notifications import notify_new_feedback, notify_new_tourist_record, notify_safely
+from api.services.inspection_rules import check_against_current, reject_future_date
 from api.services.requirements import ensure_requirements_configured
 from api.services.sanitation import (
     COMMUNITY_REPORT_CATEGORY_PRIORITIES,
@@ -1461,15 +1462,23 @@ def reject_unconfigured_before_upload(data):
     """Storage does not roll back, so a photo must not be saved for a finalization that will be blocked.
 
     Takes no lock (none may be held during an upload); the serializer checks again under the lock.
+    Covers the zero-requirement block and the B5 date and base checks, not the checklist rows.
     """
     fields = SanitaryInspectionCreateSerializer().fields
     try:
+        inspection_date = fields["inspection_date"].to_internal_value(data.get("inspection_date"))
+        reject_future_date(inspection_date)
         if fields["is_draft"].to_internal_value(data["is_draft"]):
             return
         establishment = fields["establishment"].to_internal_value(data.get("establishment"))
+        base_sent = "base_inspection_id" in data
+        base_id = None
+        if base_sent and data.get("base_inspection_id") not in (None, ""):
+            base_id = fields["base_inspection_id"].to_internal_value(data.get("base_inspection_id"))
     except serializers.ValidationError:
-        return  # The serializer reports it.
+        raise  # Invalid admission fields must not reach external storage.
     ensure_requirements_configured(establishment)
+    check_against_current(establishment, inspection_date, base_sent, base_id)
 
 
 @api_view(["POST"])

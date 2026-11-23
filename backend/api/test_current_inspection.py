@@ -166,7 +166,7 @@ class FinalizedAtTests(Fixture, TestCase):
             for response in (self.client.patch(detail(pk), {"is_draft": False}, format="json"),
                              self.client.delete(detail(pk))):
                 self.assertEqual(response.status_code, 409)
-            self.create(day="2026-03-11")
+            self.create(day="2026-03-10")
         self.assertEqual(self.finalized_at(pk), T0)
 
     def test_it_is_not_exposed_in_responses(self):
@@ -214,11 +214,16 @@ class CurrentInspectionSelectorTests(Fixture, TestCase):
 
     def test_older_date_finalization_does_not_become_current(self):
         newer = self.create(day="2026-03-10")
-        self.finalize(self.create(day="2026-03-01", is_draft=True))
+        draft = self.create(day="2026-03-01", is_draft=True)
+        response = self.client.patch(detail(draft), {"is_draft": False}, format="json")
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data['code'], 'older_than_current')
+        self.assertTrue(SanitaryInspection.objects.get(pk=draft).is_draft)
         self.assertEqual(self.current(), newer)
 
     def test_same_date_draft_finalized_later_becomes_current(self):
-        draft = self.create(is_draft=True)
+        # Unknown legacy provenance is deliberately not fabricated by B5.
+        draft = self.saved(draft=True).pk
         self.create()
         self.finalize(draft, "good_standing")
         self.assertEqual(self.current(), draft)
@@ -234,7 +239,7 @@ class CurrentInspectionSelectorTests(Fixture, TestCase):
         self.assertEqual(self.rollup(), ("2026-03-01", "2026-04-01"))
 
     def test_rollup_uses_the_finalization_tie_break(self):
-        draft = self.create(is_draft=True, next_due_date="2026-05-05")
+        draft = self.saved(draft=True, next_due_date="2026-05-05").pk
         self.create(next_due_date="2026-06-06")
         self.finalize(draft)
         self.assertEqual(self.rollup(), ("2026-03-10", "2026-05-05"))
@@ -347,16 +352,21 @@ class SyncSafetyTests(Fixture, TestCase):
         for url in (WEB, MOBILE, None):
             with self.subTest(url=url or "draft finalization"):
                 if url:
-                    self.create(url, day="2026-03-01")
+                    response = self.client.post(url, self.body(day="2026-03-01"), format="json")
                 else:
-                    self.finalize(self.create(day="2026-03-01", is_draft=True))
+                    draft = self.create(day="2026-03-01", is_draft=True)
+                    response = self.client.patch(detail(draft), {'is_draft': False}, format='json')
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.data['code'], 'older_than_current')
                 self.assertEqual(self.stored(), before)
                 self.assertEqual(Notification.objects.count(), notified)
 
     def test_older_date_violation_notifies_nobody(self):
         self.create(day="2026-03-10", status="good_standing")
         with patch("api.services.notifications.notify_violation") as notify:
-            self.create(day="2026-03-01", status="violation")
+            response = self.client.post(WEB, self.body(day="2026-03-01", status="violation"), format="json")
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data['code'], 'older_than_current')
         notify.assert_not_called()
 
     def test_direct_sync_of_a_non_current_inspection_changes_nothing(self):

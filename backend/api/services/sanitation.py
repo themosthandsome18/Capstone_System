@@ -2,8 +2,7 @@ import calendar
 from datetime import timedelta
 
 from django.db import transaction
-from django.db.models import Count, F, Q
-from django.db.models.functions import Coalesce
+from django.db.models import Count, Q
 from django.utils import timezone
 
 from ..models import (
@@ -55,6 +54,7 @@ from ..models import (
 )
 from ..seeders import ensure_initial_sanitation_data
 from .requirements import current_requirement_catalogue, match_rows_to_catalogue
+from .inspection_rules import current_inspection, finalized_inspections_newest_first, lock_requirement_catalogue
 from ..serializers import (
     SanitaryComplaintSerializer,
     SanitaryEstablishmentSerializer,
@@ -135,21 +135,6 @@ def with_establishment_rollups(queryset):
             distinct=True,
         ),
     )
-
-
-def finalized_inspections_newest_first(inspections):
-    """The one definition of "latest inspection": an establishment's first row is its current one."""
-    return inspections.filter(is_draft=False).order_by(
-        F("inspection_date").desc(),
-        Coalesce("finalized_at", "created_at").desc(),
-        F("id").desc(),
-    )
-
-
-def current_inspection(establishment):
-    return finalized_inspections_newest_first(
-        SanitaryInspection.objects.filter(establishment=establishment)
-    ).first()
 
 
 def build_requirement_state(establishment):
@@ -1449,6 +1434,7 @@ def lock_inspection_for_write(inspection_id, new_establishment_id=None):
     write: never lock an establishment after its inspection. If the inspection moved
     while we waited, the savepoint releases those locks and we try again.
     """
+    lock_requirement_catalogue()
     while True:
         with transaction.atomic():
             establishment_ids = set(

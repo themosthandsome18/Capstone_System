@@ -9,7 +9,16 @@ from .services.requirements import (
     compute_inspection_status,
     current_requirement_catalogue,
     match_rows_to_catalogue,
-    requirement_names_for_finalization,
+)
+from .services.inspection_rules import (
+    catalogue_snapshot,
+    check_against_current,
+    current_inspection,
+    ensure_finalized_is_current,
+    lock_requirement_catalogue,
+    reject_future_date,
+    require_every_current_requirement,
+    require_unchanged_catalogue,
 )
 from .services.upload import absolute_media_url, relative_media_url
 from .location_serializers import SanitationLocationSerializer
@@ -835,6 +844,7 @@ class SanitaryInspectionChecklistItemSerializer(serializers.ModelSerializer):
 
 
 class SanitaryInspectionSerializer(serializers.ModelSerializer):
+    base_inspection_id = serializers.IntegerField(read_only=True, allow_null=True)
     establishment_name = serializers.CharField(
         source="establishment.business_name",
         read_only=True,
@@ -886,6 +896,9 @@ class SanitaryInspectionSerializer(serializers.ModelSerializer):
             "checklist_items",
             "created_at",
             "updated_at",
+            "base_inspection_id",
+            "base_inspection_known_empty",
+            "expected_requirement_catalogue",
         ]
 
 
@@ -1193,6 +1206,14 @@ class SanitaryInspectionCreateSerializer(serializers.ModelSerializer):
         many=True,
         required=False,
     )
+    # The current inspection the form was pre-filled from; null when there was none.
+    # Optional until R1: a client that omits it keeps the earlier behaviour.
+    base_inspection_id = serializers.IntegerField(
+        required=False,
+        allow_null=True,
+        min_value=1,
+        write_only=True,
+    )
 
     class Meta:
         model = SanitaryInspection
@@ -1208,13 +1229,18 @@ class SanitaryInspectionCreateSerializer(serializers.ModelSerializer):
             "photo_documentation",
             "is_draft",
             "checklist_items",
+            "base_inspection_id",
+            "base_inspection_known_empty",
+            "expected_requirement_catalogue",
         ]
         # Computed from the checklist. A status sent by any client is ignored.
-        read_only_fields = ["status_after_inspection"]
+        read_only_fields = ["status_after_inspection", "base_inspection_known_empty",
+                            "expected_requirement_catalogue"]
 
     def validate_establishment(self, value):
         # The first field validated: lock and re-read the establishment before the
         # catalogue is checked and before any inspection row is written.
+        lock_requirement_catalogue()
         return SanitaryEstablishment.objects.select_for_update().get(pk=value.pk)
 
     def _retain_draft_rows(self, items, saved):
@@ -1245,12 +1271,58 @@ class SanitaryInspectionCreateSerializer(serializers.ModelSerializer):
                 "Saved checklist rows cannot be omitted. Reload this draft; its historical evidence must be retained."
             )})
 
+    def _check_dates_and_base(self, attrs, establishment, finalizing_now):
+        """SAN-28 B5. Under the establishment lock (validate_establishment or the detail view)."""
+        inspection_date = attrs.get("inspection_date", getattr(self.instance, "inspection_date", None))
+        if inspection_date is not None and (
+            self.instance is None or "inspection_date" in attrs or finalizing_now
+        ):
+            reject_future_date(inspection_date)
+
+        base_sent = "base_inspection_id" in attrs
+        base_id = attrs.pop("base_inspection_id", None)
+        self._store_base = self.instance is None
+        self._base_id = base_id
+        self._known_empty = False
+        if establishment is None:
+            return False
+        if self.instance is not None:
+            stored = self.instance.base_inspection_id
+            known = stored is not None or self.instance.base_inspection_known_empty
+            captured = known or self.instance.expected_requirement_catalogue is not None
+            if establishment.pk != self.instance.establishment_id and captured:
+                raise serializers.ValidationError({"establishment": "A captured draft cannot be reassigned. Record a new inspection."})
+            if base_sent and (not known or base_id != stored):
+                raise serializers.ValidationError({"base_inspection_id": "Draft provenance cannot be cleared or rebased. Record a new inspection."})
+            if finalizing_now:
+                check_against_current(establishment, inspection_date, known, stored)
+            # A captured catalogue proves what was presented, independently of
+            # missing/unchecked rows (B4c). Legacy FK-only drafts retain coverage.
+            return known and self.instance.expected_requirement_catalogue is None
+        current = current_inspection(establishment)
+        if not finalizing_now and base_sent and base_id is not None and not SanitaryInspection.objects.filter(
+            pk=base_id, establishment=establishment, is_draft=False
+        ).exists():
+            raise serializers.ValidationError({"base_inspection_id": "Not a finalized inspection of this establishment."})
+        if base_sent and base_id != (current.pk if current else None):
+            from .services.inspection_rules import InspectionStateChanged
+            raise InspectionStateChanged(current)
+        if finalizing_now:
+            check_against_current(establishment, inspection_date, base_sent, base_id)
+        else:
+            # Every new draft captures reality under the establishment lock, even
+            # when an old client omitted the base. Existing drafts never do this.
+            self._base_id = current.pk if current else None
+            self._known_empty = current is None
+        return base_sent if finalizing_now else False
+
     def validate(self, attrs):
         is_draft = attrs.get(
             "is_draft",
             getattr(self.instance, "is_draft", False),
         )
         finalizing = self.instance is not None and self.instance.is_draft and not is_draft
+        finalizing_now = not is_draft and (self.instance is None or finalizing)
 
         establishment = attrs.get("establishment", getattr(self.instance, "establishment", None))
         self._retaining_draft = self.instance is not None and self.instance.is_draft
@@ -1258,13 +1330,16 @@ class SanitaryInspectionCreateSerializer(serializers.ModelSerializer):
         # Read once per request: validation and the status use this same list.
         self._catalogue = []
         if establishment is not None:
-            if not is_draft and (self.instance is None or finalizing):
-                # Before the row checks, so a stale form also learns the real reason.
-                self._catalogue = requirement_names_for_finalization(establishment)
-            else:
-                self._catalogue = list(current_requirement_catalogue(establishment).values_list(
-                    "requirement_name", flat=True
-                ))
+            catalogue = list(current_requirement_catalogue(establishment))
+            self._catalogue_snapshot = catalogue_snapshot(establishment, catalogue)
+            self._catalogue = [row.requirement_name for row in catalogue]
+            if finalizing_now and not self._catalogue:
+                from .services.requirements import RequirementsNotConfigured
+                raise RequirementsNotConfigured(establishment)
+        needs_every_requirement = self._check_dates_and_base(attrs, establishment, finalizing_now)
+        if finalizing_now and self.instance is not None:
+            require_unchanged_catalogue(self.instance.expected_requirement_catalogue,
+                                       self._catalogue_snapshot)
         if "checklist_items" in attrs:
             if self._retaining_draft:
                 self._retain_draft_rows(attrs["checklist_items"], saved)
@@ -1296,6 +1371,8 @@ class SanitaryInspectionCreateSerializer(serializers.ModelSerializer):
                 items = (list(self.instance.checklist_items.values("requirement_name"))
                          if self.instance is not None else [])
             observed = [(item["requirement_name"],) for item in items]
+            if needs_every_requirement:
+                require_every_current_requirement(establishment, self._catalogue, observed)
             if match_rows_to_catalogue(applicable, observed).unmatched:
                 raise serializers.ValidationError({"checklist_items": (
                     "Observations contain unknown, inapplicable or excess duplicate requirements. "
@@ -1319,7 +1396,13 @@ class SanitaryInspectionCreateSerializer(serializers.ModelSerializer):
         checklist_items = validated_data.pop("checklist_items", [])
         if not validated_data.get("is_draft", False):
             validated_data["finalized_at"] = timezone.now()
+        if self._store_base:
+            validated_data["base_inspection_id"] = self._base_id
+            validated_data["base_inspection_known_empty"] = self._known_empty
+        if validated_data.get("is_draft", False):
+            validated_data["expected_requirement_catalogue"] = self._catalogue_snapshot
         inspection = SanitaryInspection.objects.create(**validated_data)
+        ensure_finalized_is_current(inspection)
 
         for item in checklist_items:
             SanitaryInspectionChecklistItem.objects.create(
@@ -1337,8 +1420,11 @@ class SanitaryInspectionCreateSerializer(serializers.ModelSerializer):
 
         for field, value in validated_data.items():
             setattr(instance, field, value)
+        if self._store_base:
+            instance.base_inspection_id = self._base_id
 
         instance.save()
+        ensure_finalized_is_current(instance)
 
         if checklist_items is not None:
             if self._retaining_draft:
