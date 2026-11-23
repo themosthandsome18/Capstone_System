@@ -1,6 +1,6 @@
 from django.contrib import admin
 from django import forms
-from django.db import transaction
+from django.db import router, transaction
 from django.core.exceptions import PermissionDenied
 from django.http import HttpResponseForbidden
 
@@ -215,7 +215,19 @@ class SanitaryEstablishmentAdmin(admin.ModelAdmin):
     form = SanitaryEstablishmentAdminForm
     # The Tourism link is set only by the (future) explicit staff link workflow,
     # never by hand in admin, so it is shown read-only here.
-    readonly_fields = ("enforcement_stage", "tourism_resort", "tourism_linked_by", "tourism_linked_at")
+    readonly_fields = ("compliance_status", "enforcement_stage", "tourism_resort", "tourism_linked_by", "tourism_linked_at")
+
+    def save_model(self, request, obj, form, change):
+        # Read-only UI alone is insufficient: ModelAdmin saves the entire form
+        # instance, which may have been loaded before an inspection finalized.
+        using = obj._state.db or router.db_for_write(type(obj), instance=obj)
+        with transaction.atomic(using=using):
+            if change:
+                current = SanitaryEstablishment.objects.using(using).select_for_update().get(pk=obj.pk)
+                obj.compliance_status = current.compliance_status
+            else:
+                obj.compliance_status = SanitaryEstablishment._meta.get_field("compliance_status").get_default()
+            super().save_model(request, obj, form, change)
 
     def has_delete_permission(self, request, obj=None):
         return False

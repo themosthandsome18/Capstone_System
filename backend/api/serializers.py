@@ -714,7 +714,9 @@ class SanitaryEstablishmentSerializer(SanitationLocationSerializer):
             "created_at",
             "updated_at",
         ]
-        read_only_fields = ["tracking_code_issued_at"]
+        # Ignore legacy form inputs, just as inspection status inputs are ignored.
+        # Only finalized inspections synchronize this server-owned value.
+        read_only_fields = ["tracking_code_issued_at", "compliance_status"]
 
     def to_internal_value(self, data):
         # DRF normally ignores read-only input. Reject it explicitly so callers

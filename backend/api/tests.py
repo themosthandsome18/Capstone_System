@@ -291,7 +291,9 @@ class SanitaryEstablishmentRecordsApiTests(TestCase):
         self.assertEqual(created.permit_number, "")
         self.assertIsNone(created.permit_issued_date)
         self.assertIsNone(created.permit_expiry_date)
-        self.assertEqual(created.compliance_status, "no_permit")
+        # No permit is a permit state, not an inspection result. Legacy input
+        # is ignored: a newly registered establishment has not been inspected.
+        self.assertEqual(created.compliance_status, "not_yet_inspected")
         self.assertEqual(created.permit_status, "no_permit")
         self.assertEqual(created.business_type_id, self.market_stall.id)
         # Not asked for at registration: the model defaults apply.

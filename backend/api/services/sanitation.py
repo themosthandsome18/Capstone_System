@@ -1320,14 +1320,8 @@ def resolve_overdue_renewal(renewal):
 
     establishment = renewal.establishment
     establishment.permit_expiry_date = renewal.expiration_date
-    if establishment.compliance_status in [
-        SANITARY_STATUS_VIOLATION,
-        SANITARY_STATUS_NO_PERMIT,
-        SANITARY_STATUS_FOR_COMPLETION,
-    ]:
-        establishment.compliance_status = SANITARY_STATUS_GOOD
     establishment.permit_status = PERMIT_STATUS_ACTIVE
-    establishment.save()
+    establishment.save(update_fields=["permit_expiry_date", "permit_status", "updated_at"])
     return renewal
 
 
@@ -1361,14 +1355,10 @@ def sync_establishment_after_renewal_release(renewal):
     )
     establishment.permit_status = PERMIT_STATUS_ACTIVE
 
-    if establishment.compliance_status in [
-        SANITARY_STATUS_UPCOMING,
-        SANITARY_STATUS_FOR_COMPLETION,
-        SANITARY_STATUS_NO_PERMIT,
-    ]:
-        establishment.compliance_status = SANITARY_STATUS_GOOD
-
-    establishment.save()
+    # Renewal paperwork changes permit validity, never inspection compliance.
+    # Narrow writes also preserve a newer result on an earlier-loaded instance.
+    establishment.save(update_fields=["has_permit", "permit_number", "permit_issued_date",
+                                      "permit_expiry_date", "permit_status", "updated_at"])
 
 
 def add_one_year(value):
