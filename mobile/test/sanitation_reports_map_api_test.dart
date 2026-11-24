@@ -11,6 +11,8 @@ void main() {
   setUp(
     () => SharedPreferences.setMockInitialValues({
       staffAuthTokenKey: 'session-a',
+      staffAuthRoleKey: 'sanitation',
+      staffAuthUsernameKey: 'synthetic-inspector',
     }),
   );
   Future<List<SanitationMapReport>> load() => const TourismApi()
@@ -88,7 +90,9 @@ void main() {
   });
   for (final status in [401, 403]) {
     test(
-      'HTTP $status rejects reports without clearing another/global session',
+      status == 401
+          ? 'HTTP 401 clears only the rejected matching staff session'
+          : 'HTTP 403 rejects reports without clearing the staff session',
       () async {
         await http.runWithClient(() async {
           await expectLater(
@@ -101,8 +105,13 @@ void main() {
             (await SharedPreferences.getInstance()).getString(
               staffAuthTokenKey,
             ),
-            'session-a',
+            status == 401 ? isNull : 'session-a',
           );
+          final prefs = await SharedPreferences.getInstance();
+          expect(prefs.getString(staffAuthRoleKey),
+              status == 401 ? isNull : 'sanitation');
+          expect(prefs.getString(staffAuthUsernameKey),
+              status == 401 ? isNull : 'synthetic-inspector');
         }, () => MockClient((_) async => http.Response('{}', status)));
       },
     );
@@ -120,6 +129,9 @@ void main() {
             await SharedPreferences.getInstance(),
             'session-b',
           );
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setString(staffAuthRoleKey, 'admin');
+          await prefs.setString(staffAuthUsernameKey, 'replacement-inspector');
           pending.complete(http.Response('{}', 401));
           await expectLater(
             result,
@@ -133,6 +145,8 @@ void main() {
             ),
             'session-b',
           );
+          expect(prefs.getString(staffAuthRoleKey), 'admin');
+          expect(prefs.getString(staffAuthUsernameKey), 'replacement-inspector');
         },
         () => MockClient((_) {
           started.complete();

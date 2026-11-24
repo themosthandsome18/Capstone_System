@@ -115,10 +115,12 @@ void main() {
       expect(const MobileUserProfile(name: 'Ana', email: '', contactNumber: '').initials, 'A');
     });
 
-    test('the name under the icon of the tourism app is Cagbalete (the one that fits whole in a launcher)', () {
+    test('tourism application and launcher labels match their current distinct configuration', () {
       final gradle = source('android/app/build.gradle.kts');
 
-      expect(gradle, contains('manifestPlaceholders["appLabel"] = "Cagbalete"'));
+      expect(gradle, contains('manifestPlaceholders["appLabel"] = "Tourist Cagbalete Pass"'));
+      expect(source('android/app/src/tourism/AndroidManifest.xml'),
+          contains('android:label="Cagbalete Pass"'));
       expect(gradle, isNot(contains('"Mauban Tourism"')));
       expect(gradle, contains('"Mauban Sanitation & Community"')); // the other app is not this one
     });

@@ -8,13 +8,16 @@ import 'package:mauban_mobile_app/main.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
-  setUp(() => SharedPreferences.setMockInitialValues({}));
+  setUp(() => SharedPreferences.setMockInitialValues({
+    staffAuthTokenKey: 'synthetic-household-session',
+  }));
 
   for (final householdCode in <String?>[null, 'HH-REMARKS-TEST']) {
     test('household ${householdCode == null ? 'create' : 'update'} omits remarks', () async {
       Map<String, dynamic>? sent;
       final client = MockClient((request) async {
         expect(request.method, 'POST');
+        expect(request.headers['Authorization'], 'Token synthetic-household-session');
         expect(request.url.path, '/api/mobile/sanitation/household-surveys/');
         sent = jsonDecode(request.body) as Map<String, dynamic>;
         return http.Response('{"household_code":"HH-REMARKS-TEST"}', 201);
