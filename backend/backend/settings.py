@@ -213,8 +213,9 @@ if sys.argv[1:2] in (["test"], ["testserver"]):
 # scripts using django.setup(). Never authorize Render through config/.env.
 validate_database_access(DATABASES, os.environ)
 
-# Production ingress trust has NOT been verified. Production login deliberately
-# returns 503 until a separately reviewed trusted-IP policy is implemented.
+# Production ingress trust has NOT been verified. Render credential login uses
+# the approved temporary service-wide aggregate bucket, never forwarded IPs.
+# login_source enforces this before consulting these local/direct settings.
 LOGIN_LOCAL_TEST_MODE = False  # Never configurable via .env or process variables.
 LOGIN_CLIENT_IP_MODE = (
     "direct" if os.environ.get("RENDER") != "true" and all(

@@ -23,10 +23,13 @@ from api.models import LoginAdmissionBucket
 WINDOW_SECONDS = 900
 ACCOUNT_LIMIT = 5
 IP_LIMIT = 30
+AGGREGATE_LIMIT = 30
+# An internal capability, never a string supplied by the caller or a pretend IP.
+RENDER_AGGREGATE = object()
 _EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 _WINDOW_US = WINDOW_SECONDS * 1_000_000
 _ID = re.compile(r"[0-9a-f]{32}\Z")
-_KEY = re.compile(r"[ai]:[0-9a-f]{64}\Z")
+_KEY = re.compile(r"[aig]:[0-9a-f]{64}\Z")
 _RETRYABLE = {"40001", "40P01", "55P03"}
 
 
@@ -53,7 +56,13 @@ def bucket_keys(username, client_ip):
     identity = ["alias", "sanitation-admin"] if username.lower() in {
         "sanitary_admin", "sanitation_admin",
     } else ["username", username]
-    values = (("a", json.dumps(identity, ensure_ascii=True)), ("i", client_ip))
+    if client_ip is RENDER_AGGREGATE:
+        source = ("g", "render-unverified-service-wide-v1")
+    elif isinstance(client_ip, str) and client_ip:
+        source = ("i", client_ip)
+    else:
+        raise StorageUnavailable()
+    values = (("a", json.dumps(identity, ensure_ascii=True)), source)
     return tuple(sorted(
         scope + ":" + salted_hmac("login-admission-v1:" + scope, value, algorithm="sha256").hexdigest()
         for scope, value in values
@@ -77,7 +86,7 @@ def _microseconds(now):
 def _limit(key):
     if not isinstance(key, str) or not _KEY.fullmatch(key):
         raise StorageUnavailable()
-    return ACCOUNT_LIMIT if key.startswith("a:") else IP_LIMIT
+    return {"a": ACCOUNT_LIMIT, "i": IP_LIMIT, "g": AGGREGATE_LIMIT}[key[0]]
 
 
 def _active(bucket, now):
@@ -154,7 +163,7 @@ def _locked(connection, alias, keys, create):
         raise StorageUnavailable()
     for key in keys:
         _limit(key)
-    if not keys[0].startswith("a:") or not keys[1].startswith("i:"):
+    if not keys[0].startswith("a:") or not keys[1].startswith(("i:", "g:")):
         raise StorageUnavailable()
     if create:
         table = connection.ops.quote_name(LoginAdmissionBucket._meta.db_table)

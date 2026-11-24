@@ -50,7 +50,7 @@ class LoginAdmissionHTTPTests(unittest.TestCase):
                          'statuses':dict(Counter(result['status'] for result in self.responses)),
                          'responses':len(self.responses)})
 
-    def request(self,username=None,valid=False,endpoint=None,headers=None,tag=None):
+    def request(self,username=None,valid=False,endpoint=None,headers=None,tag=None,header_pairs=()):
         tag=tag or secrets.token_hex(16)
         self.tags.append(tag)
         endpoint=endpoint or CONTEXT['endpoints'][len(self.tags)%len(CONTEXT['endpoints'])]
@@ -59,7 +59,16 @@ class LoginAdmissionHTTPTests(unittest.TestCase):
         request_headers.update(headers or {})
         body=json.dumps({'username':username or self.prefix,'password':self.password if valid else 'invalid-synthetic-input'})
         try:
-            connection.request('POST','/api/auth/login/',body,request_headers)
+            if header_pairs:
+                # Send actual duplicate/case-varied wire headers, not a dict that collapses them.
+                encoded = body.encode('utf-8')
+                connection.putrequest('POST','/api/auth/login/')
+                for name,value in request_headers.items():connection.putheader(name,value)
+                connection.putheader('Content-Length',str(len(encoded)))
+                for name,value in header_pairs:connection.putheader(name,value)
+                connection.endheaders(encoded)
+            else:
+                connection.request('POST','/api/auth/login/',body,request_headers)
             response=connection.getresponse()
             payload=json.loads(response.read())
             self.responses.append({'status':response.status,'tag':tag})
@@ -286,6 +295,90 @@ class LoginAdmissionHTTPTests(unittest.TestCase):
         events=list((Path(CONTEXT['descriptor']['root'])/'audit').glob(result['tag']+'-sqlstate-40P01-*'))
         self.assertEqual(len(events),1)
         self.record('injected-pg-40P01-retry',[result])
+
+
+class RenderAggregateHTTPTests(LoginAdmissionHTTPTests):
+    """Reuse all storage/fault/concurrency cases under the real Render source policy."""
+
+    def tearDown(self):
+        from api.models import LoginAdmissionBucket
+        self.assertFalse(LoginAdmissionBucket.objects.filter(key__startswith='i:').exists())
+        self.assertLessEqual(LoginAdmissionBucket.objects.filter(key__startswith='g:').count(),1)
+        super().tearDown()
+
+    def test_render_valid_login_and_wire_header_variants(self):
+        cases = [(), (('CF-Connecting-IP',''),), (('CF-Connecting-IP','malformed'),),
+            (('CF-Connecting-IP','203.0.113.1'),('cf-connecting-ip','2001:db8::1')),
+            (('X-Forwarded-For','203.0.113.2'),('X-Forwarded-For','2001:db8::2')),
+            (('CF_Connecting_IP','203.0.113.3'),('X_Real_IP','2001:db8::3')),
+            (('CF-Connecting-IP','2001:db8::4'),('X-Real-IP','203.0.113.4'),('X-Forwarded-For','forged'))]
+        results=[self.request(valid=True,header_pairs=case) for case in cases]
+        self.assertTrue(all(result['status']==200 and 'token' in result['body'] for result in results))
+        from api.models import LoginAdmissionBucket
+        self.assertEqual(LoginAdmissionBucket.objects.filter(key__startswith='g:').count(),1)
+        self.record('render-valid-wire-header-variants',results)
+
+    def test_render_pending_aggregate_mixed_workers(self):
+        from django.contrib.auth.models import User
+        from api.models import LoginAdmissionBucket
+        audit=Path(CONTEXT['descriptor']['root'])/'audit'
+        tags=[secrets.token_hex(16) for _ in range(30)]
+        names=[self.prefix+'_held_'+str(i) for i in range(30)]
+        for name in names[:10]:User.objects.create_user(name,password=self.password)
+        results=[]
+        with ThreadPoolExecutor(max_workers=30) as executor:
+            futures=[executor.submit(self.request,username=names[i],valid=i<10,
+                endpoint=CONTEXT['endpoints'][i%2],tag=tags[i],headers={'X-Test-Hold':'yes'}) for i in range(30)]
+            try:
+                deadline=time.monotonic()+8
+                while time.monotonic()<deadline and not all(any(audit.glob(tag+'-[0-9]*')) for tag in tags):
+                    time.sleep(.02)
+                self.assertTrue(all(any(audit.glob(tag+'-[0-9]*')) for tag in tags),'All 30 requests must reserve before outcomes')
+                bucket=LoginAdmissionBucket.objects.get(key__startswith='g:')
+                self.assertEqual(len(bucket.entries),30)
+                self.assertTrue(all(entry['state']=='pending' for entry in bucket.entries))
+                overflow=self.request(username=self.prefix+'_over_capacity')
+                self.assertEqual(overflow['status'],429)
+            finally:
+                for tag in tags:(audit/(tag+'-release')).write_text('release owned request')
+            results=[future.result(timeout=15) for future in futures]
+        counts,_=self.record('render-held-global-mixed',results+[overflow])
+        self.assertEqual(counts[200],10)
+        self.assertEqual(counts[401],20)
+        self.assertEqual(counts[429],1)
+        self.assertEqual(len(set(result['worker'] for result in results)),2)
+        bucket=LoginAdmissionBucket.objects.get(key__startswith='g:')
+        self.assertEqual(len(bucket.entries),20)
+        self.assertTrue(all(entry['state']=='failed' for entry in bucket.entries))
+        self.assertEqual(self.request(valid=True)['status'],200)
+        self.assertEqual(len(LoginAdmissionBucket.objects.get(key__startswith='g:').entries),20)
+        for i in range(10):self.assertEqual(self.request(username=self.prefix+'_fill_'+str(i))['status'],401)
+        self.assertEqual(self.request(username=self.prefix+'_last')['status'],429)
+
+    def test_render_token_expiry_and_password_revocation(self):
+        from django.utils import timezone
+        from rest_framework.authtoken.models import Token
+        result=self.request(valid=True)
+        self.assertEqual(result['status'],200)
+        token=result['body']['token']
+        def identity(key):
+            endpoint=CONTEXT['endpoints'][0]
+            connection=http.client.HTTPConnection('127.0.0.1',endpoint['port'],timeout=12)
+            try:
+                connection.request('GET','/api/auth/me/',headers={'Authorization':'Token '+key})
+                response=connection.getresponse();response.read();return response.status
+            finally:connection.close()
+        self.assertEqual(identity(token),200)
+        Token.objects.filter(user=self.user).update(created=timezone.now()-timedelta(hours=24,seconds=1))
+        self.assertEqual(identity(token),401)
+        replacement=self.request(valid=True)['body']['token']
+        self.assertTrue(replacement!=token,'Expired token was not replaced')
+        self.assertEqual(identity(replacement),200)
+        self.user.set_password(secrets.token_urlsafe(32));self.user.save(update_fields=['password'])
+        self.assertEqual(identity(replacement),401)
+        self.assertFalse(Token.objects.filter(user=self.user).exists())
+        report_evidence({'case':'render-token-expiry-and-password-revocation','authenticated_http_reads':4,
+                         'statuses':[200,401,200,401]})
 
 
 def load_tests(loader, tests, pattern):

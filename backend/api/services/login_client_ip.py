@@ -1,10 +1,19 @@
-"""Only socket identity in isolated/local mode. Production trust is unresolved."""
+"""Direct identity only where already permitted; Render uses aggregate admission."""
 import ipaddress
 import os
 
 from django.conf import settings
 
-from .login_admission import StorageUnavailable
+from .login_admission import RENDER_AGGREGATE, StorageUnavailable
+
+
+def login_source(request):
+    # No header or socket address establishes client provenance on Render.
+    # This explicit shared scope preserves admission without inventing an IP.
+    # Check before settings: DEBUG/direct/test overrides cannot enable IP trust.
+    if os.environ.get("RENDER") == "true":
+        return RENDER_AGGREGATE
+    return client_ip(request)
 
 
 def client_ip(request):

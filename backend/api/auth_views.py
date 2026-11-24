@@ -10,7 +10,7 @@ from django.db import DatabaseError, OperationalError, connection
 from .models import ROLE_ADMIN, ROLE_TOURIST, UserProfile
 from .serializers import AuthUserSerializer
 from .services import login_admission
-from .services.login_client_ip import client_ip
+from .services.login_client_ip import login_source
 from .services.token_lifecycle import issue_token_for, revoke_user_tokens
 
 
@@ -74,7 +74,7 @@ def login_view(request):
             status=status.HTTP_400_BAD_REQUEST,
         )
 
-    reservation = login_admission.reserve(username, client_ip(request))
+    reservation = login_admission.reserve(username, login_source(request))
     names = [username]
     if username.lower() == "sanitary_admin":
         names.append("sanitation_admin")

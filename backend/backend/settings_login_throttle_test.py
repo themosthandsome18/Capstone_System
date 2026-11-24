@@ -216,7 +216,7 @@ class NoNormalSettings(importlib.abc.MetaPathFinder):
             raise RuntimeError('Normal settings forbidden in login tests')
 
 
-def configure(descriptor):
+def configure(descriptor, aggregate=False):
     for key in list(os.environ):
         if key.upper().startswith('PG') or key in ('DJANGO_SETTINGS_MODULE', 'RENDER'):
             os.environ.pop(key, None)
@@ -225,7 +225,7 @@ def configure(descriptor):
     settings.configure(
         SECRET_KEY='disposable-login-http-test-key', TRACKING_CODE_KEY='disposable-login-test-hmac',
         DEBUG=False, USE_SEED_DATA=False, USE_S3_STORAGE=False,
-        LOGIN_CLIENT_IP_MODE='direct', LOGIN_LOCAL_TEST_MODE=True,
+        LOGIN_CLIENT_IP_MODE='unverified' if aggregate else 'direct', LOGIN_LOCAL_TEST_MODE=not aggregate,
         DATABASES={'default': {'ENGINE': 'django.db.backends.postgresql', 'HOST': '127.0.0.1',
             'PORT': str(descriptor['port']), 'NAME': descriptor['name'], 'USER': 'login_test',
             'PASSWORD': descriptor['password'], 'CONN_MAX_AGE': 0,
@@ -241,6 +241,8 @@ def configure(descriptor):
         REST_FRAMEWORK={'DEFAULT_AUTHENTICATION_CLASSES':['api.authentication.ExpiringTokenAuthentication'],
             'DEFAULT_PERMISSION_CLASSES':['rest_framework.permissions.IsAuthenticated'],
             'NUM_PROXIES':0,'DEFAULT_THROTTLE_RATES':{'review_visit_ip':'10/hour'}})
+    if aggregate:
+        os.environ['RENDER'] = 'true'  # Owned test process only; normal settings are forbidden.
 
 
 def guards(stack, descriptor, allowed_http_ports=()):
@@ -294,8 +296,8 @@ def guards(stack, descriptor, allowed_http_ports=()):
     stack.enter_context(patch.object(socket.socket,'connect_ex',side_effect=RuntimeError('Network forbidden')))
 
 
-def http_worker(descriptor, pipe):
-    configure(descriptor)
+def http_worker(descriptor, pipe, aggregate=False):
+    configure(descriptor, aggregate=aggregate)
     from wsgiref.simple_server import make_server, WSGIRequestHandler, WSGIServer
     from socketserver import ThreadingMixIn
     class ThreadedServer(ThreadingMixIn, WSGIServer):
@@ -388,6 +390,7 @@ def http_worker(descriptor, pipe):
 
 
 def main():
+    aggregate = '--aggregate' in sys.argv
     cluster = OwnedCluster()
     workers=[]
     try:
@@ -395,7 +398,7 @@ def main():
         descriptor=cluster.descriptor
         print(json.dumps({'owned_postgres_pid':descriptor['pg_pid'],'port':descriptor['port'],
                           'creator_pid':descriptor['owner_pid'],'stage':'isolated schema setup'}),flush=True)
-        configure(descriptor)
+        configure(descriptor, aggregate=aggregate)
         with ExitStack() as stack:
             # Database creation is restricted to this attested process/cluster.
             guards(stack, descriptor)
@@ -421,7 +424,7 @@ def main():
         endpoints=[]
         for _ in range(2):
             parent,child=context.Pipe(duplex=False)
-            process=context.Process(target=http_worker,args=(descriptor,child))
+            process=context.Process(target=http_worker,args=(descriptor,child,aggregate))
             process.start()
             workers.append(process)
             child.close()
@@ -437,9 +440,10 @@ def main():
             guards(stack,descriptor,[endpoint['port'] for endpoint in endpoints])
             import unittest
             from api import login_admission_http_probe as tests
-            tests.CONTEXT={'descriptor':descriptor,'endpoints':endpoints,'workers':workers}
+            tests.CONTEXT={'descriptor':descriptor,'endpoints':endpoints,'workers':workers,'aggregate':aggregate}
             names=['test_parallel_account_capacity','test_parallel_ip_capacity'] if '--red' in sys.argv else None
-            suite=unittest.TestSuite(tests.LoginAdmissionHTTPTests(name) for name in names) if names else unittest.defaultTestLoader.loadTestsFromTestCase(tests.LoginAdmissionHTTPTests)
+            case = tests.RenderAggregateHTTPTests if aggregate else tests.LoginAdmissionHTTPTests
+            suite=unittest.TestSuite(case(name) for name in names) if names else unittest.defaultTestLoader.loadTestsFromTestCase(case)
             result=unittest.TextTestRunner(verbosity=2).run(suite)
             assert 'backend.settings' not in sys.modules
             return int(not result.wasSuccessful())
