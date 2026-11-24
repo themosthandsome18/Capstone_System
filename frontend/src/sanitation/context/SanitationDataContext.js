@@ -100,7 +100,7 @@ export function SanitationDataProvider({ children }) {
   }, []);
 
   const loadSanitationData = useCallback(async (options = {}) => {
-    const { includeHouseholds = true, background = false } = options;
+    const { includeHouseholds = true, background = false, savedRecordLabel = "Establishment" } = options;
     if (!background) setLoading(true);
     setError("");
 
@@ -129,7 +129,7 @@ export function SanitationDataProvider({ children }) {
     } catch (requestError) {
       const message = requestError.message || "Unable to load sanitation data.";
       setError(background
-        ? `Establishment saved, but related data could not be refreshed. ${message}`
+        ? `${savedRecordLabel} saved, but related data could not be refreshed. ${message}`
         : message);
       if (!background) setLoading(false);
     } finally {
@@ -316,7 +316,7 @@ export function SanitationDataProvider({ children }) {
     setActionLoading(true);
     try {
       const created = await createSanitationInspection(payload);
-      await loadSanitationData({ includeHouseholds: false });
+      await loadSanitationData({ includeHouseholds: false, background: true, savedRecordLabel: "Inspection" });
       return created;
     } finally {
       setActionLoading(false);
@@ -327,7 +327,7 @@ export function SanitationDataProvider({ children }) {
     setActionLoading(true);
     try {
       const updated = await updateSanitationInspection(id, payload);
-      await loadSanitationData({ includeHouseholds: false });
+      await loadSanitationData({ includeHouseholds: false, background: true, savedRecordLabel: "Inspection" });
       return updated;
     } finally {
       setActionLoading(false);

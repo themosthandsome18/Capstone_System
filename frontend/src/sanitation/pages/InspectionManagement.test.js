@@ -6,6 +6,8 @@
  * load their own rows, while saved drafts retain their recorded observations.
  */
 import React from "react";
+import { fetchSanitationRequirementState } from "../services/sanitationApi";
+jest.mock("../services/sanitationApi", () => ({ fetchSanitationRequirementState: jest.fn() }));
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 jest.mock(
@@ -89,9 +91,10 @@ jest.mock("../context/SanitationDataContext", () => ({
   useSanitationData: () => mockCtx,
 }));
 
-function openInspection(businessName) {
+async function openInspection(businessName) {
   render(<InspectionManagement />);
   fireEvent.click(screen.getByLabelText(`Conduct inspection for ${businessName}`));
+  await waitFor(() => expect(screen.queryByText("Loading current requirements...")).toBeNull());
   return document.querySelector(".inspection-modal");
 }
 
@@ -102,19 +105,33 @@ function checklistNames(modal) {
 }
 
 async function submittedPayload(modal) {
-  fireEvent.click(within(modal).getByText("Submit Inspection"));
+  fireEvent.click(within(modal).getByText("Save Draft"));
   await waitFor(() => expect(mockCtx.createInspection).toHaveBeenCalledTimes(1));
   return mockCtx.createInspection.mock.calls[0][0];
 }
 
 beforeEach(() => {
   jest.clearAllMocks();
+  fetchSanitationRequirementState.mockImplementation(async id => {
+    const e = mockCtx.establishments.find(row => row.id === id);
+    const requirements = (mockCtx.businessTypes.find(row => row.id === e.business_type)?.requirements || []).filter(row => row.permit_size === e.permit_size);
+    return { establishment_id: id, base_inspection_id: null, zero_requirements: !requirements.length,
+      requirements: requirements.map(row => ({ requirement_id: row.id, name: row.requirement_name, is_complied: false, from_base: false })) };
+  });
+  mockCtx.createInspection.mockImplementation(async payload => {
+    const e = mockCtx.establishments.find(row => row.id === payload.establishment);
+    const requirements = (mockCtx.businessTypes.find(row => row.id === e.business_type)?.requirements || []).filter(row => row.permit_size === e.permit_size);
+    return { ...payload, id: 999, base_inspection_known_empty: true, checklist_items: payload.checklist_items.map((row,i) => ({ ...row, id: 9000+i })),
+      expected_requirement_catalogue: { version: 1, business_type_id: e.business_type, permit_size: e.permit_size,
+        requirements: requirements.map(row => [row.id, row.requirement_name, true]) } };
+  });
+  mockCtx.updateInspection.mockResolvedValue({ status_after_inspection: "for_completion" });
 });
 afterEach(cleanup);
 
 describe("business type with no configured requirements", () => {
-  test("shows an honest empty state instead of a generic checklist", () => {
-    const modal = openInspection("Fishball Cart");
+  test("shows an honest empty state instead of a generic checklist", async () => {
+    const modal = await openInspection("Fishball Cart");
 
     expect(within(modal).getByText("No requirements configured yet.")).toBeTruthy();
     expect(checklistNames(modal)).toEqual([]);
@@ -124,9 +141,9 @@ describe("business type with no configured requirements", () => {
   });
 
   test("submits no fabricated checklist items", async () => {
-    const modal = openInspection("Fishball Cart");
-    // With no requirements there is no status to infer, so one must be picked.
-    fireEvent.change(statusSelect(modal), { target: { value: "good_standing" } });
+    const modal = await openInspection("Fishball Cart");
+    // Unconfigured types can retain draft evidence, never fabricate requirements.
+
     const payload = await submittedPayload(modal);
 
     expect(payload.establishment).toBe(701);
@@ -138,9 +155,9 @@ describe("business type with no configured requirements", () => {
       establishment(701, "Fishball Cart", AMBULANT, { permit_size: "large" }),
     ];
     try {
-      const modal = openInspection("Fishball Cart");
+      const modal = await openInspection("Fishball Cart");
       expect(checklistNames(modal)).toEqual([]);
-      fireEvent.change(statusSelect(modal), { target: { value: "good_standing" } });
+
       const payload = await submittedPayload(modal);
       expect(payload.checklist_items).toEqual([]);
     } finally {
@@ -153,8 +170,8 @@ describe("business type with no configured requirements", () => {
 });
 
 describe("business type with configured requirements (unchanged)", () => {
-  test("loads exactly the configured requirements for its permit coverage", () => {
-    const modal = openInspection("Aqua Station");
+  test("loads exactly the configured requirements for its permit coverage", async () => {
+    const modal = await openInspection("Aqua Station");
 
     expect(checklistNames(modal)).toEqual([
       "Water Potability Certificate",
@@ -167,9 +184,9 @@ describe("business type with configured requirements (unchanged)", () => {
   });
 
   test("submits the configured checklist items", async () => {
-    const modal = openInspection("Aqua Station");
-    // The inspector always picks the status; the form never infers one.
-    fireEvent.change(statusSelect(modal), { target: { value: "good_standing" } });
+    const modal = await openInspection("Aqua Station");
+    // No manual status is submitted; the server calculates it from saved rows.
+
     const payload = await submittedPayload(modal);
 
     expect(payload.checklist_items.map((item) => item.requirement_name)).toEqual([
@@ -180,59 +197,21 @@ describe("business type with configured requirements (unchanged)", () => {
 });
 
 /* ------------------------------------------------------------------ */
-/* Explicit status when there is nothing to check                       */
+/* Automatic result and unconfigured requirements                       */
 /* ------------------------------------------------------------------ */
 
-function statusSelect(modal) {
-  return within(modal)
-    .getByText("Status After Inspection")
-    .closest("label")
-    .querySelector("select");
-}
-
-describe("status after inspection with an empty checklist", () => {
-  test("starts with no status chosen, offering a placeholder", () => {
-    const modal = openInspection("Fishball Cart");
-    const select = statusSelect(modal);
-
-    expect(select.value).toBe("");
-    const placeholder = select.querySelector('option[value=""]');
-    expect(placeholder).toBeTruthy();
-    expect(placeholder.textContent).toBe("Select status");
-    expect(placeholder.disabled).toBe(true);
+describe("automatic result and zero configured requirements", () => {
+  test("manual overall status is unavailable", async () => {
+    const modal = await openInspection("Aqua Station");
+    expect(within(modal).queryByText("Status After Inspection")).toBeNull();
+    expect(within(modal).getByText("Automatic inspection result")).toBeTruthy();
   });
-
-  test("blocks submission until the inspector picks one", () => {
-    const modal = openInspection("Fishball Cart");
-
-    fireEvent.click(within(modal).getByText("Submit Inspection"));
-
-    expect(mockCtx.createInspection).not.toHaveBeenCalled();
-    expect(within(modal).getByText("Select the status after inspection.")).toBeTruthy();
-  });
-
-  test("submits the chosen status with an empty checklist", async () => {
-    const modal = openInspection("Fishball Cart");
-    fireEvent.change(statusSelect(modal), { target: { value: "upcoming" } });
-
+  test("unconfigured type can save evidence but cannot finalize", async () => {
+    const modal = await openInspection("Fishball Cart");
+    expect(within(modal).getByText("Submit Inspection").disabled).toBe(true);
     const payload = await submittedPayload(modal);
-
-    expect(payload.status_after_inspection).toBe("upcoming");
     expect(payload.checklist_items).toEqual([]);
-  });
-
-  test("a configured type asks for a status the same way", async () => {
-    const modal = openInspection("Aqua Station");
-    const select = statusSelect(modal);
-
-    expect(select.value).toBe("");
-    expect(select.querySelector('option[value=""]').textContent).toBe(
-      "Select status"
-    );
-
-    fireEvent.change(select, { target: { value: "violation" } });
-    const payload = await submittedPayload(modal);
-    expect(payload.status_after_inspection).toBe("violation");
+    expect(payload).not.toHaveProperty("status_after_inspection");
   });
 });
 
@@ -271,9 +250,9 @@ describe("same-day inspections", () => {
     });
 
     try {
-      const modal = openInspection("Fishball Cart");
-      fireEvent.change(statusSelect(modal), { target: { value: "good_standing" } });
-      fireEvent.click(within(modal).getByText("Submit Inspection"));
+      const modal = await openInspection("Fishball Cart");
+
+      fireEvent.click(within(modal).getByText("Save Draft"));
 
       await waitFor(() => expect(mockCtx.createInspection).toHaveBeenCalledTimes(1));
       expect(mockCtx.updateInspection).not.toHaveBeenCalled();
@@ -294,8 +273,8 @@ describe("same-day inspections", () => {
     });
 
     try {
-      const modal = openInspection("Fishball Cart");
-      fireEvent.click(within(modal).getByText("Submit Inspection"));
+      const modal = await openInspection("Fishball Cart");
+      fireEvent.click(within(modal).getByText("Save Draft"));
 
       await waitFor(() => expect(mockCtx.updateInspection).toHaveBeenCalledTimes(1));
       expect(mockCtx.updateInspection.mock.calls[0][0]).toBe(556);
@@ -315,8 +294,8 @@ describe("same-day inspections", () => {
     });
 
     try {
-      const modal = openInspection("Fishball Cart");
-      fireEvent.click(within(modal).getByText("Submit Inspection"));
+      const modal = await openInspection("Fishball Cart");
+      fireEvent.click(within(modal).getByText("Save Draft"));
 
       await waitFor(() => expect(mockCtx.updateInspection).toHaveBeenCalledTimes(1));
       expect(mockCtx.updateInspection.mock.calls[0][0]).toBe(557);
@@ -349,10 +328,9 @@ describe("inspector attribution", () => {
     const restore = withUser({ username: "msantos", display_name: "Maria Santos" });
 
     try {
-      const modal = openInspection("Fishball Cart");
+      const modal = await openInspection("Fishball Cart");
       expect(within(inspectorField(modal)).getByText("Maria Santos")).toBeTruthy();
 
-      fireEvent.change(statusSelect(modal), { target: { value: "good_standing" } });
       const payload = await submittedPayload(modal);
       expect(payload.inspector_name).toBe("Maria Santos");
     } finally {
@@ -364,10 +342,9 @@ describe("inspector attribution", () => {
     const restore = withUser({ username: "msantos" });
 
     try {
-      const modal = openInspection("Fishball Cart");
+      const modal = await openInspection("Fishball Cart");
       expect(within(inspectorField(modal)).getByText("msantos")).toBeTruthy();
 
-      fireEvent.change(statusSelect(modal), { target: { value: "good_standing" } });
       const payload = await submittedPayload(modal);
       expect(payload.inspector_name).toBe("msantos");
     } finally {
@@ -375,7 +352,7 @@ describe("inspector attribution", () => {
     }
   });
 
-  test("builds a name from first and last name when that is all there is", () => {
+  test("builds a name from first and last name when that is all there is", async () => {
     const restore = withUser({
       username: "jsmith",
       first_name: "Jose",
@@ -383,18 +360,18 @@ describe("inspector attribution", () => {
     });
 
     try {
-      const modal = openInspection("Fishball Cart");
+      const modal = await openInspection("Fishball Cart");
       expect(within(inspectorField(modal)).getByText("Jose Rizal")).toBeTruthy();
     } finally {
       restore();
     }
   });
 
-  test("never invents a person when the account has no name at all", () => {
+  test("never invents a person when the account has no name at all", async () => {
     const restore = withUser({ username: "inspector_juan" });
 
     try {
-      const modal = openInspection("Fishball Cart");
+      const modal = await openInspection("Fishball Cart");
       expect(within(modal).queryByText(/Juan Dela Cruz/)).toBeNull();
       expect(within(modal).queryByText(/Maria Santos/)).toBeNull();
       expect(within(inspectorField(modal)).getByText("inspector_juan")).toBeTruthy();
@@ -403,8 +380,8 @@ describe("inspector attribution", () => {
     }
   });
 
-  test("makes no unverifiable claim about the inspector", () => {
-    const modal = openInspection("Fishball Cart");
+  test("makes no unverifiable claim about the inspector", async () => {
+    const modal = await openInspection("Fishball Cart");
 
     expect(within(modal).queryByText(/Verified Inspector/)).toBeNull();
   });
@@ -429,11 +406,11 @@ describe("checklist starting state", () => {
     };
   }
 
-  test("a for_completion establishment starts with nothing ticked", () => {
+  test("a for_completion establishment starts with nothing ticked", async () => {
     const restore = withEstablishment({ compliance_status: "for_completion" });
 
     try {
-      const modal = openInspection("Aqua Station");
+      const modal = await openInspection("Aqua Station");
       const boxes = checkboxes(modal);
 
       expect(boxes).toHaveLength(2);
@@ -444,18 +421,18 @@ describe("checklist starting state", () => {
     }
   });
 
-  test("a good_standing establishment also starts with nothing ticked", () => {
+  test("a good_standing establishment also starts with nothing ticked", async () => {
     const restore = withEstablishment({ compliance_status: "good_standing" });
 
     try {
-      const modal = openInspection("Aqua Station");
+      const modal = await openInspection("Aqua Station");
       expect(checkboxes(modal).some((box) => box.checked)).toBe(false);
     } finally {
       restore();
     }
   });
 
-  test("a saved draft still restores its own ticks", () => {
+  test("a saved draft still restores its own ticks", async () => {
     const restoreEstablishment = withEstablishment({
       compliance_status: "for_completion",
     });
@@ -475,7 +452,7 @@ describe("checklist starting state", () => {
     ];
 
     try {
-      const modal = openInspection("Aqua Station");
+      const modal = await openInspection("Aqua Station");
       expect(checkboxes(modal).map((box) => box.checked)).toEqual([true, false]);
     } finally {
       mockCtx.inspections = previousInspections;
@@ -483,8 +460,8 @@ describe("checklist starting state", () => {
     }
   });
 
-  test("the form's warning matches the rule it actually applies", () => {
-    const modal = openInspection("Aqua Station");
+  test("the form's warning matches the rule it actually applies", async () => {
+    const modal = await openInspection("Aqua Station");
 
     expect(within(modal).queryByText(/auto-set to/i)).toBeNull();
   });
@@ -497,29 +474,29 @@ describe("checklist starting state", () => {
 import { getSuggestedNextDueDate } from "./InspectionManagement";
 
 describe("getSuggestedNextDueDate", () => {
-  test("annual adds one year", () => {
+  test("annual adds one year", async () => {
     expect(getSuggestedNextDueDate("2026-03-15", "annual")).toBe("2027-03-15");
   });
 
-  test("quarterly adds three months", () => {
+  test("quarterly adds three months", async () => {
     expect(getSuggestedNextDueDate("2026-03-15", "quarterly")).toBe("2026-06-15");
   });
 
-  test("monthly adds one month", () => {
+  test("monthly adds one month", async () => {
     expect(getSuggestedNextDueDate("2026-03-15", "monthly")).toBe("2026-04-15");
   });
 
-  test("an unknown frequency suggests nothing", () => {
+  test("an unknown frequency suggests nothing", async () => {
     expect(getSuggestedNextDueDate("2026-03-15", "fortnightly")).toBe("");
     expect(getSuggestedNextDueDate("2026-03-15", "")).toBe("");
     expect(getSuggestedNextDueDate("2026-03-15", undefined)).toBe("");
   });
 
-  test("a month end rolls back to a real date", () => {
+  test("a month end rolls back to a real date", async () => {
     expect(getSuggestedNextDueDate("2026-01-31", "monthly")).toBe("2026-02-28");
   });
 
-  test("no inspection date suggests nothing", () => {
+  test("no inspection date suggests nothing", async () => {
     expect(getSuggestedNextDueDate("", "monthly")).toBe("");
   });
 });
@@ -559,7 +536,7 @@ function pageButtons() {
 }
 
 describe("pagination", () => {
-  test("shows 10 rows per page and counts the pages", () => {
+  test("shows 10 rows per page and counts the pages", async () => {
     const restore = withManyRows(25);
 
     try {
@@ -573,7 +550,7 @@ describe("pagination", () => {
     }
   });
 
-  test("next and previous move between pages", () => {
+  test("next and previous move between pages", async () => {
     const restore = withManyRows(25);
 
     try {
@@ -598,7 +575,7 @@ describe("pagination", () => {
     }
   });
 
-  test("changing the search resets to the first page", () => {
+  test("changing the search resets to the first page", async () => {
     const restore = withManyRows(25);
 
     try {
@@ -617,7 +594,7 @@ describe("pagination", () => {
     }
   });
 
-  test("the CSV export covers every filtered row, not just the page", () => {
+  test("the CSV export covers every filtered row, not just the page", async () => {
     const restore = withManyRows(25);
 
     try {
@@ -715,7 +692,7 @@ function historyRows(modal) {
 }
 
 describe("inspection history", () => {
-  test("lists only that establishment's inspections, newest first", () => {
+  test("lists only that establishment's inspections, newest first", async () => {
     const restore = withHistory();
 
     try {
@@ -732,7 +709,7 @@ describe("inspection history", () => {
     }
   });
 
-  test("labels drafts", () => {
+  test("labels drafts", async () => {
     const restore = withHistory();
 
     try {
@@ -744,7 +721,7 @@ describe("inspection history", () => {
     }
   });
 
-  test("shows the inspector, status and next due of each", () => {
+  test("shows the inspector, status and next due of each", async () => {
     const restore = withHistory();
 
     try {
@@ -752,14 +729,14 @@ describe("inspection history", () => {
       const latest = historyRows(modal)[0];
 
       expect(within(latest).getByText("Ben Cruz")).toBeTruthy();
-      expect(within(latest).getByText("Violation")).toBeTruthy();
+      expect(within(latest).getByText("Non-Compliant")).toBeTruthy();
       expect(within(latest).getByText("2026-04-04")).toBeTruthy();
     } finally {
       restore();
     }
   });
 
-  test("says so when there are no inspections yet", () => {
+  test("says so when there are no inspections yet", async () => {
     const modal = openHistory("Fishball Cart");
 
     expect(within(modal).getByText("No inspections recorded yet.")).toBeTruthy();
@@ -773,7 +750,7 @@ describe("read-only inspection detail", () => {
     return document.querySelector(".inspection-detail-modal");
   }
 
-  test("shows the inspection's fields and checklist", () => {
+  test("shows the inspection's fields and checklist", async () => {
     const restore = withHistory();
 
     try {
@@ -789,7 +766,7 @@ describe("read-only inspection detail", () => {
     }
   });
 
-  test("marks each checklist item complied or not", () => {
+  test("marks each checklist item complied or not", async () => {
     const restore = withHistory();
 
     try {
@@ -805,7 +782,7 @@ describe("read-only inspection detail", () => {
     }
   });
 
-  test("offers no way to edit or save from the detail view", () => {
+  test("offers no way to edit or save from the detail view", async () => {
     const restore = withHistory();
 
     try {
@@ -849,7 +826,7 @@ function calendarEventLabels(calendar) {
 }
 
 describe("calendar events", () => {
-  test("plots a finalized inspection on the date it happened", () => {
+  test("plots a finalized inspection on the date it happened", async () => {
     const restore = withHistory();
 
     try {
@@ -862,7 +839,7 @@ describe("calendar events", () => {
     }
   });
 
-  test("does not plot a draft as a completed inspection", () => {
+  test("does not plot a draft as a completed inspection", async () => {
     const restore = withHistory();
 
     try {
@@ -878,7 +855,7 @@ describe("calendar events", () => {
     }
   });
 
-  test("still plots due and overdue events", () => {
+  test("still plots due and overdue events", async () => {
     const restore = withHistory();
 
     try {
@@ -894,88 +871,12 @@ describe("calendar events", () => {
 });
 
 /* ------------------------------------------------------------------ */
-/* The inspector always chooses the status                              */
+/* Historical observation evidence                                     */
 /* ------------------------------------------------------------------ */
 
 function checkboxesIn(modal) {
   return [...modal.querySelectorAll(".inspection-checklist-box input[type=checkbox]")];
 }
-
-describe("status is always chosen by the inspector", () => {
-  test("a non-empty checklist also starts with no status", () => {
-    const modal = openInspection("Aqua Station");
-
-    expect(checkboxesIn(modal)).toHaveLength(2);
-    expect(statusSelect(modal).value).toBe("");
-  });
-
-  test("ticking a checklist item does not change the status", () => {
-    const modal = openInspection("Aqua Station");
-    const boxes = checkboxesIn(modal);
-
-    fireEvent.click(boxes[0]);
-    expect(statusSelect(modal).value).toBe("");
-
-    fireEvent.click(boxes[1]);
-    expect(statusSelect(modal).value).toBe("");
-
-    fireEvent.click(boxes[0]);
-    expect(statusSelect(modal).value).toBe("");
-  });
-
-  test("ticking does not override a status the inspector already picked", () => {
-    const modal = openInspection("Aqua Station");
-    fireEvent.change(statusSelect(modal), { target: { value: "upcoming" } });
-
-    fireEvent.click(checkboxesIn(modal)[0]);
-    fireEvent.click(checkboxesIn(modal)[1]);
-
-    expect(statusSelect(modal).value).toBe("upcoming");
-  });
-
-  test("submission is blocked until a status is picked", async () => {
-    const modal = openInspection("Aqua Station");
-
-    fireEvent.click(within(modal).getByText("Submit Inspection"));
-    expect(mockCtx.createInspection).not.toHaveBeenCalled();
-    expect(within(modal).getByText("Select the status after inspection.")).toBeTruthy();
-
-    fireEvent.change(statusSelect(modal), { target: { value: "for_completion" } });
-    const payload = await submittedPayload(modal);
-    expect(payload.status_after_inspection).toBe("for_completion");
-  });
-
-  test("a saved draft still restores its own status", () => {
-    const previous = mockCtx.inspections;
-    mockCtx.inspections = [
-      {
-        establishment: 702,
-        id: 559,
-        is_draft: true,
-        inspection_date: "2026-01-05",
-        status_after_inspection: "violation",
-        checklist_items: [],
-      },
-    ];
-
-    try {
-      const modal = openInspection("Aqua Station");
-      expect(statusSelect(modal).value).toBe("violation");
-    } finally {
-      mockCtx.inspections = previous;
-    }
-  });
-
-  test("the helper line replaces the old auto-status warning", () => {
-    const modal = openInspection("Aqua Station");
-
-    expect(within(modal).queryByText(/auto-set/i)).toBeNull();
-    expect(within(modal).queryByText(/The status follows the checklist/i)).toBeNull();
-    expect(
-      within(modal).getByText("Choose the inspection status based on your findings.")
-    ).toBeTruthy();
-  });
-});
 
 describe("historical draft checklist preservation", () => {
   const historicalItems = [
@@ -1025,15 +926,15 @@ describe("historical draft checklist preservation", () => {
     return mockCtx.updateInspection.mock.calls[expectedCalls - 1][1];
   }
 
-  test("reopens exactly the recorded items instead of replacing them with the current catalogue", () => {
+  test("reopens exactly the recorded items instead of replacing them with the current catalogue", async () => {
     const restore = withLatestInspection(savedDraft());
     try {
-      const modal = openInspection("Aqua Station");
+      const modal = await openInspection("Aqua Station");
       expect(checklistNames(modal)).toEqual(historicalItems.map((item) => item.requirement_name));
       expect(checkboxesIn(modal).map((box) => box.checked)).toEqual([true, false, true, true]);
       expect(within(modal).queryByText("Health Certificate of Staff")).toBeNull();
       expect(within(modal).getByText(/This draft retains its saved checklist/)).toBeTruthy();
-      expect(statusSelect(modal).value).toBe("upcoming");
+      expect(within(modal).queryByText("Status After Inspection")).toBeNull();
     } finally {
       restore();
     }
@@ -1042,10 +943,10 @@ describe("historical draft checklist preservation", () => {
   test("saving an older draft retains row IDs, exact names, compliance and per-item notes", async () => {
     const restore = withLatestInspection(savedDraft());
     try {
-      const payload = await saveDraftPayload(openInspection("Aqua Station"));
+      const payload = await saveDraftPayload(await openInspection("Aqua Station"));
       expect(mockCtx.updateInspection.mock.calls[0][0]).toBe(790);
       expect(payload.checklist_items).toEqual(historicalItems);
-      expect(payload.status_after_inspection).toBe("upcoming");
+      expect(payload).not.toHaveProperty("status_after_inspection");
       expect(payload.is_draft).toBe(true);
       expect(mockCtx.createInspection).not.toHaveBeenCalled();
     } finally {
@@ -1056,7 +957,7 @@ describe("historical draft checklist preservation", () => {
   test("duplicate historical names remain distinct when one observation is changed", async () => {
     const restore = withLatestInspection(savedDraft());
     try {
-      const modal = openInspection("Aqua Station");
+      const modal = await openInspection("Aqua Station");
       const boxes = checkboxesIn(modal);
       expect(boxes).toHaveLength(historicalItems.length);
       fireEvent.click(boxes[1]);
@@ -1064,7 +965,7 @@ describe("historical draft checklist preservation", () => {
       expect(payload.checklist_items).toEqual(historicalItems.map((item, index) => (
         index === 1 ? { ...item, is_complied: true } : item
       )));
-      expect(statusSelect(modal).value).toBe("upcoming");
+      expect(within(modal).queryByText("Status After Inspection")).toBeNull();
     } finally {
       restore();
     }
@@ -1073,7 +974,7 @@ describe("historical draft checklist preservation", () => {
   test("an intentionally empty saved draft stays empty even if requirements now exist", async () => {
     const restore = withLatestInspection(savedDraft([]));
     try {
-      const modal = openInspection("Aqua Station");
+      const modal = await openInspection("Aqua Station");
       expect(checklistNames(modal)).toEqual([]);
       expect(within(modal).getByText("No checklist items were recorded in this saved draft.")).toBeTruthy();
       expect((await saveDraftPayload(modal)).checklist_items).toEqual([]);
@@ -1085,14 +986,14 @@ describe("historical draft checklist preservation", () => {
   test("save, reload and resave do not append, deduplicate or discard historical observations", async () => {
     const restore = withLatestInspection(savedDraft());
     try {
-      const first = await saveDraftPayload(openInspection("Aqua Station"));
+      const first = await saveDraftPayload(await openInspection("Aqua Station"));
       expect(first.checklist_items).toEqual(historicalItems);
       cleanup();
       mockCtx.inspections = [savedDraft(first.checklist_items)];
-      const second = await saveDraftPayload(openInspection("Aqua Station"), 2);
+      const second = await saveDraftPayload(await openInspection("Aqua Station"), 2);
       expect(second.checklist_items).toEqual(first.checklist_items);
       expect(second.checklist_items).toHaveLength(historicalItems.length);
-      expect(second.status_after_inspection).toBe("upcoming");
+      expect(second).not.toHaveProperty("status_after_inspection");
     } finally {
       restore();
     }
@@ -1101,11 +1002,11 @@ describe("historical draft checklist preservation", () => {
   test("a new visit after a finalized inspection still starts from the current catalogue", async () => {
     const restore = withLatestInspection(savedDraft(historicalItems, { is_draft: false }));
     try {
-      const modal = openInspection("Aqua Station");
+      const modal = await openInspection("Aqua Station");
       expect(checklistNames(modal)).toEqual(["Water Potability Certificate", "Health Certificate of Staff"]);
       expect(checkboxesIn(modal).every((box) => !box.checked)).toBe(true);
-      expect(statusSelect(modal).value).toBe("");
-      fireEvent.change(statusSelect(modal), { target: { value: "for_completion" } });
+      expect(within(modal).queryByText("Status After Inspection")).toBeNull();
+
       const payload = await submittedPayload(modal);
       expect(payload.checklist_items.every((item) => !Object.hasOwn(item, "id"))).toBe(true);
       expect(payload.checklist_items.every((item) => item.notes === "")).toBe(true);

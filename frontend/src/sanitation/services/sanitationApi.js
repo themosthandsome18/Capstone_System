@@ -148,6 +148,10 @@ export function fetchSanitationInspections() {
   return request(sanitationPath("/inspections/"));
 }
 
+export function fetchSanitationRequirementState(id) {
+  return request(sanitationPath(`/establishments/${encodeURIComponent(id)}/requirement-state/`));
+}
+
 
 export function createSanitationInspection(payload) {
   return save(sanitationPath("/inspections/"), "POST", payload);

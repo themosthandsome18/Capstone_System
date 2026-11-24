@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   FiBell,
@@ -18,6 +18,9 @@ import {
 import { useAuth } from "../../auth/AuthContext";
 import { datedCsvFilename, exportCsv } from "../../shared/csvExport";
 import { useSanitationData } from "../context/SanitationDataContext";
+import { fetchSanitationRequirementState } from "../services/sanitationApi";
+import { basePayload, capturedCatalogueMatches, newestInspectionFirst, inspectionResultLabel } from "./inspectionWorkflow";
+import "./InspectionManagement.css";
 
 const ROWS_PER_PAGE = 10;
 
@@ -25,7 +28,7 @@ const statusOptions = [
   { value: "good_standing", label: "Good Standing" },
   { value: "upcoming", label: "Upcoming" },
   { value: "for_completion", label: "For Completion" },
-  { value: "violation", label: "Violation" },
+  { value: "violation", label: "Non-Compliant" },
 ];
 
 function InspectionManagement() {
@@ -52,23 +55,25 @@ function InspectionManagement() {
   const [page, setPage] = useState(1);
   const [historyEstablishment, setHistoryEstablishment] = useState(null);
   const [detailInspection, setDetailInspection] = useState(null);
+  const [saveNotice, setSaveNotice] = useState("");
+  const [formVersion, setFormVersion] = useState(0);
 
   const rows = useMemo(() => {
     return establishments.map((establishment) => {
       const relatedInspections = inspections
         .filter((inspection) => inspection.establishment === establishment.id)
-        .sort(
-          (a, b) =>
-            new Date(b.inspection_date || 0) - new Date(a.inspection_date || 0)
-        );
+        .sort(newestInspectionFirst);
 
-      const latestInspection = relatedInspections[0] || null;
+      const latestInspection = relatedInspections.find(item => item.is_draft === false) || null;
+      const latestDraft = relatedInspections.find(item => item.is_draft === true) || null;
       const nextDueDate = latestInspection?.next_due_date || "";
       const lastInspectionDate = latestInspection?.inspection_date || "";
 
       return {
         ...establishment,
+        compliance_status_label: establishment.compliance_status === "violation" ? "Non-Compliant" : establishment.compliance_status_label,
         latestInspection,
+        latestDraft,
         lastInspectionDate,
         nextDueDate,
         dueText: getDueText(nextDueDate),
@@ -127,6 +132,7 @@ function InspectionManagement() {
   }, [calendarMonth, rows, inspections]);
 
   function openForm(row) {
+    setSaveNotice("");
     setSelectedEstablishment(row);
     setShowForm(true);
   }
@@ -316,6 +322,7 @@ function InspectionManagement() {
       </div>
 
       {error ? <p className="sanitation-error-text">{error}</p> : null}
+      {saveNotice ? <p role="status">{saveNotice}</p> : null}
 
       <div className="inspection-alert">
         <FiBell />
@@ -353,7 +360,7 @@ function InspectionManagement() {
             <span className="good">Good Standing</span>
             <span className="upcoming">Upcoming</span>
             <span className="completion">For Completion</span>
-            <span className="violation">Violation</span>
+            <span className="violation">Non-Compliant</span>
           </div>
         )}
       </div>
@@ -619,15 +626,24 @@ function InspectionManagement() {
         <InspectionDetailModal
           inspection={detailInspection}
           onClose={() => setDetailInspection(null)}
+          onResume={() => {
+            const row = rows.find(item => item.id === detailInspection.establishment);
+            setDetailInspection(null);
+            setHistoryEstablishment(null);
+            if (row) openForm({ ...row, latestDraft: detailInspection });
+          }}
         />
       ) : null}
 
       {showForm && selectedEstablishment ? (
         <InspectionFormModal
+          key={formVersion}
           establishment={selectedEstablishment}
           businessTypes={businessTypes}
           createInspection={createInspection}
           updateInspection={updateInspection}
+          onSaved={setSaveNotice}
+          onNew={() => { setSelectedEstablishment(current => ({ ...current, latestDraft: null })); setFormVersion(value => value + 1); }}
           onClose={() => setShowForm(false)}
         />
       ) : null}
@@ -645,10 +661,7 @@ function InspectionHistoryModal({
   // included but labelled, since they are part of the record of work done.
   const history = inspections
     .filter((item) => item.establishment === establishment.id)
-    .sort(
-      (a, b) =>
-        new Date(b.inspection_date || 0) - new Date(a.inspection_date || 0)
-    );
+    .sort(newestInspectionFirst);
 
   return (
     <div className="inspection-modal-backdrop">
@@ -678,8 +691,7 @@ function InspectionHistoryModal({
                 </span>
                 <span>{item.inspector_name || "Not recorded"}</span>
                 <span>
-                  {item.status_after_inspection_label ||
-                    item.status_after_inspection}
+                  {item.is_draft ? "Provisional result (draft)" : inspectionResultLabel(item)}
                 </span>
                 <span>{item.next_due_date || "Not set"}</span>
                 {item.is_draft ? (
@@ -696,7 +708,7 @@ function InspectionHistoryModal({
   );
 }
 
-function InspectionDetailModal({ inspection, onClose }) {
+function InspectionDetailModal({ inspection, onClose, onResume }) {
   // Read only on purpose: a past inspection is a record of a visit, so this
   // view renders it without any control that could change it.
   const checklist = inspection.checklist_items || [];
@@ -724,10 +736,9 @@ function InspectionDetailModal({ inspection, onClose }) {
             <dd>{inspection.inspector_name || "Not recorded"}</dd>
           </div>
           <div>
-            <dt>Status After Inspection</dt>
+            <dt>{inspection.is_draft ? "Provisional result (draft)" : "Recorded automatic result"}</dt>
             <dd>
-              {inspection.status_after_inspection_label ||
-                inspection.status_after_inspection}
+              {inspectionResultLabel(inspection)}
             </dd>
           </div>
           <div>
@@ -745,6 +756,7 @@ function InspectionDetailModal({ inspection, onClose }) {
         </dl>
 
         <h3>Requirements Checklist</h3>
+        {inspection.is_draft ? <button type="button" onClick={onResume}>Resume this draft</button> : null}
         {checklist.length ? (
           <ul className="inspection-detail-checklist">
             {checklist.map((item, index) => (
@@ -771,6 +783,8 @@ function InspectionFormModal({
   businessTypes,
   createInspection,
   updateInspection,
+  onSaved,
+  onNew,
   onClose,
 }) {
   const selectedType = businessTypes.find(
@@ -787,9 +801,7 @@ function InspectionFormModal({
   // Only an unfinished draft is reopened for editing. A finalized inspection
   // is a record of a visit that happened, so a second visit the same day
   // creates a new inspection instead of overwriting the first.
-  const draft = establishment.latestInspection?.is_draft
-    ? establishment.latestInspection
-    : null;
+  const [draft, setDraft] = useState(establishment.latestDraft || null);
   const draftChecks = draft?.checklist_items || [];
   const savedNames = draftChecks.map((item) => item.requirement_name).sort();
   const catalogueNames = defaultRequirements.map((item) => item.requirement_name).sort();
@@ -835,31 +847,48 @@ function InspectionFormModal({
       }));
     }
 
-    // A new inspection starts with nothing ticked: the inspector records what
-    // they observe on this visit, not what the previous status implies.
-    return defaultRequirements.map((requirement) => ({
-      requirement_name: requirement.requirement_name,
-      is_complied: false,
-      notes: "",
-    }));
+    return [];
   })();
 
   const [checks, setChecks] = useState(initialChecks);
 
-  // The status is the inspector's judgement, never the form's. A new
-  // inspection starts with none chosen; only a saved draft restores one.
-  const [statusAfterInspection, setStatusAfterInspection] = useState(
-    () => draft?.status_after_inspection || ""
-  );
+  const [requirementState, setRequirementState] = useState(null);
+  const [loadingRequirements, setLoadingRequirements] = useState(!draft);
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const [loadError, setLoadError] = useState("");
+  const [conflict, setConflict] = useState(false);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
+  const legacyDraft = draft && (!draft.expected_requirement_catalogue ||
+    (draft.base_inspection_id == null && draft.base_inspection_known_empty !== true));
+
+  useEffect(() => {
+    if (draft) return;
+    let active = true;
+    setLoadingRequirements(true);
+    setLoadError("");
+    fetchSanitationRequirementState(establishment.id).then(state => {
+      if (!active) return;
+      if (state.establishment_id !== establishment.id || !Object.prototype.hasOwnProperty.call(state, "base_inspection_id") ||
+          (state.base_inspection_id !== null && (!Number.isSafeInteger(state.base_inspection_id) || state.base_inspection_id < 1)) ||
+          !Array.isArray(state.requirements) || typeof state.zero_requirements !== "boolean" ||
+          state.zero_requirements !== (state.requirements.length === 0) || state.requirements.some(row =>
+            !Number.isSafeInteger(row.requirement_id) || typeof row.name !== "string" || typeof row.is_complied !== "boolean")) {
+        throw new Error("The requirement-state response is incomplete. Reload against the updated backend.");
+      }
+      setRequirementState(state);
+      setChecks(state.requirements.map(row => ({ requirement_name: row.name, is_complied: row.is_complied, notes: "" })));
+    }).catch(error => { if (active) setLoadError(error.message || "Unable to load requirements."); })
+      .finally(() => { if (active) setLoadingRequirements(false); });
+    return () => { active = false; };
+  }, [draft, establishment.id, loadAttempt]);
 
   const completedCount = checks.filter((item) => item.is_complied).length;
   const totalCount = checks.length || 1;
   const percentage = Math.round((completedCount / totalCount) * 100);
 
   function handleCheck(index) {
-    // Ticking records an observation; it never decides the status.
+    // This records observations only; the server calculates the result.
     setChecks(
       checks.map((item, itemIndex) =>
         itemIndex === index
@@ -887,6 +916,7 @@ function InspectionFormModal({
   }
 
   async function handleSubmit(isDraft = false) {
+    if (saving || loadingRequirements || loadError || conflict || (!draft && !requirementState)) return;
     if (!inspectorName.trim()) {
       setFormError("Inspector name is required.");
       return;
@@ -897,8 +927,8 @@ function InspectionFormModal({
       return;
     }
 
-    if (!statusAfterInspection) {
-      setFormError("Select the status after inspection.");
+    if (!isDraft && (checks.length === 0 || legacyDraft)) {
+      setFormError("No requirements configured. Save a draft; finalization is unavailable.");
       return;
     }
 
@@ -913,21 +943,41 @@ function InspectionFormModal({
         next_due_date: nextDueDate || null,
         findings: findings.trim(),
         remarks: remarks.trim(),
-        status_after_inspection: statusAfterInspection,
-        photo_documentation: "",
         is_draft: isDraft,
         checklist_items: checks,
+        ...(draft ? basePayload(draft) : { base_inspection_id: requirementState.base_inspection_id }),
       };
 
-      if (draft) {
-        await updateInspection(draft.id, payload);
-      } else {
-        await createInspection(payload);
+      let saved = draft;
+      let result;
+      if (!saved) {
+        // Capture the server catalogue before finalization. Never create a second
+        // inspection if the second request fails: retain the returned draft IDs.
+        saved = await createInspection({ ...payload, is_draft: true });
+        setDraft(saved);
+        setChecks(saved.checklist_items);
+        if (!capturedCatalogueMatches(saved, requirementState, establishment)) {
+          setConflict(true);
+          setFormError("The requirement catalogue changed while saving. Your draft evidence is retained. Record a new inspection after reviewing current requirements; this form will not rebase.");
+          return;
+        }
+        result = saved;
       }
+      if (draft || !isDraft) {
+        result = await updateInspection(saved.id, { ...payload, ...basePayload(saved),
+          checklist_items: saved === draft ? checks : saved.checklist_items });
+      }
+
+      onSaved(isDraft ? "Draft saved. Establishment compliance and sanitary permit are unchanged."
+        : `Inspection finalized. Server result: ${inspectionResultLabel(result)}.`);
 
       onClose();
     } catch (requestError) {
-      setFormError(getErrorMessage(requestError));
+      const code = requestError?.details?.code;
+      if (requestError?.status === 409 && ["inspection_state_changed", "requirements_changed"].includes(code)) {
+        setConflict(true);
+        setFormError(`${code === "inspection_state_changed" ? "Another inspection was finalized" : "The requirement catalogue changed"}. Your entered checklist and notes are preserved in this open form. Saved evidence is retained. Copy unsaved notes before closing, then review current requirements and record a new inspection. This draft will not be silently rebased.`);
+      } else setFormError(getErrorMessage(requestError));
     } finally {
       setSaving(false);
     }
@@ -936,7 +986,7 @@ function InspectionFormModal({
   return (
     <div className="inspection-modal-backdrop">
       <div className="inspection-modal">
-        <button type="button" className="inspection-close-btn" onClick={onClose}>
+        <button type="button" aria-label="Close inspection form" disabled={saving} className="inspection-close-btn" onClick={onClose}>
           <FiX />
         </button>
 
@@ -949,6 +999,9 @@ function InspectionFormModal({
             {formatFrequency(establishment.inspection_frequency)}) |{" "}
             {establishment.barangay || establishment.address}
           </p>
+          <p>{draft ? `Editing draft #${draft.id} — original provenance retained` : "New inspection — prefilled from current finalized compliance"}</p>
+          {legacyDraft ? <p role="note">This legacy draft has unknown base or catalogue provenance. Its evidence can be saved, but finalization requires a separate new inspection with current requirements.</p> : null}
+          {draft ? <p>To use current requirements, first copy any unsaved notes. The existing draft stays in history. <button type="button" disabled={saving} onClick={onNew}>Start a separate new inspection</button></p> : null}
         </div>
 
         <div className="inspection-form-grid">
@@ -968,7 +1021,9 @@ function InspectionFormModal({
             <div className="date-input">
               <input
                 type="date"
+                max={getTodayDate()}
                 value={inspectionDate}
+                disabled={saving}
                 onChange={(event) => {
                   const value = event.target.value;
                   setInspectionDate(value);
@@ -991,34 +1046,20 @@ function InspectionFormModal({
             <input
               type="date"
               value={nextDueDate}
+              disabled={saving}
               onChange={(event) => setNextDueDate(event.target.value)}
             />
           </label>
 
-          <label>
-            <span>Status After Inspection</span>
-            <select
-              value={statusAfterInspection}
-              onChange={(event) => setStatusAfterInspection(event.target.value)}
-            >
-              {statusAfterInspection ? null : (
-                <option value="" disabled>
-                  Select status
-                </option>
-              )}
-              {statusOptions.map((status) => (
-                <option key={status.value} value={status.value}>
-                  {status.label}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div><strong>Automatic inspection result</strong><p>The server calculates Good Standing, For Completion or Non-Compliant from the checklist. Draft results are provisional and do not change establishment compliance.</p>{draft?.status_after_inspection ? <p>Last saved draft result (provisional): {inspectionResultLabel(draft)}</p> : null}</div>
         </div>
 
         <div className="inspection-checklist-box">
+          {loadingRequirements ? <p role="status">Loading current requirements...</p> : null}
+          {loadError ? <div role="alert"><p>{loadError}</p><button type="button" onClick={() => setLoadAttempt(value => value + 1)}>Retry loading requirements</button></div> : null}
           <div className="inspection-checklist-title">
             <h3>Requirements Checklist</h3>
-            <span>{percentage}% complete</span>
+            <span>{percentage}% of this checklist checked</span>
           </div>
 
           {draftChecklistDiffers ? (
@@ -1030,17 +1071,19 @@ function InspectionFormModal({
 
           {checks.length ? (
             checks.map((item, index) => (
-              <label
+              <div
                 key={`${item.requirement_name}-${index}`}
                 className={`check-row ${item.is_complied ? "checked" : ""}`}
               >
-                <input
+                <label><input
                   type="checkbox"
                   checked={item.is_complied}
                   onChange={() => handleCheck(index)}
+                  disabled={saving || loadingRequirements}
                 />
-                <span>{item.requirement_name}</span>
-              </label>
+                <span>{item.requirement_name}</span></label>
+                <label>Item notes: {item.requirement_name}<textarea value={item.notes} disabled={saving} onChange={event => setChecks(current => current.map((row, rowIndex) => rowIndex === index ? { ...row, notes: event.target.value } : row))} /></label>
+              </div>
             ))
           ) : (
             <p className="inspection-empty">
@@ -1056,6 +1099,7 @@ function InspectionFormModal({
           <textarea
             placeholder="Notes on observed conditions, violations, or follow-up actions..."
             value={findings}
+            disabled={saving}
             onChange={(event) => setFindings(event.target.value)}
           />
         </label>
@@ -1065,6 +1109,7 @@ function InspectionFormModal({
           <textarea
             placeholder="Optional follow-up remarks..."
             value={remarks}
+            disabled={saving}
             onChange={(event) => setRemarks(event.target.value)}
           />
         </label>
@@ -1079,16 +1124,16 @@ function InspectionFormModal({
         </div>
 
         <p className="inspection-warning">
-          Choose the inspection status based on your findings.
+          Finalized inspections are historical records. Saving or finalizing never changes sanitary permits.
         </p>
 
-        {formError ? <p className="sanitation-error-text">{formError}</p> : null}
+        {formError ? <p role="alert" className="sanitation-error-text">{formError}</p> : null}
 
         <div className="inspection-form-actions">
           <button
             type="button"
             className="draft-btn"
-            disabled={saving}
+            disabled={saving || loadingRequirements || !!loadError || conflict}
             onClick={() => handleSubmit(true)}
           >
             Save Draft
@@ -1097,7 +1142,7 @@ function InspectionFormModal({
           <button
             type="button"
             className="submit-inspection-btn"
-            disabled={saving}
+            disabled={saving || loadingRequirements || !!loadError || conflict || checks.length === 0 || !!legacyDraft}
             onClick={() => handleSubmit(false)}
           >
             {saving ? "Submitting..." : "Submit Inspection"}
@@ -1286,6 +1331,7 @@ function buildCalendarEventMap(rows, inspections = []) {
 }
 
 function statusClass(status = "") {
+  if (status === "Non-Compliant") return "violation";
   return status.toLowerCase().replaceAll(" ", "-");
 }
 

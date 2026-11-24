@@ -1,0 +1,16 @@
+.inspection-modal .check-row { display: block; height: auto; margin-bottom: 16px; }
+.inspection-modal .check-row > label:first-child { display: flex; align-items: flex-start; gap: 10px; }
+.inspection-modal .check-row > label:last-child { display: block; margin-top: 8px; font-size: 12px; }
+.inspection-modal .check-row textarea { display: block; box-sizing: border-box; width: 100%; min-height: 54px; margin-top: 4px; resize: vertical; font: inherit; }
+.inspection-modal [role="alert"] { overflow-wrap: anywhere; }
+.inspection-modal button:focus-visible { outline: 3px solid #166534; outline-offset: 3px; }
+.inspection-modal .inspection-form-grid > * { min-width: 0; }
+.inspection-modal .inspection-form-title { padding-right: 20px; overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .inspection-modal { box-sizing: border-box; padding: 20px 18px; }
+  .inspection-modal .inspection-form-grid { grid-template-columns: minmax(0, 1fr); }
+  .inspection-modal .inspection-checklist-box { padding: 16px; }
+  .inspection-modal .inspection-form-actions { flex-wrap: wrap; }
+  .inspection-modal .date-input input { min-width: 0; }
+  .inspection-modal .inspection-checklist-title { flex-wrap: wrap; gap: 8px; }
+}
