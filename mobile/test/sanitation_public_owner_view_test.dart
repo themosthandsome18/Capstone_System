@@ -146,8 +146,8 @@ void main() {
     expect(find.text('Fixture Establishment'), findsOneWidget);
     expect(find.text('SP-FIXTURE'), findsOneWidget);
     expect(find.text('Nov 11, 2026 · 1 day'), findsOneWidget);
-    expect(find.text('Submitted'), findsOneWidget);
-    expect(find.text('Missing'), findsOneWidget);
+    expect(find.text('Complied'), findsOneWidget);
+    expect(find.text('Not Complied'), findsOneWidget);
     expect(find.text('Unknown requirement'), findsOneWidget);
   });
 

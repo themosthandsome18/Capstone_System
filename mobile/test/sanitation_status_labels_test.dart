@@ -12,7 +12,7 @@ void main() {
 
     test('keeps the existing statuses unchanged', () {
       expect(sanitationStatusLabel('good_standing'), 'Good Standing');
-      expect(sanitationStatusLabel('violation'), 'Violation');
+      expect(sanitationStatusLabel('violation'), 'Non-Compliant');
       expect(sanitationStatusLabel('no_permit'), 'No Permit');
     });
 

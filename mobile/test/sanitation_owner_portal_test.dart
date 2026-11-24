@@ -198,10 +198,10 @@ void main() {
     expect(find.text('Requirements'), findsOneWidget);
     expect(find.text('Health Certificate'), findsOneWidget);
     expect(find.text('Water Potability Test'), findsOneWidget);
-    expect(find.text('Submitted'), findsOneWidget);
-    expect(find.text('Missing'), findsOneWidget);
-    expect(textColor(tester, find.text('Missing')), const Color(0xFF8A1C12));
-    expect(textColor(tester, find.text('Submitted')), const Color(0xFF1E6B45));
+    expect(find.text('Complied'), findsOneWidget);
+    expect(find.text('Not Complied'), findsOneWidget);
+    expect(textColor(tester, find.text('Not Complied')), const Color(0xFF8A1C12));
+    expect(textColor(tester, find.text('Complied')), const Color(0xFF1E6B45));
     expect(find.text(expiredNotice), findsNothing);
     expect(find.text(suspendedNotice), findsNothing);
   });
@@ -276,8 +276,8 @@ void main() {
 
     expect(find.text('Health Certificate'), findsOneWidget);
     expect(find.text('Water Potability Test'), findsOneWidget);
-    expect(find.text('Submitted'), findsNothing);
-    expect(find.text('Missing'), findsNothing);
+    expect(find.text('Complied'), findsNothing);
+    expect(find.text('Not Complied'), findsNothing);
     expect(find.text('Bring at renewal'), findsOneWidget);
   });
 

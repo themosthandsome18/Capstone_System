@@ -168,7 +168,7 @@ void main() {
     );
   }
 
-  for (final label in ['Violations', 'Permit Follow-up']) {
+  for (final label in ['Non-Compliant', 'Permit Follow-up']) {
     testWidgets(
       '$label applies the exact existing status and resets on all-records navigation',
       (tester) async {
@@ -180,7 +180,7 @@ void main() {
         );
         expect(
           page.initialComplianceStatus,
-          label == 'Violations' ? 'violation' : 'All Status',
+          label == 'Non-Compliant' ? 'violation' : 'All Status',
         );
         expect(
           page.initialPermitStatus,
@@ -285,7 +285,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     await open(tester, tile('Due for inspection'));
-    await open(tester, find.widgetWithText(ListTile, 'Violations'));
+    await open(tester, find.widgetWithText(ListTile, 'Non-Compliant'));
     expect(find.byType(SanitationEstablishmentsPage), findsNothing);
   });
 

@@ -548,14 +548,16 @@ class _OwnerPortalViewState extends State<OwnerPortalView> {
           ),
           if (submitted == true)
             const Text(
-              'Submitted',
+              'Complied',
               style: TextStyle(color: _portalGreen, fontWeight: FontWeight.w800, fontSize: 12.5),
             )
           else if (submitted == false)
             const Text(
-              'Missing',
+              'Not Complied',
               style: TextStyle(color: _portalRed, fontWeight: FontWeight.w800, fontSize: 12.5),
-            ),
+            )
+          else
+            const Text('Not yet observed', style: TextStyle(color: AppColors.muted, fontSize: 12.5)),
         ],
       ),
     );

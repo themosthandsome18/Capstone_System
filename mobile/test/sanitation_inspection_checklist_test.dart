@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mauban_mobile_app/main.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'sanitation_inspection_drafts_api_test.dart' show savedInspection;
 
 /// The generic list the app used to substitute when a type had no requirements.
 const oldFabricatedChecklist = [
@@ -77,36 +78,50 @@ class FakeSanitationApi extends TourismApi {
     'user': {'display_name': 'Juan Dela Cruz', 'username': 'jdelacruz'},
   };
 
-  @override
-  Future<InspectionRequirementsResult> fetchInspectionRequirements(int id, {String? expectedSessionToken}) async {
-    return InspectionRequirementsResult.loaded(InspectionRequirementsContext.fromResponses(
-      id, {'id': id, 'business_type': id == 702 ? 8 : 24, 'permit_size': 'sp'}, [
-        {'id': id == 702 ? 8 : 24, 'requirements': id == 702 ? [
-          {'id': 1, 'business_type': 8, 'permit_size': 'sp', 'requirement_name': 'Water Potability Certificate', 'is_required': true},
-          {'id': 2, 'business_type': 8, 'permit_size': 'sp', 'requirement_name': 'Health Certificate of Staff', 'is_required': true},
-        ] : []},
-      ]));
-  }
-
+  int reads=0, writes=0;
+  SanitationRequirementState? lastState;
   List<InspectionChecklistDraft>? sentChecklist;
   String? sentStatus;
-
+  SanitationInspectionRecord? saved;
+  final List<SanitationInspectionRecord> history=[];
   @override
-  Future<Map<String, dynamic>> submitSanitationInspection({
-    String? expectedSessionToken,
-    required int establishmentId,
-    required String inspectorName,
-    required String inspectionDate,
-    required String nextDueDate,
-    required String findings,
-    required String remarks,
-    required String statusAfterInspection,
-    required List<InspectionChecklistDraft> checklistItems,
-  }) async {
-    sentChecklist = checklistItems;
-    sentStatus = statusAfterInspection;
-    return {'id': 4242};
+  Future<SanitationRequirementState> fetchSanitationRequirementState(int id,{required String expectedSessionToken}) async {
+    reads++;
+    return lastState=SanitationRequirementState.fromJson({'establishment_id':id,'base_inspection_id':null,'base_inspection_date':null,
+      'zero_requirements':id!=702,'requirements':id==702?[
+        {'requirement_id':3,'name':'Water Potability Certificate','from_base':true,'is_complied':true},
+        {'requirement_id':4,'name':'Health Certificate of Staff','from_base':false,'is_complied':false},
+      ]:[]});
   }
+  @override
+  Future<List<SanitationInspectionRecord>> fetchSanitationInspections(int id,{required String expectedSessionToken}) async => history;
+  @override
+  Future<SanitationInspectionRecord> fetchSanitationInspection(int id,{required String expectedSessionToken}) async => history.firstWhere((r)=>r.id==id);
+  Map<String,dynamic> result(int id,List<InspectionChecklistDraft> rows,{bool draft=true}) {
+    final json=savedInspection(base:null,knownEmpty:true,draft:draft);
+    json['establishment']=id;json['inspector_name']='Juan Dela Cruz';
+    json['expected_requirement_catalogue']={'version':1,'business_type_id':id==702?8:24,'permit_size':'sp','requirements':lastState?.requirements.map((r)=>[r.id,r.name,true]).toList()??[]};
+    json['checklist_items']=[for(var i=0;i<rows.length;i++){'id':rows[i].id??81+i,'requirement_name':rows[i].requirementName,'is_complied':rows[i].isComplied,'notes':rows[i].notes}];
+    return json;
+  }
+  @override
+  Future<SanitationInspectionRecord> createSanitationInspectionDraft({required int establishmentId,required int? baseInspectionId,
+      required String inspectionDate,required String nextDueDate,required String findings,required String remarks,
+      required List<InspectionChecklistDraft> checklistItems,required String expectedSessionToken}) async {
+    writes++;sentChecklist=checklistItems;
+    saved=SanitationInspectionRecord.fromJson(result(establishmentId,checklistItems)..['findings']=findings..['remarks']=remarks);
+    history.add(saved!);return saved!;
+  }
+  @override
+  Future<SanitationInspectionRecord> saveSanitationInspectionDraft(SanitationInspectionRecord original,{
+      String? inspectionDate,String? nextDueDate,String? findings,String? remarks,List<InspectionChecklistDraft>? checklistItems,
+      bool finalize=false,required String expectedSessionToken}) async {
+    writes++;sentChecklist=checklistItems??original.checklistItems;sentStatus=finalize?'for_completion':null;
+    saved=SanitationInspectionRecord.fromJson(result(original.establishmentId,sentChecklist!,draft:!finalize)
+      ..['findings']=findings??original.findings..['remarks']=remarks??original.remarks);
+    return saved!;
+  }
+
 }
 
 Future<FakeSanitationApi> pumpInspectionForm(
@@ -131,13 +146,6 @@ Future<FakeSanitationApi> pumpInspectionForm(
   );
   await tester.pump();
   return api;
-}
-
-Future<void> chooseStatus(WidgetTester tester, String status) async {
-  await tester.tap(find.byType(DropdownButtonFormField<String?>).last);
-  await tester.pumpAndSettle();
-  await tester.tap(find.text(sanitationStatusLabel(status)).last);
-  await tester.pumpAndSettle();
 }
 
 Future<void> submitForm(WidgetTester tester) async {
@@ -194,111 +202,26 @@ void main() {
       }
     });
 
-    testWidgets('has no status chosen when there is nothing to check', (
-      tester,
-    ) async {
-      await pumpInspectionForm(tester, fishballCart);
-
-      // The hint stands in for a status; no real status is preselected.
-      expect(find.text('Select status'), findsOneWidget);
-      for (final status in sanitationInspectionStatuses) {
-        expect(find.text(sanitationStatusLabel(status)), findsNothing);
-      }
+    testWidgets('automatic status has no manual selection', (tester) async {
+      await pumpInspectionForm(tester,fishballCart);
+      expect(find.text('Select status'),findsNothing);
+      expect(find.text('Inspection status'),findsNothing);
     });
-
-    testWidgets('blocks submission until a status is chosen', (tester) async {
-      final api = await pumpInspectionForm(tester, fishballCart);
-
+    testWidgets('zero requirements block finalization but allow draft preservation', (tester) async {
+      final api=await pumpInspectionForm(tester,fishballCart);
       await submitForm(tester);
-
-      expect(api.sentChecklist, isNull);
-      expect(find.text('Select the status after inspection.'), findsOneWidget);
+      expect(api.writes,0);
+      expect(find.textContaining('cannot be finalized'),findsWidgets);
+      await tester.tap(find.text('Save Draft'));await tester.pumpAndSettle();
+      expect(api.saved!.isDraft,isTrue);expect(api.sentChecklist,isEmpty);
     });
-
-    testWidgets('submits an empty checklist with the chosen status', (
-      tester,
-    ) async {
-      final api = await pumpInspectionForm(tester, fishballCart);
-
-      await chooseStatus(tester, 'upcoming');
-      await submitForm(tester);
-
-      expect(api.sentChecklist, isNotNull);
-      expect(api.sentChecklist, isEmpty);
-      expect(api.sentStatus, 'upcoming');
-      expect(find.text('Inspection checklist is required.'), findsNothing);
-    });
-
-    testWidgets('a configured type still lists and sends its requirements', (
-      tester,
-    ) async {
-      final api = await pumpInspectionForm(tester, aquaStation);
-
-      expect(find.textContaining('No requirements are configured for this classification/permit size.'), findsNothing);
-      expect(find.text('Water Potability Certificate'), findsOneWidget);
-      expect(find.text('Health Certificate of Staff'), findsOneWidget);
-
-      // A configured type is asked for a status just like any other.
-      await chooseStatus(tester, 'for_completion');
-      await submitForm(tester);
-
-      expect(
-        api.sentChecklist?.map((item) => item.requirementName).toList(),
-        const ['Water Potability Certificate', 'Health Certificate of Staff'],
-      );
-      expect(api.sentStatus, 'for_completion');
-    });
-  });
-
-  _statusIsAlwaysChosen();
-}
-
-// The status is the inspector's judgement, never the form's: a new inspection
-// starts with none chosen and ticking items must not set one.
-void _statusIsAlwaysChosen() {
-  group('Inspection status is always chosen', () {
-    testWidgets('a configured type also starts with no status', (tester) async {
-      await pumpInspectionForm(tester, aquaStation);
-
-      expect(find.text('Select status'), findsOneWidget);
-      for (final status in sanitationInspectionStatuses) {
-        expect(find.text(sanitationStatusLabel(status)), findsNothing);
-      }
-    });
-
-    testWidgets('ticking a requirement does not set a status', (tester) async {
-      await pumpInspectionForm(tester, aquaStation);
-
-      await tester.tap(find.byType(CheckboxListTile).first);
-      await tester.pump();
-      expect(find.text('Select status'), findsOneWidget);
-
-      await tester.tap(find.byType(CheckboxListTile).last);
-      await tester.pump();
-      expect(find.text('Select status'), findsOneWidget);
-    });
-
-    testWidgets('ticking does not override a chosen status', (tester) async {
-      await pumpInspectionForm(tester, aquaStation);
-
-      await chooseStatus(tester, 'upcoming');
-      await tester.tap(find.byType(CheckboxListTile).first);
-      await tester.pump();
-
-      expect(find.text(sanitationStatusLabel('upcoming')), findsOneWidget);
-      expect(find.text('Select status'), findsNothing);
-    });
-
-    testWidgets('blocks submission until a status is chosen', (tester) async {
-      final api = await pumpInspectionForm(tester, aquaStation);
-
-      await submitForm(tester);
-      expect(api.sentChecklist, isNull);
-      expect(find.text('Select the status after inspection.'), findsOneWidget);
-
-      await chooseStatus(tester, 'for_completion');
-      await submitForm(tester);
-      expect(api.sentStatus, 'for_completion');
+    testWidgets('prefill retains observed compliance and current row order', (tester) async {
+      final api=await pumpInspectionForm(tester,aquaStation);
+      final rows=tester.widgetList<CheckboxListTile>(find.byType(CheckboxListTile)).toList();
+      expect(rows.map((row)=>row.value),[true,false]);expect(api.writes,0);
+      await tester.tap(find.text('Save Draft'));await tester.pumpAndSettle();
+      expect(api.sentChecklist!.map((row)=>row.requirementName),['Water Potability Certificate','Health Certificate of Staff']);
+      expect(api.sentChecklist!.map((row)=>row.isComplied),[true,false]);
     });
   });
 }

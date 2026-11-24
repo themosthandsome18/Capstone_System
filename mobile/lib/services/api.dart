@@ -224,6 +224,99 @@ class TourismApi {
     );
   }
 
+  Future<Object?> _inspectionRequest(String method, String path,
+      String expectedSessionToken, [Map<String, dynamic>? body]) async {
+    final prefs = await SharedPreferences.getInstance();
+    final revision = staffSessionRevision.value;
+    void check() {
+      if (expectedSessionToken.isEmpty || prefs.getString(staffAuthTokenKey) != expectedSessionToken ||
+          staffSessionRevision.value != revision) {
+        throw const ApiException(statusCode: 409, message: 'Staff session changed. Reopen the inspection form.');
+      }
+    }
+    check();
+    final uri = Uri.parse('$apiBaseUrl$path');
+    final headers = {'Authorization': 'Token $expectedSessionToken', 'Content-Type': 'application/json'};
+    final response = await (method == 'GET' ? http.get(uri, headers: headers)
+        : method == 'PATCH' ? http.patch(uri, headers: headers, body: jsonEncode(body))
+        : http.post(uri, headers: headers, body: jsonEncode(body))).timeout(_requestTimeout);
+    check();
+    if (response.statusCode == 401) await _rejectStaffResponse(response, expectedSessionToken, revision);
+    if (response.statusCode < 200 || response.statusCode >= 300) _decode(response);
+    return jsonDecode(response.body);
+  }
+
+  Future<SanitationRequirementState> fetchSanitationRequirementState(int establishmentId,
+      {required String expectedSessionToken}) async {
+    _inspectionId(establishmentId);
+    final raw = await _inspectionRequest('GET', '/sanitation/establishments/$establishmentId/requirement-state/', expectedSessionToken);
+    final result = SanitationRequirementState.fromJson(Map<String, dynamic>.from(raw as Map));
+    if (result.establishmentId != establishmentId) throw const FormatException('Wrong establishment state.');
+    return result;
+  }
+
+  Future<SanitationInspectionRecord> fetchSanitationInspection(int id,
+      {required String expectedSessionToken}) async {
+    _inspectionId(id);
+    final raw = await _inspectionRequest('GET', '/sanitation/inspections/$id/', expectedSessionToken);
+    final result = SanitationInspectionRecord.fromJson(Map<String, dynamic>.from(raw as Map));
+    if (result.id != id) throw const FormatException('Wrong inspection identity.');
+    return result;
+  }
+
+  Future<List<SanitationInspectionRecord>> fetchSanitationInspections(int establishmentId,
+      {required String expectedSessionToken}) async {
+    final raw = await _inspectionRequest('GET', '/sanitation/inspections/', expectedSessionToken);
+    if (raw is! List) throw const FormatException('Invalid inspection list.');
+    return raw.map((row) => SanitationInspectionRecord.fromJson(Map<String, dynamic>.from(row as Map)))
+        .where((row) => row.establishmentId == establishmentId).toList();
+  }
+
+  Future<SanitationInspectionRecord> createSanitationInspectionDraft({
+    required int establishmentId, required int? baseInspectionId,
+    required String inspectionDate, required String nextDueDate,
+    required String findings, required String remarks,
+    required List<InspectionChecklistDraft> checklistItems, required String expectedSessionToken,
+  }) async {
+    if (checklistItems.any((row) => row.id != null)) throw const FormatException('New inspections cannot reuse saved row IDs.');
+    final raw = await _inspectionRequest('POST','/mobile/sanitation/inspections/', expectedSessionToken, {
+      'establishment': establishmentId, 'base_inspection_id': baseInspectionId,
+      'inspection_date': inspectionDate, 'next_due_date': nextDueDate.isEmpty ? null : nextDueDate,
+      'findings': findings, 'remarks': remarks, 'is_draft': true,
+      'checklist_items': checklistItems.map((row) => row.toJson()).toList(),
+    });
+    final result = SanitationInspectionRecord.fromJson(Map<String, dynamic>.from(raw as Map));
+    if (result.establishmentId != establishmentId || !result.isDraft ||
+        result.baseInspectionId != baseInspectionId || !result.baseKnown) {
+      throw const FormatException('Invalid created draft response.');
+    }
+    return result;
+  }
+
+  Future<SanitationInspectionRecord> saveSanitationInspectionDraft(SanitationInspectionRecord original, {
+    String? inspectionDate, String? nextDueDate, String? findings, String? remarks,
+    List<InspectionChecklistDraft>? checklistItems, bool finalize = false,
+    required String expectedSessionToken,
+  }) async {
+    if (!original.isDraft || (finalize && (!original.baseKnown || original.expectedRequirementCatalogue == null))) {
+      throw const ApiException(statusCode: 409, message: 'This inspection cannot be finalized. Preserve its evidence and record a new inspection.');
+    }
+    final raw = await _inspectionRequest('PATCH','/sanitation/inspections/${original.id}/', expectedSessionToken, {
+      if (original.baseKnown) 'base_inspection_id': original.baseInspectionId,
+      'inspection_date': inspectionDate ?? original.inspectionDate,
+      'next_due_date': (nextDueDate ?? original.nextDueDate).isEmpty ? null : nextDueDate ?? original.nextDueDate,
+      'findings': findings ?? original.findings, 'remarks': remarks ?? original.remarks,
+      'is_draft': !finalize, 'checklist_items': (checklistItems ?? original.checklistItems).map((row) => row.toJson()).toList(),
+    });
+    final result = SanitationInspectionRecord.fromJson(Map<String, dynamic>.from(raw as Map));
+    if (result.id != original.id || result.establishmentId != original.establishmentId || result.isDraft == finalize ||
+        result.baseInspectionId != original.baseInspectionId || result.baseInspectionKnownEmpty != original.baseInspectionKnownEmpty ||
+        jsonEncode(result.expectedRequirementCatalogue) != jsonEncode(original.expectedRequirementCatalogue)) {
+      throw const FormatException('Invalid saved inspection response.');
+    }
+    return result;
+  }
+
   /// Reads the actual record and uncached staff catalogue; never falls back to
   /// public bootstrap data or interprets a failed request as empty configuration.
   Future<InspectionRequirementsResult> fetchInspectionRequirements(
@@ -1087,6 +1180,7 @@ class TourismApi {
     throw ApiException(
       statusCode: response.statusCode,
       message: errorMessage,
+      code: decoded is Map && decoded['code'] is String ? decoded['code'] as String : null,
     );
   }
 }
@@ -1095,11 +1189,13 @@ class ApiException implements Exception {
   final int statusCode;
   final String message;
   final int? rejectedStaffRevision;
+  final String? code;
 
   const ApiException({
     required this.statusCode,
     required this.message,
     this.rejectedStaffRevision,
+    this.code,
   });
 
   bool get isUnauthorized => statusCode == 401;

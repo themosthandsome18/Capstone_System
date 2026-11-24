@@ -3243,7 +3243,7 @@ class SanitationDashboardPage extends StatelessWidget {
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.warning_amber_outlined),
-              title: const Text('Violations'),
+              title: const Text('Non-Compliant'),
               subtitle: const Text('Establishments with violation status'),
               trailing: const Icon(Icons.chevron_right),
               onTap: data == null ? null : onOpenViolations,
@@ -3530,7 +3530,7 @@ const sanitationEstablishmentMapStatuses = <String, ({String label, Color color}
   'good_standing': (label: 'Good Standing', color: AppColors.green),
   'upcoming': (label: 'Upcoming', color: AppColors.amber),
   'for_completion': (label: 'For Completion', color: Color(0xFFEF6C00)),
-  'violation': (label: 'Violation', color: Color(0xFFF44336)),
+  'violation': (label: 'Non-Compliant', color: Color(0xFFF44336)),
   'no_permit': (label: 'No Permit', color: Color(0xFF7B1FA2)),
   'not_yet_inspected': (label: 'Not Yet Inspected', color: AppColors.muted),
 };
@@ -4164,7 +4164,7 @@ class SanitationReportsPage extends StatelessWidget {
         else
           ...reports.map((item) => SanitationReceiptCard(receipt: item)),
         ],
-        SectionHeader(title: complaintsOnly ? 'Pending complaints' : 'Violations & Alerts'),
+        SectionHeader(title: complaintsOnly ? 'Pending complaints' : 'Compliance & Alerts'),
         if (complaintsOnly) Text('Showing ${complaints.length} loaded pending complaint(s). The server may limit this list.'),
         if (complaints.isEmpty)
           const EmptyState(
@@ -5357,102 +5357,88 @@ class SanitationInspectionPage extends StatefulWidget {
 }
 
 class _SanitationInspectionPageState extends State<SanitationInspectionPage> {
-  final TextEditingController _inspector = TextEditingController();
-  final TextEditingController _findings = TextEditingController();
-  final TextEditingController _remarks = TextEditingController();
+  final _inspector=TextEditingController(), _findings=TextEditingController(), _remarks=TextEditingController();
   late SanitationEstablishment _establishment;
-  late DateTime _inspectionDate;
-  late DateTime _nextDueDate;
-  String? _status;
-  List<InspectionChecklistDraft> _checks = [];
-  bool _submitting = false;
-  bool _requirementsLoading = false;
-  int _requirementsRequest = 0;
-  InspectionRequirementsResult? _requirements;
-
-  bool get _requirementsReady => !_requirementsLoading &&
-      _requirements?.context?.establishmentId == _establishment.id &&
-      _requirements?.status != InspectionRequirementsStatus.failure;
-
+  late DateTime _inspectionDate, _nextDueDate;
+  List<InspectionChecklistDraft> _checks=[];
+  SanitationRequirementState? _state;
+  SanitationInspectionRecord? _draft;
+  List<SanitationInspectionRecord> _history=[];
+  bool _submitting=false, _requirementsLoading=false, _dirty=false, _allowPop=false, _blocked=false, _dueDateEdited=false;
+  int _requirementsRequest=0, _formRevision=0;
+  String? _formError, _historyError;
+  bool get _readOnly => _draft != null && !_draft!.isDraft;
+  bool get _requirementsReady => !_requirementsLoading && (_state != null || _draft != null);
+  bool get _legacy => _draft != null && (!_draft!.baseKnown || _draft!.expectedRequirementCatalogue == null);
+  bool get _zero => _draft?.expectedRequirementCatalogue != null
+      ? (_draft!.expectedRequirementCatalogue!['requirements'] as List).isEmpty : _state?.zeroRequirements ?? true;
   void _clearRequirements() {
-    ++_requirementsRequest;
-    _requirementsLoading = false;
-    _requirements = null;
-    _checks = [];
+    ++_requirementsRequest;_requirementsLoading=false;_state=null;_draft=null;_checks=[];_history=[];
+    _blocked=false;_formError=null;_dirty=false;_dueDateEdited=false;_formRevision++;
   }
-
   Future<void> _loadRequirements() async {
-    if (!mounted || !_identityReady || !_checkIdentitySession()) return;
-    final request = ++_requirementsRequest;
-    final id = _establishment.id;
-    if (id <= 0) return;
-    setState(() {
-      _requirementsLoading = true;
-      _requirements = null;
-      _checks = [];
-    });
-    InspectionRequirementsResult result;
+    if (!mounted || !_identityReady || !_checkIdentitySession() || _establishment.id<=0) return;
+    final request=++_requirementsRequest,id=_establishment.id;
+    setState((){_requirementsLoading=true;_state=null;_checks=[];_formError=null;});
     try {
-      result = await widget.api.fetchInspectionRequirements(id,
-          expectedSessionToken: _identityToken!);
-    } catch (_) {
-      result = const InspectionRequirementsResult.failed(
-          InspectionRequirementsFailure.retrieval);
+      final state=await widget.api.fetchSanitationRequirementState(id,expectedSessionToken:_identityToken!);
+      if (!mounted || request!=_requirementsRequest || id!=_establishment.id || !_checkIdentitySession()) return;
+      setState((){_state=state;_requirementsLoading=false;_checks=state.requirements.map((r)=>InspectionChecklistDraft(r.name,r.isComplied)).toList();_dirty=false;_formRevision++;});
+      await _loadHistory(request,id);
+    } catch(error) {
+      if (!mounted || request!=_requirementsRequest) return;
+      if(error is ApiException && error.isUnauthorized){await _expireIdentitySession(error);return;}
+      if(!_checkIdentitySession())return;
+      setState((){_requirementsLoading=false;_formError='Requirements unavailable. Check connection or account permissions, then retry.';});
     }
-    if (!mounted || request != _requirementsRequest || id != _establishment.id ||
-        !_checkIdentitySession()) {
-      return;
+  }
+  Future<void> _loadHistory(int request,int id) async {
+    try {
+      final rows=await widget.api.fetchSanitationInspections(id,expectedSessionToken:_identityToken!);
+      if(!mounted || request!=_requirementsRequest || id!=_establishment.id || !_checkIdentitySession())return;
+      final finals=rows.where((r)=>!r.isDraft).toList()..sort(compareFinalizedSanitationInspections);
+      final drafts=rows.where((r)=>r.isDraft).toList()..sort((a,b)=>b.id.compareTo(a.id));
+      setState((){_history=[...drafts,...finals];_historyError=null;});
+    }catch(error){
+      if(!mounted || request!=_requirementsRequest)return;
+      if(error is ApiException && error.isUnauthorized){await _expireIdentitySession(error);return;}
+      if(_checkIdentitySession())setState(()=>_historyError='Saved inspections could not be loaded. Do not repeat an uncertain save.');
     }
-    setState(() {
-      _requirementsLoading = false;
-      _requirements = result;
-      _checks = result.context?.requirements.map((item) =>
-          InspectionChecklistDraft(item.requirementName, false)).toList() ?? [];
-    });
   }
-
-  Widget _requirementsSection() {
-    final context = _requirements?.context;
-    final failure = _requirements?.failure;
-    final message = switch (failure) {
-      InspectionRequirementsFailure.unauthenticated => 'Authentication required. Sign in again.',
-      InspectionRequirementsFailure.forbidden => 'This account is not authorized to load requirements.',
-      InspectionRequirementsFailure.notFound => 'The establishment or requirements endpoint was not found.',
-      InspectionRequirementsFailure.sessionChanged => 'Staff session changed. Reopen the inspection form.',
-      InspectionRequirementsFailure.contract => 'The server returned invalid requirements data.',
-      _ => 'Requirements could not be retrieved. Check the connection and retry.',
-    };
-    return Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text('Requirements Verification', style: TextStyle(fontWeight: FontWeight.bold)),
-        const Text('Interim requirements verification; final status is selected by the inspector.'),
-        if (_establishment.id <= 0) const Text('No establishment records loaded.')
-        else if (_requirementsLoading || _identityLoading) const Text('Loading requirements...')
-        else if (_requirements?.status == InspectionRequirementsStatus.unconfigured) ...[
-          const Text('No requirements are configured for this classification/permit size.'),
-          const Text('Warning: this inspection may be submitted without requirements evidence.'),
-        ] else if (_requirements?.status == InspectionRequirementsStatus.ready && context != null) ...[
-          Text('Permit coverage: ${context.permitSize == 'sp' ? 'SP' : 'Large'}'),
-          for (var i = 0; i < context.requirements.length; i++)
-            CheckboxListTile(
-              key: ValueKey('requirement-${context.requirements[i].id}'),
-              title: Text(context.requirements[i].requirementName),
-              subtitle: Text(context.requirements[i].isRequired ? 'Required' : 'Optional'),
-              value: _checks[i].isComplied,
-              onChanged: _submitting || _identityInvalid ? null : (_) => _toggleCheck(i),
-              controlAffinity: ListTileControlAffinity.leading,
-              contentPadding: EdgeInsets.zero,
-            ),
-        ] else if (!_identityInvalid) ...[
-          Text('Requirements unavailable (${failure?.name ?? 'identity'}): $message'),
-          TextButton(onPressed: _identityReady ? _loadRequirements : null,
-              child: const Text('Retry requirements')),
-        ],
-      ],
-    )));
+  void _adopt(SanitationInspectionRecord row){
+    _draft=row;_checks=row.checklistItems.toList();_findings.text=row.findings;_remarks.text=row.remarks;
+    _inspectionDate=DateTime.parse(row.inspectionDate);_nextDueDate=DateTime.tryParse(row.nextDueDate)??_suggestedDueDate(_inspectionDate,_establishment);
+    _dirty=false;_dueDateEdited=false;_formRevision++;_blocked=false;_formError=null;
   }
-
+  Future<bool> _confirmDiscard() async {
+    if(_submitting)return false;
+    if(!_dirty && !_blocked)return true;
+    return await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+      title:const Text('Leave entered inspection?'),content:const Text('Copy unsaved notes before leaving. Entered checklist answers and notes will be discarded from this form; saved historical evidence remains unchanged.'),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Keep editing')),
+      TextButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Discard unsaved input'))]))??false;
+  }
+  Future<void> _leave() async {
+    if(!await _confirmDiscard() || !mounted)return;
+    setState(()=>_allowPop=true);Navigator.of(context).pop();
+  }
+  Future<void> _newInspection() async {
+    if(!await _confirmDiscard() || !mounted || !_checkIdentitySession())return;
+    setState((){_clearRequirements();_findings.clear();_remarks.clear();_inspectionDate=DateTime.now();_nextDueDate=_suggestedDueDate(_inspectionDate,_establishment);});
+    await _loadRequirements();
+  }
+  Future<void> _resume(SanitationInspectionRecord record) async {
+    if(!await _confirmDiscard() || !mounted || !_checkIdentitySession())return;
+    try{
+      final row=await widget.api.fetchSanitationInspection(record.id,expectedSessionToken:_identityToken!);
+      if(!mounted || !_checkIdentitySession() || row.establishmentId!=_establishment.id)return;
+      setState(()=>_adopt(row));
+    }catch(error){
+      if(!mounted)return;
+      if(error is ApiException && error.isUnauthorized){await _expireIdentitySession(error);return;}
+      if(_checkIdentitySession())setState(()=>_formError='Saved inspection could not be reopened. Existing evidence has not changed.');
+    }
+  }
   SharedPreferences? _identityPrefs;
   String? _identityToken;
   String? _identityError;
@@ -5481,7 +5467,6 @@ class _SanitationInspectionPageState extends State<SanitationInspectionPage> {
         _inspector.clear();
         _findings.clear();
         _remarks.clear();
-        _status = null;
         _clearRequirements();
         _identityError = 'Staff session changed. Reopen the inspection form.';
       });
@@ -5578,244 +5563,121 @@ class _SanitationInspectionPageState extends State<SanitationInspectionPage> {
     }
   }
 
-  @override
-  void initState() {
-    super.initState();
-    _establishment =
-        widget.initialEstablishment ??
-        widget.bootstrap.establishments.firstOrNull ??
-        SanitationEstablishment.placeholder();
-    _inspectionDate = DateTime.now();
-    _nextDueDate = _suggestedDueDate(_inspectionDate, _establishment);
-    _checks = [];
-    _status = null;
-    _findings.clear();
-    _remarks.clear();
-    _loadInspectorIdentity();
-  }
 
   @override
-  void dispose() {
-    _sessionWatch?.cancel();
-    ++_identityRequest;
-    ++_requirementsRequest;
-    _inspector.dispose();
-    _findings.dispose();
-    _remarks.dispose();
-    super.dispose();
+  void initState(){
+    super.initState();_establishment=widget.initialEstablishment??widget.bootstrap.establishments.firstOrNull??SanitationEstablishment.placeholder();
+    _inspectionDate=DateTime.now();_nextDueDate=_suggestedDueDate(_inspectionDate,_establishment);_loadInspectorIdentity();
   }
-
   @override
-  Widget build(BuildContext context) {
-    return FormPageScaffold(
-      title: 'New Inspection',
-      subtitle: 'Establishment inspection only',
-      leading: IconButton(
-        icon: const Icon(Icons.arrow_back),
-        tooltip: '',
-        onPressed: () => Navigator.of(context).pop(),
-      ),
-      children: [
-        DropdownTile<SanitationEstablishment>(
-          label: 'Select Establishment',
-          value: _establishment,
-          items: widget.bootstrap.establishments,
-          itemLabel: (item) => item.businessName,
-          onChanged: (item) {
-            setState(() {
-              _establishment = item;
-              _nextDueDate = _suggestedDueDate(_inspectionDate, item);
-              _clearRequirements();
-              _status = null;
-              _findings.clear();
-              _remarks.clear();
-            });
-            _loadRequirements();
-          },
-        ),
-        TextField(
-          controller: _inspector,
-          readOnly: true,
-          decoration: const InputDecoration(labelText: 'Inspector name'),
-        ),
-        if (_identityLoading) const Text('Loading inspector identity...'),
-        if (_identityError != null) Text(_identityError!),
-        if (_identityError != null && !_identityInvalid)
-          TextButton(
-            onPressed: _loadInspectorIdentity,
-            child: const Text('Retry identity'),
-          ),
-        PickerTile(
-          icon: Icons.calendar_month_outlined,
-          label: 'Inspection date',
-          value: shortDate(_inspectionDate),
-          onTap: _pickInspectionDate,
-        ),
-        PickerTile(
-          icon: Icons.event_repeat_outlined,
-          label: 'Next due date',
-          value: shortDate(_nextDueDate),
-          onTap: _pickNextDueDate,
-        ),
-        DropdownTile<String?>(
-          label: 'Inspection status',
-          value: _status,
-          items: sanitationInspectionStatuses,
-          itemLabel: (item) => sanitationStatusLabel(item ?? ''),
-          hint: 'Select status',
-          onChanged: (item) => setState(() => _status = item),
-        ),
-        _requirementsSection(),
-        AppTextField(controller: _findings, label: 'Findings', maxLines: 3),
-        AppTextField(
-          controller: _remarks,
-          label: 'Remarks / observations',
-          maxLines: 3,
-        ),
-        FilledButton.icon(
-          onPressed: _submitting || !_identityReady || !_requirementsReady || _identityInvalid ? null : _submit,
-          icon: _submitting ? const SizedBox(width: 18, height: 18,
-              child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.send_outlined),
-          label: Text(_submitting ? 'Submitting...' : 'Submit Inspection'),
-        ),
+  void dispose(){_sessionWatch?.cancel();++_identityRequest;++_requirementsRequest;_inspector.dispose();_findings.dispose();_remarks.dispose();super.dispose();}
+  @override
+  Widget build(BuildContext context)=>PopScope(
+    canPop:_allowPop || (!_dirty && !_blocked && !_submitting),onPopInvokedWithResult:(didPop,result){if(!didPop)_leave();},
+    child:FormPageScaffold(title:_draft==null?'New Inspection':'${_readOnly?'Finalized inspection':'Draft'} #${_draft!.id}',subtitle:'Establishment inspection only',
+    leading:IconButton(icon:const Icon(Icons.arrow_back),tooltip:'Back',onPressed:_leave),children:[
+      DropdownTile<SanitationEstablishment>(key:ValueKey('establishment-$_formRevision-${_establishment.id}'),label:'Select Establishment',value:_establishment,items:widget.bootstrap.establishments,itemLabel:(r)=>r.businessName,
+        onChanged:(r)async{if(!await _confirmDiscard()){if(mounted)setState(()=>_formRevision++);return;}if(!mounted||!_checkIdentitySession())return;setState((){_establishment=r;_clearRequirements();_findings.clear();_remarks.clear();_nextDueDate=_suggestedDueDate(_inspectionDate,r);});_loadRequirements();}),
+      TextField(controller:_inspector,readOnly:true,decoration:InputDecoration(labelText:_draft==null?'Inspector name':'Current operator')),
+      if(_draft!=null)Text('Recorded inspector: ${_draft!.inspectorName.isEmpty?'Not recorded':_draft!.inspectorName}'),
+      if(_identityLoading)const Text('Loading inspector identity...'),
+      if(_identityError!=null)Text(_identityError!),
+      if(_identityError!=null && !_identityInvalid)TextButton(onPressed:_loadInspectorIdentity,child:const Text('Retry identity')),
+      if(_historyError!=null)Text(_historyError!),
+      ExpansionTile(title:const Text('Saved inspections'),children:[
+        if(_history.isEmpty)const ListTile(title:Text('No saved inspections loaded.')),
+        for(final row in _history)ListTile(title:Text('${row.isDraft?'Draft':'Finalized'} #${row.id} — ${row.inspectionDate}'),
+          subtitle:Text(row.isDraft?'Work in progress':sanitationStatusLabel(row.status)),
+          trailing:TextButton(onPressed:_submitting?null:()=>_resume(row),child:Text(row.isDraft?'Resume Draft #${row.id}':'View #${row.id}'))),
+      ]),
+      TextButton(onPressed:_submitting?null:_newInspection,child:const Text('Start new inspection')),
+      PickerTile(icon:Icons.calendar_month_outlined,label:'Inspection date',value:shortDate(_inspectionDate),onTap:_readOnly||_submitting?(){}:_pickInspectionDate),
+      PickerTile(icon:Icons.event_repeat_outlined,label:'Next due date',value:_dueDateValue.isEmpty?'Not recorded':shortDate(_nextDueDate),onTap:_readOnly||_submitting?(){}:_pickNextDueDate),
+      Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        const Text('Requirements Verification',style:TextStyle(fontWeight:FontWeight.bold)),
+        const Text('Compliance is calculated by the server when finalized. Inspections do not change sanitary permits.'),
+        if(_establishment.id<=0)const Text('No establishment records loaded.'),
+        if(_requirementsLoading || _identityLoading)const Text('Loading requirements...'),
+        if(_requirementsReady && _zero)...[const Text('No requirements are configured for this classification/permit size.'),
+          const Text('This inspection cannot be finalized until requirements are configured. You may save a draft.')],
+        if(_legacy)const Text('Legacy draft provenance is unknown or incomplete. Preserve its evidence, copy notes, and start a new inspection; it cannot be finalized here.'),
+        if(_readOnly)Text('Finalized — ${sanitationStatusLabel(_draft!.status)}. Historical evidence is read-only.'),
+        for(var i=0;i<_checks.length;i++)...[
+          CheckboxListTile(key:_draft==null ? ValueKey('requirement-${_state!.requirements[i].id}') : ValueKey('saved-row-${_checks[i].id}'),title:Text(_checks[i].requirementName),
+            value:_checks[i].isComplied,controlAffinity:ListTileControlAffinity.leading,
+            onChanged:_readOnly||_submitting||_identityInvalid?null:(value){if(!_checkIdentitySession())return;setState((){_checks[i]=_checks[i].copyWith(isComplied:value);_dirty=true;});}),
+          TextFormField(key:ValueKey('inspection-note-$_formRevision-$i'),initialValue:_checks[i].notes,decoration:const InputDecoration(labelText:'Item notes'),maxLines:null,
+            readOnly:_readOnly||_submitting||_identityInvalid,onChanged:(value){setState((){_checks[i]=_checks[i].copyWith(notes:value);_dirty=true;});}),
+        ],
+        if(!_requirementsReady && !_identityLoading && !_requirementsLoading && !_identityInvalid)
+          TextButton(onPressed:_identityReady?_loadRequirements:null,child:const Text('Retry requirements')),
+      ]))),
+      ExcludeFocus(excluding:_readOnly||_submitting||_identityInvalid,child:AbsorbPointer(absorbing:_readOnly||_submitting||_identityInvalid,child:Column(children:[
+        AppTextField(controller:_findings,label:'Findings',maxLines:3,onChanged:(_)=>setState(()=>_dirty=true)),
+        AppTextField(controller:_remarks,label:'Remarks / observations',maxLines:3,onChanged:(_)=>setState(()=>_dirty=true))]))),
+      if(_formError!=null)...[SelectableText(_formError!,key:const ValueKey('inspection-feedback')),
+        TextButton(onPressed:()async{await Clipboard.setData(ClipboardData(text:[_findings.text,_remarks.text,..._checks.map((r)=>'${r.requirementName}: ${r.notes}')].join('\n')));},child:const Text('Copy unsaved notes'))],
+      if(!_readOnly)...[
+        OutlinedButton(onPressed:_submitting||!_identityReady||!_requirementsReady||_blocked?null:()=>_save(false),child:const Text('Save Draft')),
+        FilledButton.icon(onPressed:_submitting||!_identityReady||!_requirementsReady||_blocked?null:()=>_save(true),
+          icon:_submitting?const SizedBox(width:18,height:18,child:CircularProgressIndicator(strokeWidth:2)):const Icon(Icons.send_outlined),label:Text(_submitting?'Saving...':'Submit Inspection')),
       ],
-    );
+    ]));
+  DateTime _suggestedDueDate(DateTime date,SanitationEstablishment establishment)=>suggestedInspectionDueDate(date,establishment.inspectionFrequency)??date;
+  Future<void> _pickInspectionDate()async{
+    final now=DateTime.now();final picked=await showDatePicker(context:context,initialDate:_inspectionDate.isAfter(now)?now:_inspectionDate,firstDate:DateTime(2000),lastDate:now);
+    if(picked!=null)setState((){_inspectionDate=picked;_nextDueDate=_suggestedDueDate(picked,_establishment);_dirty=true;});
   }
-
-  /// The suggested due date, or the inspection date itself when the business
-  /// type's frequency is unrecognised and no schedule can be inferred. The
-  /// inspector can always pick another date.
-  DateTime _suggestedDueDate(
-    DateTime date,
-    SanitationEstablishment establishment,
-  ) {
-    return suggestedInspectionDueDate(
-          date,
-          establishment.inspectionFrequency,
-        ) ??
-        date;
+  Future<void> _pickNextDueDate()async{
+    final picked=await showDatePicker(context:context,initialDate:_nextDueDate,firstDate:DateTime(2000),lastDate:DateTime.now().add(const Duration(days:730)));
+    if(picked!=null)setState((){_nextDueDate=picked;_dueDateEdited=true;_dirty=true;});
   }
-
-  Future<void> _pickInspectionDate() async {
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: _inspectionDate,
-      firstDate: DateTime.now().subtract(const Duration(days: 365)),
-      lastDate: DateTime.now().add(const Duration(days: 365)),
-    );
-    if (picked == null) return;
-    setState(() {
-      _inspectionDate = picked;
-      _nextDueDate = _suggestedDueDate(picked, _establishment);
-    });
-  }
-
-  Future<void> _pickNextDueDate() async {
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: _nextDueDate,
-      firstDate: DateTime.now(),
-      lastDate: DateTime.now().add(const Duration(days: 730)),
-    );
-    if (picked != null) setState(() => _nextDueDate = picked);
-  }
-
-  void _toggleCheck(int index) {
-    if (!_requirementsReady || !_checkIdentitySession() || _submitting) return;
-    setState(() {
-      final current = _checks[index];
-      _checks[index] = InspectionChecklistDraft(
-        current.requirementName,
-        !current.isComplied,
-      );
-      // Ticking records an observation; it never decides the status.
-    });
-  }
-
-  Future<void> _submit() async {
-    if (_submitting || !_identityReady || !_checkIdentitySession() || !_requirementsReady) return;
-    if (_establishment.id == 0 || widget.bootstrap.establishments.isEmpty) {
-      showAppMessage(context, 'No establishment records loaded.');
-      return;
-    }
-    if (_inspector.text.trim().isEmpty) {
-      showAppMessage(context, 'Inspector name is required.');
-      return;
-    }
-    // A business type with no configured requirements submits an empty
-    // checklist rather than a fabricated one, but the inspector still has to
-    // say what the inspection found.
-    final status = _status;
-    if (status == null) {
-      showAppMessage(context, 'Select the status after inspection.');
-      return;
-    }
-    if (_checks.any((item) => !item.isComplied) && status == 'good_standing') {
-      showAppMessage(context, 'Update the status for unchecked items.');
-      return;
-    }
-
-    setState(() => _submitting = true);
-
-    final inspectorName = _inspector.text.trim();
-    try {
-      final response = await widget.api.submitSanitationInspection(
-        expectedSessionToken: _identityToken!,
-        establishmentId: _establishment.id,
-        inspectorName: inspectorName,
-        inspectionDate: isoDate(_inspectionDate),
-        nextDueDate: isoDate(_nextDueDate),
-        findings: _findings.text.trim(),
-        remarks: _remarks.text.trim(),
-        statusAfterInspection: status,
-        checklistItems: _checks,
-      );
-
-      if (mounted && _checkIdentitySession()) {
-        final receipt = MobileSanitationInspectionReceipt.fromResponse(
-          response,
-          establishment: _establishment,
-          inspectorName: inspectorName,
-          status: status,
-          inspectionDate: isoDate(_inspectionDate),
-        );
-        await showSubmissionDialog(
-          context,
-          title: 'Inspection submitted',
-          referenceLabel: 'Inspection ID',
-          referenceValue: receipt.reference,
-          message: 'Saved to Sanitation Web System.',
-          details: [
-            'Establishment: ${receipt.establishmentName}',
-            'Inspector: ${receipt.inspectorName}',
-            'Status: ${sanitationStatusLabel(receipt.status)}',
-            'Separate from household survey records.',
-          ],
-        );
-        if (mounted && _checkIdentitySession()) {
-          Navigator.of(context).pop(receipt);
-        }
+  String get _dueDateValue => _draft!=null && !_dueDateEdited && _draft!.nextDueDate.isEmpty ? '' : isoDate(_nextDueDate);
+  Future<void> _save(bool finalize)async{
+    if(_submitting||!_identityReady||!_checkIdentitySession()||!_requirementsReady||_blocked||_readOnly)return;
+    if(finalize&&(_zero||_legacy)){setState(()=>_formError=_zero?'This inspection cannot be finalized until requirements are configured. Save a draft instead.':'Legacy provenance cannot be reconstructed. Copy notes and start a new inspection; historical evidence is retained.');return;}
+    setState((){_submitting=true;_formError=null;});
+    try{
+      var saved=_draft;
+      if(saved==null){
+        saved=await widget.api.createSanitationInspectionDraft(establishmentId:_establishment.id,baseInspectionId:_state!.baseInspectionId,
+          inspectionDate:isoDate(_inspectionDate),nextDueDate:_dueDateValue,findings:_findings.text,remarks:_remarks.text,checklistItems:_checks,expectedSessionToken:_identityToken!);
+        if(!mounted||!_checkIdentitySession())return;
+        final presented=_state!.requirements.map((r)=>[r.id,r.name]).toList();
+        final captured=(saved.expectedRequirementCatalogue?['requirements'] as List?)?.map((r)=>[(r as List)[0],r[1]]).toList();
+        setState(()=>_adopt(saved!));
+        if(jsonEncode(presented)!=jsonEncode(captured)){setState((){_blocked=true;_formError='The catalogue changed before this draft was saved. Saved evidence is retained. Copy unsaved notes before leaving and review current requirements in a new inspection; this draft will not be silently rebased.';});return;}
+      }else{
+        saved=await widget.api.saveSanitationInspectionDraft(saved,inspectionDate:isoDate(_inspectionDate),nextDueDate:_dueDateValue,findings:_findings.text,remarks:_remarks.text,checklistItems:_checks,expectedSessionToken:_identityToken!,finalize:finalize);
+        if(!mounted||!_checkIdentitySession())return;
+        setState(()=>_adopt(saved!));
+        if(finalize){await _showFinalized(saved);return;}
       }
-    } catch (error) {
-      if (!mounted) return;
-      if (error is ApiException && error.isUnauthorized) {
-        await _expireIdentitySession(error);
-        return;
+      if(finalize){
+        saved=await widget.api.saveSanitationInspectionDraft(saved,expectedSessionToken:_identityToken!,finalize:true);
+        if(!mounted||!_checkIdentitySession())return;
+        setState(()=>_adopt(saved!));await _showFinalized(saved);
+      }else{
+        await _loadHistory(_requirementsRequest,_establishment.id);
+        if(mounted&&_checkIdentitySession())showAppMessage(context,'Draft saved. Original base and evidence retained.');
       }
-      if (!_checkIdentitySession()) return;
-
-      if (error is ApiException && error.isForbidden) {
-        showAppMessage(
-          context,
-          "You don't have permission to submit inspections.",
-        );
-        return;
-      }
-
-      showAppMessage(context, conciseError(error));
-    } finally {
-      if (mounted) setState(() => _submitting = false);
-    }
+    }catch(error){
+      if(!mounted)return;
+      if(error is ApiException&&error.isUnauthorized){await _expireIdentitySession(error);return;}
+      if(!_checkIdentitySession())return;
+      setState((){
+        if(error is ApiException&&error.statusCode==409&&['inspection_state_changed','requirements_changed'].contains(error.code)){
+          _blocked=true;_formError='${error.code=='inspection_state_changed'?'Another inspection was finalized.':'The requirement catalogue changed.'} Your entered answers and notes remain in this form. Copy unsaved notes before leaving, then review current state in a new inspection. Saved historical evidence is retained. No automatic retry or rebasing will occur.';
+        }else if(error is ApiException&&error.statusCode>=400&&error.statusCode<500){_formError=error.message;}
+        else{_blocked=true;_formError='The server sent a response the app could not read. The save may already have reached the server. Copy unsaved notes before leaving and reopen saved inspections to check; do not blindly repeat the request.';}
+      });
+    }finally{if(mounted)setState(()=>_submitting=false);}
+  }
+  Future<void> _showFinalized(SanitationInspectionRecord record)async{
+    final receipt=MobileSanitationInspectionReceipt(reference:'${record.id}',establishmentName:_establishment.businessName,inspectorName:record.inspectorName,status:record.status,inspectionDate:record.inspectionDate);
+    await showSubmissionDialog(context,title:'Inspection submitted',referenceLabel:'Inspection ID',referenceValue:receipt.reference,message:'Saved to Sanitation Web System.',
+      details:['Establishment: ${receipt.establishmentName}','Inspector: ${receipt.inspectorName}','Status: ${sanitationStatusLabel(receipt.status)}','Sanitary permits remain independent.']);
+    if(mounted&&_checkIdentitySession()){_allowPop=true;Navigator.of(context).pop(receipt);}
   }
 }
 

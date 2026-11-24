@@ -7,13 +7,13 @@ import 'package:mauban_mobile_app/main.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'sanitation_permit_verification_test.dart' show verifiedJson, pumpCard;
 import 'sanitation_inspection_checklist_test.dart'
-    show pumpInspectionForm, chooseStatus;
+    show pumpInspectionForm;
 
 const official = <String, String>{
   'good_standing': 'Good Standing',
   'upcoming': 'Upcoming',
   'for_completion': 'For Completion',
-  'violation': 'Violation',
+  'violation': 'Non-Compliant',
   'no_permit': 'No Permit',
   'not_yet_inspected': 'Not Yet Inspected',
 };
@@ -178,12 +178,9 @@ void main() {
       await tester.tap(find.text('Submit Inspection'));
       await tester.pumpAndSettle();
       expect(api.sentStatus, isNull);
-      expect(find.text('Select the status after inspection.'), findsOneWidget);
-      await chooseStatus(tester, 'violation');
-      await tester.tap(find.text('Submit Inspection'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 500));
-      expect(api.sentStatus, 'violation');
+      expect(find.textContaining('cannot be finalized'), findsWidgets);
+      expect(find.text('Select status'), findsNothing);
+      expect(api.writes, 0);
     },
   );
   test(

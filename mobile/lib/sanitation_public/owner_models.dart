@@ -1,5 +1,5 @@
-/// One line of the Establishment Portal checklist. [submitted] is null when
-/// there is no open renewal to judge it against.
+/// One line of the finalized-inspection requirement projection. The legacy
+/// wire key [submitted] means observed compliance; null means not yet observed.
 class OwnerRequirementItem {
   const OwnerRequirementItem({required this.name, required this.submitted});
 

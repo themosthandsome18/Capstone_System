@@ -9,57 +9,20 @@ import 'sanitation_inspection_checklist_test.dart'
         aquaStation,
         fishballCart,
         bootstrapWith,
-        chooseStatus,
         submitForm;
 
-InspectionRequirementsResult configured(int id, {bool empty = false}) =>
-    InspectionRequirementsResult.loaded(
-      InspectionRequirementsContext.fromResponses(
-        id,
-        {'id': id, 'business_type': 8, 'permit_size': 'sp'},
-        [
-          {
-            'id': 8,
-            'requirements': empty
-                ? []
-                : [
-                    {
-                      'id': 31,
-                      'business_type': 8,
-                      'permit_size': 'sp',
-                      'requirement_name': 'Same requirement',
-                      'is_required': true,
-                    },
-                    {
-                      'id': 32,
-                      'business_type': 8,
-                      'permit_size': 'sp',
-                      'requirement_name': 'Same requirement',
-                      'is_required': false,
-                    },
-                    {
-                      'id': 33,
-                      'business_type': 8,
-                      'permit_size': 'large',
-                      'requirement_name': 'Other coverage',
-                      'is_required': true,
-                    },
-                  ],
-          },
-        ],
-      ),
-    );
+SanitationRequirementState configured(int id,{bool empty=false}) => SanitationRequirementState.fromJson({
+  'establishment_id':id,'base_inspection_id':null,'base_inspection_date':null,'zero_requirements':empty,'requirements':empty?[]:[
+    {'requirement_id':31,'name':'Same requirement','is_complied':false,'from_base':false},
+    {'requirement_id':32,'name':'Same requirement','is_complied':false,'from_base':false},
+  ]});
 
 class VerificationApi extends FakeSanitationApi {
-  Future<InspectionRequirementsResult> Function(int)? handler;
-  final loaded = <int>[];
+  Future<SanitationRequirementState> Function(int)? handler;
+  final loaded=<int>[];
   @override
-  Future<InspectionRequirementsResult> fetchInspectionRequirements(
-    int id, {
-    String? expectedSessionToken,
-  }) {
-    loaded.add(id);
-    return handler?.call(id) ?? Future.value(configured(id));
+  Future<SanitationRequirementState> fetchSanitationRequirementState(int id,{required String expectedSessionToken}) async {
+    loaded.add(id);final result=await (handler?.call(id)??Future.value(configured(id)));lastState=result;return result;
   }
 }
 
@@ -100,7 +63,7 @@ void main() {
   testWidgets(
     'loading is explicit and submit disabled; no bootstrap checklist fallback',
     (tester) async {
-      final pending = Completer<InspectionRequirementsResult>();
+      final pending = Completer<SanitationRequirementState>();
       final api = VerificationApi()..handler = (_) => pending.future;
       await open(tester, api);
       expect(find.text('Loading requirements...'), findsOneWidget);
@@ -119,7 +82,7 @@ void main() {
     },
   );
   testWidgets(
-    'ready shows distinct IDs, applicable items and required/optional labels without grades',
+    'ready shows distinct IDs without inventing classification or grades',
     (tester) async {
       await open(tester, VerificationApi());
       expect(find.text('Requirements Verification'), findsOneWidget);
@@ -128,8 +91,8 @@ void main() {
       expect(find.textContaining('%'), findsNothing);
       expect(find.text('Same requirement'), findsNWidgets(2));
       expect(find.text('Other coverage'), findsNothing);
-      expect(find.text('Required'), findsOneWidget);
-      expect(find.text('Optional'), findsOneWidget);
+      expect(find.text('Required'), findsNothing);
+      expect(find.text('Optional'), findsNothing);
       expect(find.byKey(const ValueKey('requirement-31')), findsOneWidget);
       expect(find.byKey(const ValueKey('requirement-32')), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('requirement-31')));
@@ -159,7 +122,6 @@ void main() {
       await open(tester, api);
       await tester.tap(find.byKey(const ValueKey('requirement-31')));
       await tester.pump();
-      await chooseStatus(tester, 'for_completion');
       await submitForm(tester);
       expect(api.sentChecklist!.map((x) => x.requirementName).toList(), [
         'Same requirement',
@@ -173,7 +135,7 @@ void main() {
     },
   );
   testWidgets(
-    'unconfigured is explicit warning and retains manually chosen empty submission',
+    'unconfigured blocks finalization and preserves an empty draft',
     (tester) async {
       final api = VerificationApi()
         ..handler = (id) => Future.value(configured(id, empty: true));
@@ -185,13 +147,13 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.textContaining('without requirements evidence'),
+        find.textContaining('cannot be finalized'),
         findsOneWidget,
       );
-      await chooseStatus(tester, 'for_completion');
       await submitForm(tester);
-      expect(api.sentChecklist, isEmpty);
-      expect(api.sentStatus, 'for_completion');
+      expect(api.sentChecklist,isNull);
+      await tester.tap(find.text('Save Draft'));await tester.pumpAndSettle();
+      expect(api.saved!.isDraft,isTrue);expect(api.sentChecklist,isEmpty);
     },
   );
   for (final failure in InspectionRequirementsFailure.values) {
@@ -200,7 +162,7 @@ void main() {
     ) async {
       final api = VerificationApi()
         ..handler = (_) =>
-            Future.value(InspectionRequirementsResult.failed(failure));
+            Future<SanitationRequirementState>.error(ApiException(statusCode:failure==InspectionRequirementsFailure.forbidden?403:503,message:'Synthetic requirements failure'));
       await open(tester, api);
       expect(find.text('Retry requirements'), findsOneWidget);
       expect(
@@ -219,14 +181,10 @@ void main() {
     });
   }
   testWidgets(
-    'same-record Retry preserves findings, remarks and manually chosen status',
+    'same-record Retry preserves findings and remarks without manual status',
     (tester) async {
       final api = VerificationApi()
-        ..handler = (_) => Future.value(
-          const InspectionRequirementsResult.failed(
-            InspectionRequirementsFailure.retrieval,
-          ),
-        );
+        ..handler = (_) => Future<SanitationRequirementState>.error(const ApiException(statusCode:503,message:'Synthetic requirements failure'));
       await open(tester, api);
       await tester.enterText(
         find.widgetWithText(TextField, 'Findings'),
@@ -236,21 +194,20 @@ void main() {
         find.widgetWithText(TextField, 'Remarks / observations'),
         'Exact remarks',
       );
-      await chooseStatus(tester, 'for_completion');
       api.handler = (id) => Future.value(configured(id));
       await tester.tap(find.text('Retry requirements'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
       expect(find.text('Exact findings'), findsOneWidget);
       expect(find.text('Exact remarks'), findsOneWidget);
-      expect(find.text('For Completion'), findsOneWidget);
+      expect(find.text('Select status'), findsNothing);
       expect(find.byType(CheckboxListTile), findsNWidgets(2));
     },
   );
   testWidgets(
     'session invalidation clears selections and rejects delayed result',
     (tester) async {
-      final pending = Completer<InspectionRequirementsResult>();
+      final pending = Completer<SanitationRequirementState>();
       final api = VerificationApi()..handler = (_) => pending.future;
       await open(tester, api);
       final prefs = await SharedPreferences.getInstance();
@@ -265,7 +222,7 @@ void main() {
   testWidgets('changing establishment ignores previous late requirements', (
     tester,
   ) async {
-    final pending = Completer<InspectionRequirementsResult>();
+    final pending = Completer<SanitationRequirementState>();
     final api = VerificationApi()
       ..handler = (id) => id == aquaStation.id
           ? pending.future

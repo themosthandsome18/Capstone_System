@@ -732,6 +732,7 @@ class SanitationEstablishment {
     };
     final label = status.isEmpty
         ? 'Status unavailable'
+        : status == 'violation' ? 'Non-Compliant'
         : rawLabel is String && rawLabel.trim().isNotEmpty
         ? rawLabel
         : fallbackLabel;
@@ -1050,10 +1051,19 @@ class HouseholdSanitationItem {
 }
 
 class InspectionChecklistDraft {
-  const InspectionChecklistDraft(this.requirementName, this.isComplied);
+  const InspectionChecklistDraft(this.requirementName, this.isComplied, {this.id, this.notes = ''});
 
   final String requirementName;
   final bool isComplied;
+  final int? id;
+  final String notes;
+  InspectionChecklistDraft copyWith({bool? isComplied, String? notes}) =>
+      InspectionChecklistDraft(requirementName, isComplied ?? this.isComplied,
+          id: id, notes: notes ?? this.notes);
+  Map<String, dynamic> toJson() => {
+    if (id != null) 'id': id, 'requirement_name': requirementName,
+    'is_complied': isComplied, 'notes': notes,
+  };
 }
 
 class MobileUserProfile {
@@ -2065,4 +2075,125 @@ class IntroItem {
   final Color? color;
 
   Color colorOf(BuildContext context) => color ?? context.brand.primary;
+}
+
+
+Object? _freezeInspectionJson(Object? value) {
+  if (value is Map) return Map<String, dynamic>.unmodifiable(value.map(
+      (key, value) => MapEntry(key as String, _freezeInspectionJson(value))));
+  if (value is List) return List<Object?>.unmodifiable(value.map(_freezeInspectionJson));
+  return value;
+}
+
+int _inspectionId(Object? value) {
+  if (value is! int || value <= 0) throw const FormatException('Invalid inspection identity.');
+  return value;
+}
+String _inspectionString(Object? value) {
+  if (value is! String) throw const FormatException('Invalid inspection text.');
+  return value;
+}
+String _inspectionTimestamp(Object? value) {
+  final text = _inspectionString(value);
+  if (DateTime.tryParse(text) == null || !RegExp(r'(Z|[+-]\d{2}:\d{2})$').hasMatch(text)) {
+    throw const FormatException('Invalid inspection timestamp.');
+  }
+  return text;
+}
+
+class InspectionStateRequirement {
+  const InspectionStateRequirement(this.id, this.name, this.isComplied, this.fromBase);
+  final int id;
+  final String name;
+  final bool isComplied, fromBase;
+}
+
+class SanitationRequirementState {
+  SanitationRequirementState.fromJson(Map<String, dynamic> json) {
+    establishmentId = _inspectionId(json['establishment_id']);
+    if (!json.containsKey('base_inspection_id')) throw const FormatException('Missing inspection base.');
+    baseInspectionId = json['base_inspection_id'] == null ? null : _inspectionId(json['base_inspection_id']);
+    baseInspectionDate = json['base_inspection_date'] as String?;
+    if (json['zero_requirements'] is! bool || json['requirements'] is! List) {
+      throw const FormatException('Invalid authoritative requirement state.');
+    }
+    zeroRequirements = json['zero_requirements'] as bool;
+    final ids = <int>{};
+    requirements = List.unmodifiable((json['requirements'] as List).map((raw) {
+      if (raw is! Map || raw['is_complied'] is! bool || raw['from_base'] is! bool) {
+        throw const FormatException('Invalid requirement observation.');
+      }
+      final id = _inspectionId(raw['requirement_id']);
+      if (!ids.add(id)) throw const FormatException('Duplicate catalogue identity.');
+      return InspectionStateRequirement(id, _inspectionString(raw['name']), raw['is_complied'] as bool, raw['from_base'] as bool);
+    }));
+    if (zeroRequirements != requirements.isEmpty) throw const FormatException('Inconsistent zero requirements.');
+  }
+  late final int establishmentId;
+  late final int? baseInspectionId;
+  late final String? baseInspectionDate;
+  late final bool zeroRequirements;
+  late final List<InspectionStateRequirement> requirements;
+}
+
+class SanitationInspectionRecord {
+  SanitationInspectionRecord.fromJson(Map<String, dynamic> json) {
+    id = _inspectionId(json['id']); establishmentId = _inspectionId(json['establishment']);
+    if (json['is_draft'] is! bool || json['base_inspection_known_empty'] is! bool ||
+        !json.containsKey('base_inspection_id') || json['checklist_items'] is! List) {
+      throw const FormatException('Incomplete saved inspection contract.');
+    }
+    isDraft = json['is_draft'] as bool;
+    status = _inspectionString(json['status_after_inspection']);
+    if (!['good_standing','for_completion','violation','upcoming','no_permit','not_yet_inspected'].contains(status)) {
+      throw const FormatException('Missing server inspection result.');
+    }
+    inspectionDate = _inspectionString(json['inspection_date']);
+    if (DateTime.tryParse(inspectionDate) == null) throw const FormatException('Invalid inspection date.');
+    createdAt = _inspectionTimestamp(json['created_at']);
+    finalizedAt = json['finalized_at'] == null ? null : _inspectionTimestamp(json['finalized_at']);
+    baseInspectionId = json['base_inspection_id'] == null ? null : _inspectionId(json['base_inspection_id']);
+    baseInspectionKnownEmpty = json['base_inspection_known_empty'] as bool;
+    if (baseInspectionId != null && baseInspectionKnownEmpty) throw const FormatException('Ambiguous inspection base.');
+    final catalogue = json['expected_requirement_catalogue'];
+    if (catalogue != null) {
+      if (catalogue is! Map || catalogue['version'] != 1 || catalogue['requirements'] is! List) {
+        throw const FormatException('Invalid saved catalogue.');
+      }
+      _inspectionId(catalogue['business_type_id']);
+      if (!['sp','large'].contains(catalogue['permit_size'])) throw const FormatException('Invalid saved size.');
+      final ids = <int>{};
+      for (final row in catalogue['requirements'] as List) {
+        if (row is! List || row.length != 3 || row[1] is! String || row[2] is! bool ||
+            !ids.add(_inspectionId(row[0]))) throw const FormatException('Invalid catalogue row.');
+      }
+    }
+    expectedRequirementCatalogue = _freezeInspectionJson(catalogue) as Map<String, dynamic>?;
+    nextDueDate = json['next_due_date'] as String? ?? '';
+    inspectorName = json['inspector_name'] as String? ?? '';
+    findings = _inspectionString(json['findings']); remarks = _inspectionString(json['remarks']);
+    final rowIds = <int>{};
+    checklistItems = List.unmodifiable((json['checklist_items'] as List).map((raw) {
+      if (raw is! Map || raw['is_complied'] is! bool) throw const FormatException('Invalid saved observation.');
+      final rowId = _inspectionId(raw['id']);
+      if (!rowIds.add(rowId)) throw const FormatException('Duplicate saved row identity.');
+      return InspectionChecklistDraft(_inspectionString(raw['requirement_name']), raw['is_complied'] as bool,
+          id: rowId, notes: _inspectionString(raw['notes']));
+    }));
+  }
+  late final int id, establishmentId;
+  late final bool isDraft, baseInspectionKnownEmpty;
+  late final int? baseInspectionId;
+  late final String status, inspectionDate, createdAt, nextDueDate, inspectorName, findings, remarks;
+  late final String? finalizedAt;
+  late final Map<String, dynamic>? expectedRequirementCatalogue;
+  late final List<InspectionChecklistDraft> checklistItems;
+  bool get baseKnown => baseInspectionId != null || baseInspectionKnownEmpty;
+}
+
+int compareFinalizedSanitationInspections(SanitationInspectionRecord a, SanitationInspectionRecord b) {
+  final date = b.inspectionDate.compareTo(a.inspectionDate);
+  if (date != 0) return date;
+  final time = DateTime.parse(b.finalizedAt ?? b.createdAt).compareTo(DateTime.parse(a.finalizedAt ?? a.createdAt));
+  return time != 0 ? time : b.id.compareTo(a.id);
 }

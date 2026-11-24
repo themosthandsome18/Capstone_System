@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'sanitation_inspection_drafts_api_test.dart' show savedInspection;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -7,16 +8,21 @@ import 'package:http/testing.dart';
 import 'package:mauban_mobile_app/main.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'sanitation_inspection_checklist_test.dart'
-    show bootstrapWith, fishballCart, chooseStatus;
+    show bootstrapWith, fishballCart;
 
 // Only the new requirements boundary is stubbed; identity and submission still
 // exercise the original authenticated HTTP helpers and existing assertions.
 class IdentityRequirementsApi extends TourismApi {
   @override
-  Future<InspectionRequirementsResult> fetchInspectionRequirements(int id, {String? expectedSessionToken}) async =>
-    InspectionRequirementsResult.loaded(InspectionRequirementsContext.fromResponses(
-      id, {'id': id, 'business_type': 24, 'permit_size': 'sp'}, [{'id': 24, 'requirements': []}]));
+  Future<SanitationRequirementState> fetchSanitationRequirementState(int id,{required String expectedSessionToken}) async =>
+    SanitationRequirementState.fromJson({'establishment_id':id,'base_inspection_id':null,'base_inspection_date':null,'zero_requirements':true,'requirements':[]});
+  @override
+  Future<List<SanitationInspectionRecord>> fetchSanitationInspections(int id,{required String expectedSessionToken}) async => [];
 }
+
+Map<String,dynamic> identityDraft(String name)=>savedInspection(base:null,knownEmpty:true,id:42)
+  ..['establishment']=701..['inspector_name']=name..['checklist_items']=[]
+  ..['expected_requirement_catalogue']={'version':1,'business_type_id':24,'permit_size':'sp','requirements':[]};
 
 const accountA = {
   'id': 1,
@@ -55,8 +61,7 @@ Future<void> form(
 String inspector(WidgetTester tester) =>
     tester.widget<TextField>(find.byType(TextField).first).controller!.text;
 Future<void> submit(WidgetTester tester) async {
-  await chooseStatus(tester, 'good_standing');
-  await tester.tap(find.text('Submit Inspection'));
+  await tester.tap(find.text('Save Draft'));
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 100));
 }
@@ -157,10 +162,7 @@ void main() {
         }
         posts.add(request);
         return http.Response(
-          jsonEncode({
-            'id': 42,
-            'inspector_name': jsonDecode(request.body)['inspector_name'],
-          }),
+          jsonEncode(identityDraft(entry.key)),
           201,
         );
       });
@@ -174,9 +176,9 @@ void main() {
         );
         await submit(tester);
         expect(posts, hasLength(1));
-        expect(jsonDecode(posts.single.body)['inspector_name'], entry.key);
+        expect((jsonDecode(posts.single.body) as Map).containsKey('inspector_name'), isFalse);
         expect(posts.single.headers['Authorization'], 'Token session-A');
-        expect(find.text('Inspector: ${entry.key}'), findsOneWidget);
+        expect(inspector(tester),entry.key);
       }, () => client);
     });
   }
@@ -189,14 +191,14 @@ void main() {
         return http.Response(jsonEncode({'user': accountA}), 200);
       }
       posts.add(r);
-      return http.Response('{"id":42}', 201);
+      return http.Response(jsonEncode(identityDraft('Maria Santos')),201);
     });
     addTearDown(client.close);
     await http.runWithClient(() async {
       await form(tester);
       await submit(tester);
       expect(posts, hasLength(1));
-      expect(jsonDecode(posts.single.body)['inspector_name'], 'Maria Santos');
+      expect((jsonDecode(posts.single.body) as Map).containsKey('inspector_name'), isFalse);
     }, () => client);
   });
   // Exercise the real form and decoder; empty bodies deliberately stay outside
@@ -257,15 +259,15 @@ void main() {
           await form(tester);
           await submit(tester);
           await tester.pump(const Duration(seconds: 1));
-          expect(find.text(unreadable), findsOneWidget);
+          expect(find.textContaining(unreadable), findsOneWidget);
           expect(find.text('Inspection submitted'), findsNothing);
           expect(find.byType(AlertDialog), findsNothing);
           expect(find.byType(SanitationInspectionPage), findsOneWidget);
           expect(posts, hasLength(1));
           expect(posts.single.headers['Authorization'], 'Token session-A');
           expect(
-            jsonDecode(posts.single.body)['inspector_name'],
-            'Maria Santos',
+            (jsonDecode(posts.single.body) as Map).containsKey('inspector_name'),
+            isFalse,
           );
           // Beyond the API timeout as well as the session-watch interval: no
           // implicit resubmission even after the error snackbar has expired.
@@ -320,8 +322,8 @@ void main() {
             if (!identityLookup) {
               expect(posts.single.headers['Authorization'], 'Token session-A');
               expect(
-                jsonDecode(posts.single.body)['inspector_name'],
-                'Maria Santos',
+                (jsonDecode(posts.single.body) as Map).containsKey('inspector_name'),
+                isFalse,
               );
             }
             expect(
@@ -341,7 +343,7 @@ void main() {
     final client = MockClient((r) async {
       if (r.method == 'GET') return pending.future;
       posts.add(r);
-      return http.Response('{"id":42}', 201);
+      return http.Response(jsonEncode(identityDraft('Maria Santos')),201);
     });
     addTearDown(client.close);
     await http.runWithClient(() async {
@@ -364,7 +366,7 @@ void main() {
             : http.Response(jsonEncode({'user': accountA}), 200);
       }
       posts.add(r);
-      return http.Response('{"id":42}', 201);
+      return http.Response(jsonEncode(identityDraft('Maria Santos')),201);
     });
     addTearDown(client.close);
     await http.runWithClient(() async {
@@ -386,7 +388,7 @@ void main() {
           return http.Response(jsonEncode({'user': accountA}), 200);
         }
         posts.add(r);
-        return http.Response('{"id":42}', 201);
+        return http.Response(jsonEncode(identityDraft('Maria Santos')),201);
       });
       addTearDown(client.close);
       await http.runWithClient(() async {
@@ -545,10 +547,7 @@ void main() {
       }
       posts.add(r);
       return http.Response(
-        jsonEncode({
-          'id': 42,
-          'inspector_name': jsonDecode(r.body)['inspector_name'],
-        }),
+        jsonEncode(identityDraft('Ben Reyes')),
         201,
       );
     });
@@ -566,8 +565,8 @@ void main() {
       await submit(tester);
       expect(posts, hasLength(1));
       expect(posts.single.headers['Authorization'], 'Token session-B');
-      expect(jsonDecode(posts.single.body)['inspector_name'], 'Ben Reyes');
-      expect(find.text('Inspector: Ben Reyes'), findsOneWidget);
+      expect((jsonDecode(posts.single.body) as Map).containsKey('inspector_name'), isFalse);
+      expect(inspector(tester),'Ben Reyes');
     }, () => client);
   });
   test('historical name remains a stored snapshot', () {

@@ -359,7 +359,7 @@ void main() {
       'Nov 11, 2026 · 1 day',
       'Synthetic renewal notice',
       'Fixture certificate',
-      'Submitted',
+      'Complied',
     ]) {
       expect(find.text(text), findsOneWidget);
     }

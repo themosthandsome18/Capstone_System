@@ -340,7 +340,7 @@ String sanitationStatusLabel(String value) {
     case 'for_completion':
       return 'For Completion';
     case 'violation':
-      return 'Violation';
+      return 'Non-Compliant';
     case 'no_permit':
       return 'No Permit';
     case 'active':

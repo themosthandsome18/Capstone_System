@@ -11,7 +11,7 @@ const expectedStatuses = <String, (String, Color)>{
   'good_standing': ('Good Standing', Color(0xff28a84a)),
   'upcoming': ('Upcoming', Color(0xffd59b00)),
   'for_completion': ('For Completion', Color(0xffef6c00)),
-  'violation': ('Violation', Color(0xfff44336)),
+  'violation': ('Non-Compliant', Color(0xfff44336)),
   'no_permit': ('No Permit', Color(0xff7b1fa2)),
   'not_yet_inspected': ('Not Yet Inspected', Color(0xff6b7280)),
 };
