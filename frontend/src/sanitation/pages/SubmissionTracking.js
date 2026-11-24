@@ -1,3 +1,4 @@
+import { complianceLabel } from "../utils/complianceLabel";
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -39,7 +40,7 @@ const statusCards = [
     color: "yellow",
   },
   {
-    label: "Violators",
+    label: "Non-Compliant",
     filterValue: "violation",
     countKey: "violators",
     color: "red",
@@ -84,7 +85,7 @@ function SubmissionTracking() {
           item.created_at ||
           "",
         compliance_status: item.compliance_status,
-        compliance_status_label: item.compliance_status_label,
+        compliance_status_label: complianceLabel(item.compliance_status, item.compliance_status_label),
         permit_status_label: item.permit_status_label,
       }));
 
@@ -98,7 +99,7 @@ function SubmissionTracking() {
         item.business_type,
         item.permit_size_label,
         item.barangay,
-        item.compliance_status_label,
+        complianceLabel(item.compliance_status, item.compliance_status_label),
         item.permit_status_label,
       ]
         .join(" ")
@@ -141,7 +142,7 @@ function SubmissionTracking() {
       row.permit_size_label,
       row.barangay,
       row.date_submitted,
-      row.compliance_status_label,
+      complianceLabel(row.compliance_status, row.compliance_status_label),
       row.permit_status_label,
     ]);
 
@@ -283,10 +284,10 @@ function SubmissionTracking() {
                   <td>
                     <span
                       className={`status ${statusClass(
-                        row.compliance_status_label
+                        complianceLabel(row.compliance_status, row.compliance_status_label)
                       )}`}
                     >
-                      {row.compliance_status_label}
+                      {complianceLabel(row.compliance_status, row.compliance_status_label)}
                     </span>
                   </td>
                 </tr>
@@ -340,7 +341,7 @@ function buildLocalSummary(establishments) {
 }
 
 function statusClass(status = "") {
-  return status.toLowerCase().replaceAll(" ", "-");
+  return status.toLowerCase().replaceAll(" ", "-").replaceAll("_", "-").replace("non-compliant", "violation");
 }
 
 function formatSubmittedDate(value) {
@@ -452,7 +453,7 @@ function SubmissionDetailModal({
           <div>
             <span>Compliance Status</span>
             <strong style={{ textTransform: "capitalize" }}>
-              {establishment.compliance_status_label ||
+              {complianceLabel(establishment.compliance_status, establishment.compliance_status_label) ||
                 establishment.compliance_status}
             </strong>
           </div>

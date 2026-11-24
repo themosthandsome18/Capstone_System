@@ -214,7 +214,7 @@ test("existing permit, compliance, renewal indicators, filters and row navigatio
   render(<PermitMonitoring />);
   const row = tableRow();
   expect(within(row).getByText("Conditional")).toHaveClass("permit-status");
-  expect(within(row).getByText("Violation")).toHaveClass("permit-compliance");
+  expect(within(row).getByText("Non-Compliant")).toHaveClass("permit-compliance", "violation");
   expect(screen.getByText("Renewal Due", { selector: "p" })).toBeInTheDocument();
   expect(screen.getByText("Active - Renewal Due", { selector: ".permit-status" })).toBeInTheDocument();
   fireEvent.change(screen.getByRole("combobox"), { target: { value: "conditional" } });

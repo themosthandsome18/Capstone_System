@@ -220,13 +220,13 @@ const statuses = [
   ["good_standing", "Good Standing", "#16a34a"],
   ["upcoming", "Upcoming", "#f59e0b"],
   ["for_completion", "For Completion", "#ea580c"],
-  ["violation", "Violation", "#dc2626"],
+  ["violation", "Non-Compliant", "#dc2626"],
   ["no_permit", "No Permit", "#991b1b"],
 ];
 function fixtures() {
   return ["Daungan", "Lual"].flatMap((barangay, b) => statuses.map(([status], i) => ({
     id: b * 10 + i, business_name: `${barangay}-${status}`, barangay,
-    compliance_status: status, compliance_status_label: statuses[i][1],
+    compliance_status: status, compliance_status_label: status === "violation" ? "Violation" : statuses[i][1],
     // Conflicting permit fields must never override authoritative compliance.
     has_permit: false, permit_status: "expired", latitude: 14.18 + i / 1000, longitude: 121.73 + b / 1000,
   }))).concat({ id: 99, business_name: "Unmapped violation", barangay: "Daungan", compliance_status: "violation", latitude: null, longitude: null });
@@ -300,7 +300,7 @@ test("barangay tooltip reports exact filtered statuses without classifying unins
   }
   expect(tooltip()).toContain("Not Yet Inspected: 1");
   expect(tooltip()).toContain("Good Standing: 1");
-  expect(tooltip()).toContain("Violation: 2");
+  expect(tooltip()).toContain("Non-Compliant: 2");
   fireEvent.change(screen.getByLabelText("Status:"), {target:{value:"violation"}});
   expect(tooltip()).toContain("Total Records: 2");
   expect(tooltip()).toContain("Good Standing: 0");

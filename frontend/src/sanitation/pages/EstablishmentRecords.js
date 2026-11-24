@@ -1,3 +1,4 @@
+import { complianceLabel } from "../utils/complianceLabel";
 import { applySitioPayload, useRecordSession } from "../components/SitioField";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -218,7 +219,7 @@ function EstablishmentRecords() {
         item.barangay,
         item.address,
         item.permit_number,
-        item.compliance_status_label,
+        complianceLabel(item.compliance_status, item.compliance_status_label),
       ]
         .join(" ")
         .toLowerCase();
@@ -552,7 +553,7 @@ function EstablishmentRecords() {
       item.address,
       item.contact_number,
       item.permit_status_label,
-      item.compliance_status_label,
+      complianceLabel(item.compliance_status, item.compliance_status_label),
       item.remarks,
       item.business_type_name,
     ]);
@@ -724,10 +725,10 @@ function EstablishmentRecords() {
                     <td style={{ textAlign: "center" }}>
                       <span
                         className={`status-pill ${statusClass(
-                          item.compliance_status_label
+                          complianceLabel(item.compliance_status, item.compliance_status_label)
                         )}`}
                       >
-                        {item.compliance_status_label}
+                        {complianceLabel(item.compliance_status, item.compliance_status_label)}
                       </span>
                     </td>
                     <td style={{ textAlign: "center" }}>
@@ -1179,7 +1180,7 @@ function EstablishmentDetailModal({
         <div className="establishment-detail-grid">
           <InfoTile
             label="Compliance Status"
-            value={establishment.compliance_status_label || establishment.compliance_status}
+            value={complianceLabel(establishment.compliance_status, establishment.compliance_status_label) || establishment.compliance_status}
           />
           <InfoTile label="Open Complaints" value={openComplaints} />
         </div>
@@ -1227,7 +1228,7 @@ function InfoTile({ label, value }) {
 }
 
 function statusClass(status = "") {
-  return status.toLowerCase().replaceAll(" ", "-");
+  return status.toLowerCase().replaceAll(" ", "-").replaceAll("_", "-").replace("non-compliant", "violation");
 }
 
 /**
@@ -1558,7 +1559,7 @@ ${trackingCodeSectionHtml(slip, {
             establishment.permit_status_label || establishment.permit_status
           )}</strong></div>
           <div class="box"><span>Compliance Status</span><strong>${escapeHtml(
-            establishment.compliance_status_label
+            complianceLabel(establishment.compliance_status, establishment.compliance_status_label)
           )}</strong></div>
           <div class="box"><span>Contact Number</span><strong>${escapeHtml(
             establishment.contact_number || "Not recorded"

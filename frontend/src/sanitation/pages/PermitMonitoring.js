@@ -1,3 +1,4 @@
+import { complianceLabel } from "../utils/complianceLabel";
 import { useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -168,7 +169,7 @@ function PermitMonitoring() {
         row.permit_number,
         row.barangay,
         row.permit_status_label,
-        row.compliance_status_label,
+        complianceLabel(row.compliance_status, row.compliance_status_label),
       ]
         .join(" ")
         .toLowerCase();
@@ -417,10 +418,10 @@ function PermitMonitoring() {
                     <td>
                       <span
                         className={`permit-compliance ${complianceClass(
-                          row.compliance_status_label
+                          complianceLabel(row.compliance_status, row.compliance_status_label)
                         )}`}
                       >
-                        {row.compliance_status_label}
+                        {complianceLabel(row.compliance_status, row.compliance_status_label)}
                       </span>
                     </td>
                     <td>
@@ -522,7 +523,7 @@ function permitClass(status = "") {
 }
 
 function complianceClass(status = "") {
-  return status.toLowerCase().replaceAll(" ", "-");
+  return status.toLowerCase().replaceAll(" ", "-").replaceAll("_", "-").replace("non-compliant", "violation");
 }
 
 function formatDate(value) {

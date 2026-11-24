@@ -66,7 +66,7 @@ const sanitationTitleMap = {
   monitored_establishments: "Monitored Establishments Summary",
   compliance_rate: "Sanitation Compliance Rate",
   largest_business_type: "Monitored Establishments by Business Type",
-  violation_business_type: "Sanitation Violations by Business Type",
+  violation_business_type: "Non-Compliant Establishments by Business Type",
   requirements_queue: "Pending Requirements & Queue Status",
   permit_gap: "Permit Status & Missing Records",
   barangay_risk: "Sanitation Concerns by Barangay",
@@ -259,7 +259,7 @@ function SanitaryReportAnalytics() {
       "Good Standing",
       "Upcoming",
       "For Completion",
-      "Violators",
+      "Non-Compliant",
       "No Permit",
     ];
 
@@ -701,7 +701,7 @@ function SanitaryReportAnalytics() {
               />
 
               <MiniSummary
-                label="Violators"
+                label="Non-Compliant"
                 value={summary.violators || 0}
                 color="red"
                 icon={<FiAlertTriangle />}
@@ -758,7 +758,7 @@ function SanitaryReportAnalytics() {
               }
             >
               <option value="total">Highest Total Establishments</option>
-              <option value="violators">Most Violations / Needs Attention</option>
+              <option value="violators">Most Non-Compliant / Needs Attention</option>
               <option value="withoutPermit">Most Without Permit</option>
               <option value="withPermit">Most With Permit</option>
               <option value="goodStanding">Most in Good Standing</option>
@@ -867,9 +867,9 @@ function SanitaryReportAnalytics() {
                 <th
                   className={`sortable-th ${sortConfig.key === "violators" ? "active-sort" : ""}`}
                   onClick={() => handleSort("violators")}
-                  title="Click to sort by Violators"
+                  title="Click to sort by Non-Compliant"
                 >
-                  Violators
+                  Non-Compliant
                   <span className="sort-indicator">
                     {sortConfig.key === "violators" ? (sortConfig.direction === "asc" ? "▲" : "▼") : "⇅"}
                   </span>
@@ -1060,7 +1060,7 @@ function buildTypeChartData(byType) {
         barThickness: 16,
       },
       {
-        label: "Violators",
+        label: "Non-Compliant",
         data: byType.map((item) => item.violators || 0),
         backgroundColor: "#ef2222",
         borderRadius: 6,

@@ -1,3 +1,4 @@
+import { complianceLabel } from "../utils/complianceLabel";
 import {
   FiAlertTriangle,
   FiCheckCircle,
@@ -101,7 +102,7 @@ function SanitationDashboard() {
         />
 
         <StatCard
-          title="Violators"
+          title="Non-Compliant"
           value={summary.violators || 0}
           note="Action needed"
           icon={<FiAlertTriangle />}
@@ -201,7 +202,7 @@ function SanitationDashboard() {
               Upcoming ({distribution.upcoming || 0})
             </span>
             <span className="violation">
-              Violation ({distribution.violation || 0})
+              Non-Compliant ({distribution.violation || 0})
             </span>
           </div>
         </section>
@@ -287,8 +288,8 @@ function SanitationDashboard() {
               initials={getInitials(item.business_name)}
               name={item.business_name}
               detail={`${item.business_type_name} | ${item.permit_size_label} | ${item.barangay}`}
-              status={item.compliance_status_label}
-              type={activityType(item.compliance_status_label)}
+              status={complianceLabel(item.compliance_status, item.compliance_status_label)}
+              type={activityType(complianceLabel(item.compliance_status, item.compliance_status_label))}
             />
           ))
         ) : (
@@ -470,7 +471,7 @@ function buildDashboardActionSummary(summary, alerts, barangaySummary) {
     {
       label: "Immediate Action",
       value: (summary.violators || 0) + (summary.forCompletion || 0),
-      note: "Violations and incomplete requirements",
+      note: "Non-compliance and incomplete requirements",
       tone: "danger",
       icon: <FiAlertTriangle />,
     },
@@ -640,8 +641,9 @@ function getInitials(name = "") {
 function activityType(status = "") {
   const normalized = status.toLowerCase();
 
+  if (normalized.includes("not yet inspected")) return "neutral";
   if (normalized.includes("good")) return "good";
-  if (normalized.includes("violation")) return "violation";
+  if (normalized.includes("violation") || normalized.includes("non-compliant")) return "violation";
   if (normalized.includes("upcoming")) return "upcoming";
   if (normalized.includes("completion")) return "completion";
   if (normalized.includes("permit")) return "violation";

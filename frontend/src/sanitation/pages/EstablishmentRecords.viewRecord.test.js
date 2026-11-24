@@ -44,6 +44,7 @@ test("?establishment=<id> opens that establishment's existing detail view", asyn
   await act(async () => {}); // let the detail view's photo loader settle
   expect(screen.getByRole("dialog", { name: "Synthetic Cove Est establishment details" })).toBeInTheDocument();
   expect(screen.queryByRole("dialog", { name: "Synthetic Other Est establishment details" })).not.toBeInTheDocument();
+  expect(screen.getByRole("dialog")).toHaveTextContent("Non-Compliant");
 });
 
 test("an unknown id opens nothing and the page works as before", () => {

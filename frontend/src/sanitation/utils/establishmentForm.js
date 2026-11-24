@@ -87,7 +87,7 @@ export const statusOptions = [
   { value: "good_standing", label: "Good Standing" },
   { value: "upcoming", label: "Upcoming" },
   { value: "for_completion", label: "For Completion" },
-  { value: "violation", label: "Violation" },
+  { value: "violation", label: "Non-Compliant" },
   { value: "no_permit", label: "No Permit" },
 ];
 

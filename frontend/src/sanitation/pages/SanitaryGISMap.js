@@ -1,3 +1,4 @@
+import { complianceLabel } from "../utils/complianceLabel";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import {
@@ -87,7 +88,7 @@ const establishmentStatusFilters = [
   { value: "good_standing", label: "Good Standing" },
   { value: "upcoming", label: "Upcoming" },
   { value: "for_completion", label: "For Completion" },
-  { value: "violation", label: "Violation" },
+  { value: "violation", label: "Non-Compliant" },
   { value: "no_permit", label: "No Permit" },
 ];
 
