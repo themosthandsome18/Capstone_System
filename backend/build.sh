@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Exit on error
-set -o errexit
+set -euo pipefail
 
+# Validate explicit modes before installing or importing Django. Never infer a
+# migration authorization from DEBUG, a request header, or a normal deployment.
+python -B cutover_wsgi.py check-build
 pip install -r requirements.txt
-python manage.py collectstatic --no-input
-python manage.py migrate
+python -B cutover_wsgi.py build
