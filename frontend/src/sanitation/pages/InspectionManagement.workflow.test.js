@@ -31,12 +31,19 @@ async function open() {
   return document.querySelector(".inspection-modal");
 }
 
+function observationField(modal, label) {
+  if (!within(modal).queryByRole("textbox", { name: label })) {
+    fireEvent.click(within(modal).getByRole("button", { name: new RegExp(`^(Add|Edit) note for ${label}$`) }));
+  }
+  return within(modal).getByRole("textbox", { name: label });
+}
+
 describe("exact observation text", () => {
   const findings = "  First line\n\tSecond line  \n  ";
   const remarks = "\n  Follow up\nKeep these spaces.  ";
   function enter(modal, first = findings, second = remarks) {
-    fireEvent.change(within(modal).getByRole("textbox", { name: "Remarks / Findings" }), { target: { value: first } });
-    fireEvent.change(within(modal).getByRole("textbox", { name: "Follow-up Remarks" }), { target: { value: second } });
+    fireEvent.change(observationField(modal, "General Findings"), { target: { value: first } });
+    fireEvent.change(observationField(modal, "Follow-up Instructions"), { target: { value: second } });
   }
   test("new draft and subsequent finalization send exact multiline observations", async () => {
     const modal = await open(); enter(modal);
@@ -54,8 +61,8 @@ describe("exact observation text", () => {
   test("resumed observations retain exact text when saving unchanged", async () => {
     mockCtx.inspections = [{ ...draft, findings, remarks }];
     const modal = await open();
-    expect(within(modal).getByRole("textbox", { name: "Remarks / Findings" })).toHaveValue(findings);
-    expect(within(modal).getByRole("textbox", { name: "Follow-up Remarks" })).toHaveValue(remarks);
+    expect(observationField(modal, "General Findings")).toHaveValue(findings);
+    expect(observationField(modal, "Follow-up Instructions")).toHaveValue(remarks);
     fireEvent.click(screen.getByText("Save Draft"));
     await waitFor(() => expect(mockCtx.updateInspection).toHaveBeenCalledTimes(1));
     expect(mockCtx.updateInspection.mock.calls[0][1]).toMatchObject({ findings, remarks });
@@ -66,11 +73,125 @@ describe("exact observation text", () => {
     const modal = await open(); enter(modal);
     fireEvent.click(screen.getByText("Submit Inspection"));
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(/retained|preserved/i));
-    expect(within(modal).getByRole("textbox", { name: "Remarks / Findings" })).toHaveValue(findings);
-    expect(within(modal).getByRole("textbox", { name: "Follow-up Remarks" })).toHaveValue(remarks);
+    expect(within(modal).getByRole("textbox", { name: "General Findings" })).toHaveValue(findings);
+    expect(within(modal).getByRole("textbox", { name: "Follow-up Instructions" })).toHaveValue(remarks);
     expect(mockCtx.updateInspection.mock.calls[0][1]).toMatchObject({ findings, remarks });
     expect(screen.getByText("Submit Inspection")).toBeDisabled();
     expect(fetchSanitationRequirementState).not.toHaveBeenCalled();
+  });
+});
+
+describe("compact inspection observations", () => {
+  const findings = "  Findings\n\tExact second line  \n  ";
+  const remarks = "\n  Instructions\nKeep the ending.  ";
+  const toggle = (modal, action, label) => within(modal).getByRole("button", { name: `${action} note for ${label}` });
+  test("empty observations start collapsed in one named section", async () => {
+    const modal = await open();
+    const section = within(modal).getByRole("region", { name: "Inspection Observations" });
+    expect(within(section).queryByRole("textbox")).toBeNull();
+    for (const label of ["General Findings", "Follow-up Instructions"]) {
+      const button = toggle(modal, "Add", label);
+      expect(button).toHaveAttribute("aria-expanded", "false");
+      expect(document.getElementById(button.getAttribute("aria-controls"))).not.toBeVisible();
+    }
+    expect(toggle(modal, "Add", "General Findings").getAttribute("aria-controls"))
+      .not.toBe(toggle(modal, "Add", "Follow-up Instructions").getAttribute("aria-controls"));
+  });
+  test("independent toggles retain whitespace-only text without requests or checklist changes", async () => {
+    const modal = await open();
+    const before = within(modal).getByRole("checkbox").checked;
+    const percentage = modal.querySelector(".inspection-checklist-title span").textContent;
+    fireEvent.click(toggle(modal, "Add", "General Findings"));
+    fireEvent.change(within(modal).getByRole("textbox", { name: "General Findings" }), { target: { value: " \n\t  " } });
+    fireEvent.click(toggle(modal, "Hide", "General Findings"));
+    expect(toggle(modal, "Add", "Follow-up Instructions")).toHaveAttribute("aria-expanded", "false");
+    expect(within(modal).getByText("Has note")).toBeVisible();
+    fireEvent.click(toggle(modal, "Edit", "General Findings"));
+    expect(within(modal).getByRole("textbox", { name: "General Findings" })).toHaveValue(" \n\t  ");
+    expect(within(modal).getByRole("checkbox").checked).toBe(before);
+    expect(modal.querySelector(".inspection-checklist-title span").textContent).toBe(percentage);
+    expect(mockCtx.createInspection).not.toHaveBeenCalled();
+    expect(mockCtx.updateInspection).not.toHaveBeenCalled();
+    expect(fetchSanitationRequirementState).toHaveBeenCalledTimes(1);
+  });
+  test("saved observations are discoverable while collapsed and submit exact separate values", async () => {
+    mockCtx.inspections = [{ ...draft, findings, remarks }];
+    const modal = await open();
+    expect(within(modal).getByRole("region", { name: "Inspection Observations" })).toHaveTextContent("Has note");
+    expect(toggle(modal, "Edit", "General Findings")).toHaveAttribute("aria-expanded", "false");
+    expect(toggle(modal, "Edit", "Follow-up Instructions")).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(screen.getByText("Save Draft"));
+    await waitFor(() => expect(mockCtx.updateInspection).toHaveBeenCalledTimes(1));
+    expect(mockCtx.updateInspection.mock.calls[0][1]).toMatchObject({ findings, remarks });
+    expect(fetchSanitationRequirementState).not.toHaveBeenCalled();
+  });
+  test.each(["inspection_state_changed", "requirements_changed"])("%s retains collapsed unsaved observations", async code => {
+    mockCtx.inspections = [draft];
+    mockCtx.updateInspection.mockRejectedValue({ status: 409, details: { code, detail: "Synthetic conflict" } });
+    const modal = await open();
+    for (const [label, value] of [["General Findings", findings], ["Follow-up Instructions", remarks]]) {
+      fireEvent.click(toggle(modal, "Add", label));
+      fireEvent.change(within(modal).getByRole("textbox", { name: label }), { target: { value } });
+      fireEvent.click(toggle(modal, "Hide", label));
+    }
+    fireEvent.click(screen.getByText("Submit Inspection"));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(/retained|preserved/i));
+    for (const [label, value] of [["General Findings", findings], ["Follow-up Instructions", remarks]]) {
+      expect(toggle(modal, "Edit", label)).toHaveAttribute("aria-expanded", "false");
+      expect(within(modal).queryByRole("textbox", { name: label })).toBeNull();
+      fireEvent.click(toggle(modal, "Edit", label));
+      expect(within(modal).getByRole("textbox", { name: label })).toHaveValue(value);
+    }
+    expect(mockCtx.updateInspection.mock.calls[0][1]).toMatchObject({ findings, remarks });
+    expect(screen.getByText("Submit Inspection")).toBeDisabled();
+  });
+  test("closing and resuming a draft resets visibility without clearing saved text", async () => {
+    mockCtx.inspections = [{ ...draft, findings, remarks }];
+    const modal = await open();
+    fireEvent.click(toggle(modal, "Edit", "General Findings"));
+    fireEvent.click(within(modal).getByRole("button", { name: "Close inspection form" }));
+    fireEvent.click(screen.getByLabelText("Conduct inspection for Synthetic resort"));
+    const resumed = document.querySelector(".inspection-modal");
+    expect(toggle(resumed, "Edit", "General Findings")).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(toggle(resumed, "Edit", "General Findings"));
+    expect(within(resumed).getByRole("textbox", { name: "General Findings" })).toHaveValue(findings);
+    fireEvent.click(screen.getByText("Start a separate new inspection"));
+    await waitFor(() => expect(fetchSanitationRequirementState).toHaveBeenCalledTimes(1));
+    const next = document.querySelector(".inspection-modal");
+    expect(toggle(next, "Add", "General Findings")).toHaveAttribute("aria-expanded", "false");
+    expect(mockCtx.inspections[0]).toMatchObject({ findings, remarks });
+  });
+  test("collapsed new observations survive draft capture and finalization", async () => {
+    const modal = await open();
+    fireEvent.change(observationField(modal, "General Findings"), { target: { value: findings } });
+    fireEvent.change(observationField(modal, "Follow-up Instructions"), { target: { value: remarks } });
+    fireEvent.click(toggle(modal, "Hide", "General Findings"));
+    fireEvent.click(toggle(modal, "Hide", "Follow-up Instructions"));
+    fireEvent.click(screen.getByText("Submit Inspection"));
+    await waitFor(() => expect(mockCtx.updateInspection).toHaveBeenCalledTimes(1));
+    expect(mockCtx.createInspection.mock.calls[0][0]).toMatchObject({ findings, remarks, is_draft: true });
+    expect(mockCtx.updateInspection.mock.calls[0][1]).toMatchObject({ findings, remarks, is_draft: false });
+    expect(mockCtx.updateInspection.mock.calls[0][1]).not.toHaveProperty("status_after_inspection");
+    expect(screen.getByRole("status")).toHaveTextContent("Good Standing");
+  });
+  test("switching establishments resets both editors and keeps each draft's exact observations", async () => {
+    mockCtx.establishments = [establishment, { ...establishment, id: 2, business_name: "Other resort" }];
+    mockCtx.inspections = [{ ...draft, findings, remarks }, { ...draft, id: 20, establishment: 2,
+      findings: "  Other findings\n  ", remarks: "Other instructions" }];
+    const modal = await open();
+    const first = toggle(modal, "Edit", "General Findings").getAttribute("aria-controls");
+    fireEvent.click(toggle(modal, "Edit", "General Findings"));
+    fireEvent.click(toggle(modal, "Edit", "Follow-up Instructions"));
+    fireEvent.click(within(modal).getByRole("button", { name: "Close inspection form" }));
+    fireEvent.click(screen.getByLabelText("Conduct inspection for Other resort"));
+    const other = document.querySelector(".inspection-modal");
+    expect(toggle(other, "Edit", "General Findings")).toHaveAttribute("aria-expanded", "false");
+    expect(toggle(other, "Edit", "Follow-up Instructions")).toHaveAttribute("aria-expanded", "false");
+    expect(toggle(other, "Edit", "General Findings").getAttribute("aria-controls")).not.toBe(first);
+    expect(observationField(other, "General Findings")).toHaveValue("  Other findings\n  ");
+    expect(observationField(other, "Follow-up Instructions")).toHaveValue("Other instructions");
+    expect(mockCtx.inspections[0]).toMatchObject({ findings, remarks });
+    expect(mockCtx.updateInspection).not.toHaveBeenCalled();
   });
 });
 test("new form loads authoritative ticks, without importing old notes or manual status", async () => {

@@ -812,6 +812,31 @@ function RequirementChecklistRow({ item, position, disabled, onCheck, onNoteChan
   );
 }
 
+function ObservationNote({ label, value, disabled, onChange }) {
+  const [expanded, setExpanded] = useState(false);
+  const id = useId();
+  const hasNote = value.length > 0;
+  const action = expanded ? "Hide note" : hasNote ? "Edit note" : "Add note";
+
+  return (
+    <div className="inspection-observation-note">
+      <div className="inspection-check-row-header">
+        <span id={`${id}-label`} className="inspection-observation-label">{label}</span>
+        <div className="inspection-note-actions">
+          {hasNote ? <span className="inspection-note-indicator">Has note</span> : null}
+          <button type="button" className="inspection-note-toggle" disabled={disabled}
+            aria-label={`${action} for ${label}`} aria-expanded={expanded}
+            aria-controls={`${id}-panel`} onClick={() => setExpanded(current => !current)}>{action}</button>
+        </div>
+      </div>
+      <div id={`${id}-panel`} className="inspection-note-panel" hidden={!expanded}>
+        <textarea aria-labelledby={`${id}-label`} value={value} disabled={disabled}
+          onChange={event => onChange(event.target.value)} />
+      </div>
+    </div>
+  );
+}
+
 function InspectionFormModal({
   establishment,
   businessTypes,
@@ -868,6 +893,7 @@ function InspectionFormModal({
   );
   const [findings, setFindings] = useState(draft?.findings || "");
   const [remarks, setRemarks] = useState(draft?.remarks || "");
+  const observationsId = useId();
   const initialChecks = (() => {
     // The saved draft is its own evidence, including an intentionally empty
     // checklist. Never replace it with today's catalogue or merge same-name
@@ -1124,25 +1150,11 @@ function InspectionFormModal({
           )}
         </div>
 
-        <label className="inspection-textarea">
-          <span>Remarks / Findings</span>
-          <textarea
-            placeholder="Notes on observed conditions, violations, or follow-up actions..."
-            value={findings}
-            disabled={saving}
-            onChange={(event) => setFindings(event.target.value)}
-          />
-        </label>
-
-        <label className="inspection-textarea inspection-remarks-field">
-          <span>Follow-up Remarks</span>
-          <textarea
-            placeholder="Optional follow-up remarks..."
-            value={remarks}
-            disabled={saving}
-            onChange={(event) => setRemarks(event.target.value)}
-          />
-        </label>
+        <section className="inspection-observations" aria-labelledby={observationsId}>
+          <h3 id={observationsId}>Inspection Observations</h3>
+          <ObservationNote label="General Findings" value={findings} disabled={saving} onChange={setFindings} />
+          <ObservationNote label="Follow-up Instructions" value={remarks} disabled={saving} onChange={setRemarks} />
+        </section>
 
         <div className="photo-upload-title">
           <FiCamera />
