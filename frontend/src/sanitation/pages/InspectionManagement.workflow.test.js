@@ -18,7 +18,7 @@ const draft = { id: 10, establishment: 1, is_draft: true, base_inspection_id: 8,
 const mockCtx = { establishments: [establishment], businessTypes: [{ id: 2, requirements: [{ id: 3, requirement_name: "Recorded requirement", permit_size: "sp" }] }],
   inspections: [], loading: false, createInspection: jest.fn(), updateInspection: jest.fn() };
 beforeEach(() => {
-  jest.clearAllMocks(); mockCtx.inspections = [];
+  jest.clearAllMocks(); mockCtx.inspections = []; mockCtx.establishments = [establishment];
   fetchSanitationRequirementState.mockResolvedValue(state);
   mockCtx.createInspection.mockImplementation(async payload => ({ ...draft, ...payload,
     checklist_items: payload.checklist_items.map((row, index) => ({ ...row, id: 11 + index })), expected_requirement_catalogue: snapshot }));
@@ -64,7 +64,10 @@ test("server stored violation result is presented as Non-Compliant, without chan
 });
 test("resumed draft preserves original base, exact rows and notes without fetching a new base", async () => {
   mockCtx.inspections = [draft]; const modal = await open();
+  expect(within(modal).queryByRole("textbox", { name: /note/i })).toBeNull();
+  fireEvent.click(within(modal).getByRole("button", { name: /Edit note for Recorded requirement/ }));
   expect(within(modal).getByDisplayValue("Retained note")).toBeTruthy();
+  fireEvent.click(within(modal).getByRole("button", { name: /Hide note for Recorded requirement/ }));
   fireEvent.click(screen.getByText("Save Draft"));
   await waitFor(() => expect(mockCtx.updateInspection).toHaveBeenCalled());
   expect(mockCtx.updateInspection.mock.calls[0][1]).toMatchObject({ base_inspection_id: 8, checklist_items: draft.checklist_items });
@@ -93,10 +96,18 @@ test("starting a separate inspection preserves the stale draft and explicitly lo
 test.each(["inspection_state_changed", "requirements_changed"])("%s keeps entered evidence and blocks blind retries", async code => {
   mockCtx.inspections = [draft];
   mockCtx.updateInspection.mockRejectedValue({ status: 409, details: { code, detail: "Synthetic conflict" } });
-  const modal = await open(); fireEvent.change(within(modal).getByDisplayValue("Retained note"), { target: { value: "Unsaved evidence" } });
+  const modal = await open();
+  fireEvent.click(within(modal).getByRole("button", { name: /Edit note for Recorded requirement/ }));
+  fireEvent.change(within(modal).getByDisplayValue("Retained note"), { target: { value: "Unsaved evidence" } });
+  fireEvent.click(within(modal).getByRole("button", { name: /Hide note for Recorded requirement/ }));
   fireEvent.click(screen.getByText("Submit Inspection"));
   await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(/retained|preserved/i));
   expect(screen.getByDisplayValue("Unsaved evidence")).toBeTruthy();
+  expect(within(modal).queryByRole("textbox", { name: /note/i })).toBeNull();
+  expect(within(modal).getByText("Has note")).toBeVisible();
+  expect(mockCtx.updateInspection.mock.calls[0][1].checklist_items[0].notes).toBe("Unsaved evidence");
+  fireEvent.click(within(modal).getByRole("button", { name: /Edit note for Recorded requirement/ }));
+  expect(within(modal).getByRole("textbox", { name: /Note Recorded requirement/ })).toHaveValue("Unsaved evidence");
   expect(screen.getByText("Submit Inspection")).toBeDisabled();
   expect(fetchSanitationRequirementState).not.toHaveBeenCalled();
 });
@@ -113,6 +124,126 @@ test("zero requirements permits a draft but never finalization", async () => {
   await open();
   await waitFor(() => expect(screen.getByText("Submit Inspection")).toBeDisabled());
   expect(screen.getByText("Save Draft")).not.toBeDisabled();
+});
+
+describe("compact requirement notes", () => {
+  test("switching establishments and explicit drafts resets editors with the same requirement name", async () => {
+    mockCtx.establishments = [establishment, { ...establishment, id: 2, business_name: "Other resort" }];
+    mockCtx.inspections = [draft, { ...draft, id: 20, establishment: 2,
+      checklist_items: [{ ...draft.checklist_items[0], id: 21, notes: "Other draft note" }] }];
+    const modal = await open();
+    const first = within(modal).getByRole("button", { name: /Edit note for Recorded requirement/ });
+    fireEvent.click(first);
+    expect(first).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(within(modal).getByRole("button", { name: "Close inspection form" }));
+    fireEvent.click(screen.getByLabelText("Conduct inspection for Other resort"));
+    const other = document.querySelector(".inspection-modal");
+    const second = within(other).getByRole("button", { name: /Edit note for Recorded requirement/ });
+    expect(second).toHaveAttribute("aria-expanded", "false");
+    expect(second.getAttribute("aria-controls")).not.toBe(first.getAttribute("aria-controls"));
+    fireEvent.click(second);
+    expect(within(other).getByRole("textbox", { name: /Note Recorded requirement/ })).toHaveValue("Other draft note");
+    expect(mockCtx.updateInspection).not.toHaveBeenCalled();
+  });
+
+  test("closing and resuming a saved draft resets expansion without losing the saved note", async () => {
+    mockCtx.inspections = [draft]; const modal = await open();
+    fireEvent.click(within(modal).getByRole("button", { name: /Edit note for Recorded requirement/ }));
+    fireEvent.click(within(modal).getByRole("button", { name: "Close inspection form" }));
+    fireEvent.click(screen.getByLabelText("Conduct inspection for Synthetic resort"));
+    const resumed = document.querySelector(".inspection-modal");
+    expect(within(resumed).queryByRole("textbox", { name: /note/i })).toBeNull();
+    const toggle = within(resumed).getByRole("button", { name: /Edit note for Recorded requirement/ });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(toggle);
+    expect(within(resumed).getByRole("textbox", { name: /Note Recorded requirement/ })).toHaveValue("Retained note");
+  });
+
+  test("empty notes start collapsed and toggling never changes checks, percentage or requests", async () => {
+    const modal = await open();
+    expect(within(modal).queryByRole("textbox", { name: /note/i })).toBeNull();
+    const button = within(modal).getByRole("button", { name: /Add note for Recorded requirement/ });
+    expect(button).toHaveAttribute("type", "button");
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(button);
+    expect(button).toHaveAttribute("aria-expanded", "true");
+    const note = within(modal).getByRole("textbox", { name: /Note Recorded requirement/ });
+    expect(document.getElementById(button.getAttribute("aria-controls"))).toContainElement(note);
+    fireEvent.change(note, { target: { value: "  Exact note\n second line  " } });
+    fireEvent.click(button);
+    expect(within(modal).queryByRole("textbox", { name: /note/i })).toBeNull();
+    expect(within(modal).getByText("Has note")).toBeVisible();
+    expect(button).toHaveAccessibleName(/Edit note for Recorded requirement/);
+    fireEvent.click(within(modal).getByRole("checkbox"));
+    expect(within(modal).getByText("0% of this checklist checked")).toBeVisible();
+    fireEvent.click(button);
+    expect(within(modal).getByRole("textbox", { name: /Note Recorded requirement/ })).toHaveValue("  Exact note\n second line  ");
+    expect(within(modal).getByRole("checkbox")).not.toBeChecked();
+    expect(fetchSanitationRequirementState).toHaveBeenCalledTimes(1);
+    expect(mockCtx.createInspection).not.toHaveBeenCalled();
+    expect(mockCtx.updateInspection).not.toHaveBeenCalled();
+  });
+
+  test("saved notes remain discoverable and saving while collapsed preserves exact values", async () => {
+    const exact = "  Existing note\n\n second line  ";
+    mockCtx.inspections = [{ ...draft, checklist_items: [{ ...draft.checklist_items[0], notes: exact }] }];
+    const modal = await open();
+    expect(within(modal).queryByRole("textbox", { name: /note/i })).toBeNull();
+    expect(within(modal).getByText("Has note")).toBeVisible();
+    const toggle = within(modal).getByRole("button", { name: /Edit note for Recorded requirement/ });
+    fireEvent.click(toggle);
+    expect(within(modal).getByRole("textbox", { name: /Note Recorded requirement/ })).toHaveValue(exact);
+    fireEvent.click(toggle);
+    fireEvent.click(screen.getByText("Save Draft"));
+    await waitFor(() => expect(mockCtx.updateInspection).toHaveBeenCalledTimes(1));
+    expect(mockCtx.updateInspection.mock.calls[0][1].checklist_items).toEqual([{ ...draft.checklist_items[0], notes: exact }]);
+    expect(fetchSanitationRequirementState).not.toHaveBeenCalled();
+  });
+
+  test("same-name observations have independent editors and retain their saved IDs", async () => {
+    const rows = [{ ...draft.checklist_items[0], notes: "First" }, { ...draft.checklist_items[0], id: 12, notes: "Second" }];
+    mockCtx.inspections = [{ ...draft, checklist_items: rows }];
+    const modal = await open();
+    const toggles = within(modal).getAllByRole("button", { name: /Edit note for Recorded requirement/ });
+    expect(toggles[0].getAttribute("aria-controls")).not.toBe(toggles[1].getAttribute("aria-controls"));
+    fireEvent.click(toggles[0]);
+    fireEvent.change(within(modal).getByRole("textbox", { name: /Note Recorded requirement/ }), { target: { value: "  First changed\n  " } });
+    fireEvent.click(toggles[0]); fireEvent.click(toggles[1]);
+    expect(within(modal).getByRole("textbox", { name: /Note Recorded requirement/ })).toHaveValue("Second");
+    fireEvent.click(toggles[1]); fireEvent.click(screen.getByText("Save Draft"));
+    await waitFor(() => expect(mockCtx.updateInspection).toHaveBeenCalledTimes(1));
+    expect(mockCtx.updateInspection.mock.calls[0][1].checklist_items).toEqual([{ ...rows[0], notes: "  First changed\n  " }, rows[1]]);
+  });
+
+  test("starting separately resets expansion and notes without altering the saved draft", async () => {
+    mockCtx.inspections = [draft]; const modal = await open();
+    fireEvent.click(within(modal).getByRole("button", { name: /Edit note for Recorded requirement/ }));
+    fireEvent.click(screen.getByText("Start a separate new inspection"));
+    await waitFor(() => expect(fetchSanitationRequirementState).toHaveBeenCalledWith(1));
+    const next = document.querySelector(".inspection-modal");
+    expect(within(next).queryByRole("textbox", { name: /note/i })).toBeNull();
+    expect(within(next).getByRole("button", { name: /Add note for Recorded requirement/ })).toHaveAttribute("aria-expanded", "false");
+    expect(mockCtx.inspections[0]).toEqual(draft);
+  });
+
+  test("collapsed new notes survive draft capture and finalization without manual status", async () => {
+    const modal = await open();
+    const toggle = within(modal).getByRole("button", { name: /Add note for Recorded requirement/ });
+    fireEvent.click(toggle);
+    fireEvent.change(within(modal).getByRole("textbox", { name: /Note Recorded requirement/ }), { target: { value: " \n  " } });
+    fireEvent.click(toggle);
+    expect(within(modal).getByText("100% of this checklist checked")).toBeVisible();
+    expect(within(modal).getByText("Has note")).toBeVisible();
+    fireEvent.click(screen.getByText("Submit Inspection"));
+    await waitFor(() => expect(mockCtx.updateInspection).toHaveBeenCalledTimes(1));
+    for (const payload of [mockCtx.createInspection.mock.calls[0][0], mockCtx.updateInspection.mock.calls[0][1]]) {
+      expect(payload.checklist_items[0]).toMatchObject({ notes: " \n  ", is_complied: true });
+      expect(payload).not.toHaveProperty("status_after_inspection");
+      expect(payload.checklist_items[0]).not.toHaveProperty("expanded");
+    }
+    expect(mockCtx.updateInspection.mock.calls[0][1].checklist_items[0].id).toBe(11);
+    expect(screen.getByRole("status")).toHaveTextContent("Good Standing");
+  });
 });
 test("latest finalized selection uses microseconds before IDs and excludes newer drafts", () => {
   const older = { id: 99, establishment: 1, is_draft: false, inspection_date: "2026-01-01", finalized_at: "2026-01-01T00:00:00.123456Z", findings: "OLDER-RECORDED-VISIT" };

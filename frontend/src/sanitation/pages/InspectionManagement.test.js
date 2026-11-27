@@ -99,7 +99,7 @@ async function openInspection(businessName) {
 }
 
 function checklistNames(modal) {
-  return [...modal.querySelectorAll(".inspection-checklist-box .check-row span")].map(
+  return [...modal.querySelectorAll(".inspection-checklist-box .inspection-requirement-name")].map(
     (span) => span.textContent
   );
 }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   FiBell,
@@ -778,6 +778,40 @@ function InspectionDetailModal({ inspection, onClose, onResume }) {
   );
 }
 
+function RequirementChecklistRow({ item, position, disabled, onCheck, onNoteChange }) {
+  const [expanded, setExpanded] = useState(false);
+  const id = useId();
+  const nameId = `${id}-requirement`;
+  const noteId = `${id}-note`;
+  const panelId = `${id}-panel`;
+  const labelId = `${id}-label`;
+  const hasNote = item.notes.length > 0;
+  const action = expanded ? "Hide note" : hasNote ? "Edit note" : "Add note";
+
+  return (
+    <div className={`check-row ${item.is_complied ? "checked" : ""}`}>
+      <div className="inspection-check-row-header">
+        <label className="inspection-requirement-label">
+          <input type="checkbox" checked={item.is_complied} onChange={onCheck} disabled={disabled} />
+          <span id={nameId} className="inspection-requirement-name">{item.requirement_name}</span>
+        </label>
+        <div className="inspection-note-actions">
+          {hasNote ? <span className="inspection-note-indicator">Has note</span> : null}
+          <button type="button" className="inspection-note-toggle" disabled={disabled}
+            aria-label={`${action} for ${item.requirement_name} (item ${position})`}
+            aria-expanded={expanded} aria-controls={panelId}
+            onClick={() => setExpanded(value => !value)}>{action}</button>
+        </div>
+      </div>
+      <div id={panelId} className="inspection-note-panel" hidden={!expanded}>
+        <label id={labelId} htmlFor={noteId}>Note</label>
+        <textarea id={noteId} aria-labelledby={`${labelId} ${nameId}`}
+          value={item.notes} disabled={disabled} onChange={event => onNoteChange(event.target.value)} />
+      </div>
+    </div>
+  );
+}
+
 function InspectionFormModal({
   establishment,
   businessTypes,
@@ -1071,19 +1105,15 @@ function InspectionFormModal({
 
           {checks.length ? (
             checks.map((item, index) => (
-              <div
-                key={`${item.requirement_name}-${index}`}
-                className={`check-row ${item.is_complied ? "checked" : ""}`}
-              >
-                <label><input
-                  type="checkbox"
-                  checked={item.is_complied}
-                  onChange={() => handleCheck(index)}
-                  disabled={saving || loadingRequirements}
-                />
-                <span>{item.requirement_name}</span></label>
-                <label>Item notes: {item.requirement_name}<textarea value={item.notes} disabled={saving} onChange={event => setChecks(current => current.map((row, rowIndex) => rowIndex === index ? { ...row, notes: event.target.value } : row))} /></label>
-              </div>
+              <RequirementChecklistRow
+                key={`${establishment.id}:${draft?.id ?? "new"}:${item.id != null
+                  ? `saved-${item.id}` : requirementState?.requirements[index]?.requirement_id != null
+                    ? `catalogue-${requirementState.requirements[index].requirement_id}` : `legacy-${index}`}`}
+                item={item} position={index + 1} disabled={saving || loadingRequirements}
+                onCheck={() => handleCheck(index)}
+                onNoteChange={notes => setChecks(current => current.map((row, rowIndex) =>
+                  rowIndex === index ? { ...row, notes } : row))}
+              />
             ))
           ) : (
             <p className="inspection-empty">
