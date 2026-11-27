@@ -30,6 +30,49 @@ async function open() {
   await waitFor(() => expect(screen.queryByText("Loading current requirements...")).toBeNull());
   return document.querySelector(".inspection-modal");
 }
+
+describe("exact observation text", () => {
+  const findings = "  First line\n\tSecond line  \n  ";
+  const remarks = "\n  Follow up\nKeep these spaces.  ";
+  function enter(modal, first = findings, second = remarks) {
+    fireEvent.change(within(modal).getByRole("textbox", { name: "Remarks / Findings" }), { target: { value: first } });
+    fireEvent.change(within(modal).getByRole("textbox", { name: "Follow-up Remarks" }), { target: { value: second } });
+  }
+  test("new draft and subsequent finalization send exact multiline observations", async () => {
+    const modal = await open(); enter(modal);
+    fireEvent.click(screen.getByText("Submit Inspection"));
+    await waitFor(() => expect(mockCtx.updateInspection).toHaveBeenCalledTimes(1));
+    expect(mockCtx.createInspection.mock.calls[0][0]).toMatchObject({ findings, remarks });
+    expect(mockCtx.updateInspection.mock.calls[0][1]).toMatchObject({ findings, remarks });
+  });
+  test.each([" \t\n  ", ""])("blank observations retain exact value %j", async text => {
+    const modal = await open(); enter(modal, text, text);
+    fireEvent.click(screen.getByText("Save Draft"));
+    await waitFor(() => expect(mockCtx.createInspection).toHaveBeenCalledTimes(1));
+    expect(mockCtx.createInspection.mock.calls[0][0]).toMatchObject({ findings: text, remarks: text });
+  });
+  test("resumed observations retain exact text when saving unchanged", async () => {
+    mockCtx.inspections = [{ ...draft, findings, remarks }];
+    const modal = await open();
+    expect(within(modal).getByRole("textbox", { name: "Remarks / Findings" })).toHaveValue(findings);
+    expect(within(modal).getByRole("textbox", { name: "Follow-up Remarks" })).toHaveValue(remarks);
+    fireEvent.click(screen.getByText("Save Draft"));
+    await waitFor(() => expect(mockCtx.updateInspection).toHaveBeenCalledTimes(1));
+    expect(mockCtx.updateInspection.mock.calls[0][1]).toMatchObject({ findings, remarks });
+  });
+  test.each(["inspection_state_changed", "requirements_changed"])("%s preserves unsaved observation text", async code => {
+    mockCtx.inspections = [draft];
+    mockCtx.updateInspection.mockRejectedValue({ status: 409, details: { code, detail: "Synthetic conflict" } });
+    const modal = await open(); enter(modal);
+    fireEvent.click(screen.getByText("Submit Inspection"));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(/retained|preserved/i));
+    expect(within(modal).getByRole("textbox", { name: "Remarks / Findings" })).toHaveValue(findings);
+    expect(within(modal).getByRole("textbox", { name: "Follow-up Remarks" })).toHaveValue(remarks);
+    expect(mockCtx.updateInspection.mock.calls[0][1]).toMatchObject({ findings, remarks });
+    expect(screen.getByText("Submit Inspection")).toBeDisabled();
+    expect(fetchSanitationRequirementState).not.toHaveBeenCalled();
+  });
+});
 test("new form loads authoritative ticks, without importing old notes or manual status", async () => {
   const modal = await open();
   await waitFor(() => expect(fetchSanitationRequirementState).toHaveBeenCalledWith(1));

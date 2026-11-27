@@ -1240,6 +1240,12 @@ class SanitaryInspectionCreateSerializer(serializers.ModelSerializer):
         # Computed from the checklist. A status sent by any client is ignored.
         read_only_fields = ["status_after_inspection", "base_inspection_known_empty",
                             "expected_requirement_catalogue"]
+        # Recorded observations retain exact text; omission/blank/null semantics
+        # continue to come from the model fields.
+        extra_kwargs = {
+            "findings": {"trim_whitespace": False},
+            "remarks": {"trim_whitespace": False},
+        }
 
     def validate_establishment(self, value):
         # The first field validated: lock and re-read the establishment before the
