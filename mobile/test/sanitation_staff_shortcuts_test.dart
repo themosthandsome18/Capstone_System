@@ -5,7 +5,6 @@ import 'package:http/testing.dart';
 import 'package:mauban_mobile_app/main.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'sanitation_landing_test.dart' show pumpLanding;
 import 'sanitation_staff_bootstrap_test.dart' show FakeStaffApi, pumpShell;
 
 void expectNoPublicShortcuts() {
@@ -44,19 +43,18 @@ void main() {
     });
   }
 
-  testWidgets('public Verify Permit remains reachable', (tester) async {
-    await pumpLanding(tester);
-    await tester.tap(find.text('Verify a posted permit'));
+  testWidgets('existing permit-verification page remains available independently of landing shortcuts', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: PermitVerificationPage(api: TourismApi())));
     await tester.pumpAndSettle();
     expect(find.byType(PermitVerificationPage), findsOneWidget);
+    expect(find.widgetWithText(AppTextField, 'QR text or permit number'), findsOneWidget);
+    expect(find.text('Verify Permit'), findsWidgets);
   });
 
-  testWidgets('public Track a report opens the existing tracker', (
+  testWidgets('existing report-tracking page remains available independently of landing shortcuts', (
     tester,
   ) async {
-    await pumpLanding(tester);
-    expect(find.text('Track a report'), findsOneWidget);
-    await tester.tap(find.text('Track a report'));
+    await tester.pumpWidget(const MaterialApp(home: ReportTrackerPage(api: TourismApi())));
     await tester.pumpAndSettle();
     expect(find.byType(ReportTrackerPage), findsOneWidget);
     expect(find.widgetWithText(AppTextField, 'Contact number'), findsOneWidget);

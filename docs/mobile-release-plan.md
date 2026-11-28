@@ -115,3 +115,18 @@ Final physical-device login, session restoration, native-keyboard and TalkBack
 acceptance are pending. Installation requires a fresh installed-package/signature/
 version check, preserved backup and confirmation that pending work is saved or
 synchronized. No uninstall, clearing data or forced downgrade.
+
+### Approved UI evidence
+
+- #3A: five RED failures, 79/79 focused regressions GREEN; three retained landing
+  destinations and preserved synthetic permit/report GETs verified. Native
+  shortcuts are removed while underlying features remain. Headless screenshots
+  have a Staff Sign In test-font artifact; physical typography remains unverified.
+- #3B: nine RED failures, 76/76 affected regressions GREEN, final 10/10 focused
+  rerun after a test-only deprecation correction. Default-hidden/reset, exact
+  password/selection preservation, validation, focus and keyboard activation pass.
+  Four baseline analysis style infos remain, with no errors or warnings.
+- Running Flutter web preview passes at 320/360/430px with zero API requests;
+  browser banner/desktop button sizing differs from native. Native widget tests
+  separately cover 48px targets and keyboard insets. No final-product physical
+  acceptance is implied. Existing automatic inspection preview remains included.

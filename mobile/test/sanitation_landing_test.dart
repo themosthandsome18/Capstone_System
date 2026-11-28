@@ -1,8 +1,8 @@
 // The public landing page of the sanitation app.
 //
 // Two services only (Community Report, Establishment Portal), a Staff Sign In
-// pill in the top bar instead of a separate inspector card, a small link to
-// verify a posted permit, and none of the old feature chips.
+// pill in the top bar instead of a separate inspector card. Public native
+// landing shortcuts are omitted; the underlying feature pages remain intact.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mauban_mobile_app/main.dart';
@@ -31,8 +31,8 @@ SanitationBootstrap emptyBootstrap() {
   );
 }
 
-Future<void> pumpLanding(WidgetTester tester) async {
-  tester.view.physicalSize = const Size(1080, 2400);
+Future<void> pumpLanding(WidgetTester tester, {double width = 1080, double height = 2400}) async {
+  tester.view.physicalSize = Size(width, height);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
@@ -108,11 +108,37 @@ void main() {
     expect(find.byType(SanitationOwnerPortalPage), findsOneWidget);
   });
 
-  testWidgets('the verify link opens the permit verification screen', (tester) async {
+  testWidgets('native landing omits the posted-permit shortcut', (tester) async {
     await pumpLanding(tester);
-
-    await tester.tap(find.text('Verify a posted permit'));
-    await tester.pumpAndSettle();
-    expect(find.byType(PermitVerificationPage), findsOneWidget);
+    expect(find.text('Verify a posted permit'), findsNothing);
+    expect(find.byIcon(Icons.qr_code_scanner_outlined), findsNothing);
   });
+
+  testWidgets('native landing omits the report-tracking shortcut', (tester) async {
+    await pumpLanding(tester);
+    expect(find.text('Track a report'), findsNothing);
+    expect(find.byIcon(Icons.manage_search_outlined), findsNothing);
+  });
+
+  for (final width in [320.0, 360.0, 430.0]) {
+    testWidgets('compact landing at ${width.toInt()}px retains services and balanced footer spacing', (tester) async {
+      await pumpLanding(tester, width: width, height: 900);
+      expect(find.text('Community Report'), findsOneWidget);
+      expect(find.text('Establishment Portal'), findsOneWidget);
+      expect(find.text('Staff Sign In'), findsOneWidget);
+      expect(find.text('Verify a posted permit'), findsNothing);
+      expect(find.text('Track a report'), findsNothing);
+      final footer = find.text('Official Mauban LGU e-Service · Sanitary Section');
+      await tester.ensureVisible(footer);
+      await tester.pumpAndSettle();
+      final card = find.ancestor(of: find.text('Establishment Portal'), matching: find.byType(InkWell)).first;
+      final gap = tester.getTopLeft(footer).dy - tester.getBottomLeft(card).dy;
+      expect(gap, inInclusiveRange(20, 28));
+      expect(tester.getRect(card).left, greaterThanOrEqualTo(0));
+      expect(tester.getRect(card).right, lessThanOrEqualTo(width));
+      final staff = find.widgetWithText(OutlinedButton, 'Staff Sign In');
+      expect(tester.getSize(staff).height, greaterThanOrEqualTo(44));
+      expect(tester.takeException(), isNull);
+    });
+  }
 }

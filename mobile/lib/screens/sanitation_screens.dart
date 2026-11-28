@@ -5927,6 +5927,7 @@ class _SanitationAccessGatewayState extends State<SanitationAccessGateway> {
   bool _signedIn = false;
   bool _signingIn = false;
   bool _checkingSavedAuth = true;
+  bool _showStaffPassword = false;
 
   @override
   void initState() {
@@ -6039,8 +6040,10 @@ class _SanitationAccessGatewayState extends State<SanitationAccessGateway> {
                       if (!isWeb)
                         OutlinedButton(
                           onPressed: () {
-                            setState(() => _currentScreen =
-                                SanitationGatewayScreen.staffLogin);
+                            setState(() {
+                              _showStaffPassword = false;
+                              _currentScreen = SanitationGatewayScreen.staffLogin;
+                            });
                           },
                           style: OutlinedButton.styleFrom(
                             minimumSize: const Size(0, 44),
@@ -6087,29 +6090,31 @@ class _SanitationAccessGatewayState extends State<SanitationAccessGateway> {
                     description: 'Check your sanitary permit status.',
                     onTap: _openOwnerPortal,
                   ),
-                  const SizedBox(height: 16),
-                  Center(
-                    child: TextButton.icon(
-                      onPressed: _openPublicPermitVerification,
-                      icon: const Icon(Icons.qr_code_scanner_outlined, size: 18),
-                      label: const Text('Verify a posted permit'),
-                      style: TextButton.styleFrom(
-                        foregroundColor: AppColors.deepGreen,
-                        minimumSize: const Size(0, 44),
+                  if (isWeb) ...[
+                    const SizedBox(height: 16),
+                    Center(
+                      child: TextButton.icon(
+                        onPressed: _openPublicPermitVerification,
+                        icon: const Icon(Icons.qr_code_scanner_outlined, size: 18),
+                        label: const Text('Verify a posted permit'),
+                        style: TextButton.styleFrom(
+                          foregroundColor: AppColors.deepGreen,
+                          minimumSize: const Size(0, 44),
+                        ),
                       ),
                     ),
-                  ),
-                  Center(
-                    child: TextButton.icon(
-                      onPressed: _openPublicReportTracker,
-                      icon: const Icon(Icons.manage_search_outlined, size: 18),
-                      label: const Text('Track a report'),
-                      style: TextButton.styleFrom(
-                        foregroundColor: AppColors.deepGreen,
-                        minimumSize: const Size(0, 44),
+                    Center(
+                      child: TextButton.icon(
+                        onPressed: _openPublicReportTracker,
+                        icon: const Icon(Icons.manage_search_outlined, size: 18),
+                        label: const Text('Track a report'),
+                        style: TextButton.styleFrom(
+                          foregroundColor: AppColors.deepGreen,
+                          minimumSize: const Size(0, 44),
+                        ),
                       ),
                     ),
-                  ),
+                  ],
                   const SizedBox(height: 24),
                   const Text(
                     'Official Mauban LGU e-Service · Sanitary Section',
@@ -6354,9 +6359,19 @@ class _SanitationAccessGatewayState extends State<SanitationAccessGateway> {
                                 const SizedBox(height: 10),
                                 TextField(
                                   controller: _password,
-                                  obscureText: true,
-                                  decoration: const InputDecoration(
+                                  obscureText: !_showStaffPassword,
+                                  decoration: InputDecoration(
                                     labelText: 'Password',
+                                    suffixIcon: IconButton(
+                                      tooltip: _showStaffPassword
+                                          ? 'Hide password'
+                                          : 'Show password',
+                                      icon: Icon(_showStaffPassword
+                                          ? Icons.visibility_off_outlined
+                                          : Icons.visibility_outlined),
+                                      onPressed: () => setState(() =>
+                                          _showStaffPassword = !_showStaffPassword),
+                                    ),
                                   ),
                                 ),
                                 const SizedBox(height: 12),
