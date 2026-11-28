@@ -116,48 +116,56 @@ function SanitaryReportAnalytics() {
   }, [registerBackgroundParticipant, refreshReportInBackground]);
   const [filters, setFilters] = useState(defaultFilters);
   const [appliedFilters, setAppliedFilters] = useState(defaultFilters);
-  const [reportLoading, setReportLoading] = useState(false);
+  // Report requests this page started and that have not finished yet. Apply
+  // and Reset are disabled exactly while one is in flight. Each request
+  // settles its own count when it finishes, so a report arriving from another
+  // read (the bootstrap preload, a background refresh) can never leave the
+  // page stuck in "Applying...", which happened when the initial read was
+  // tied to an effect re-run by reportData changes.
+  // On opening: reuse a report already loaded for this page's default filters;
+  // otherwise read it once (including when filters remembered from an earlier
+  // visit differ from the defaults this freshly opened page shows). Decided
+  // at first render so the buttons are disabled from the first frame.
+  const initialRead = useRef(null);
+  if (initialRead.current === null) {
+    const remembered = getReportParams ? getReportParams() : null;
+    initialRead.current = {
+      needed: !(reportData && (!remembered || sameReportParams(remembered, cleanReportFilters(defaultFilters)))),
+      started: false,
+    };
+  }
+  const [pendingReports, setPendingReports] = useState(() => (initialRead.current.needed ? 1 : 0));
+  const reportLoading = pendingReports > 0;
   const [filterError, setFilterError] = useState("");
   const [activeQuestionGroup, setActiveQuestionGroup] = useState("establishment");
-  const initialReportChecked = useRef(false);
+  const mountedRef = useRef(false);
 
   useEffect(() => {
-    let isMounted = true;
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
 
-    async function loadInitialReport() {
-      // If report data is already loaded in context, don't trigger full refetch,
-      // unless (on first load only) it was loaded for filters this freshly
-      // opened page does not show.
-      const firstLoad = !initialReportChecked.current;
-      initialReportChecked.current = true;
-      const remembered = firstLoad && getReportParams ? getReportParams() : null;
-      if (reportData && (!remembered || sameReportParams(remembered, cleanReportFilters(defaultFilters)))) {
-        return;
+  async function requestReport(params, { alreadyCounted = false } = {}) {
+    if (!alreadyCounted) setPendingReports((count) => count + 1);
+    setFilterError("");
+    try {
+      await refreshReportData(params);
+    } catch (requestError) {
+      if (mountedRef.current) {
+        setFilterError(requestError.message || "Unable to load sanitation report.");
       }
-
-      setReportLoading(true);
-      setFilterError("");
-
-      try {
-        await refreshReportData(cleanReportFilters(defaultFilters));
-      } catch (requestError) {
-        if (isMounted) {
-          setFilterError(requestError.message || "Unable to load sanitation report.");
-        }
-      } finally {
-        if (isMounted) {
-          setReportLoading(false);
-        }
-      }
+    } finally {
+      if (mountedRef.current) setPendingReports((count) => Math.max(0, count - 1));
     }
+  }
 
-    loadInitialReport();
-
-    return () => {
-      isMounted = false;
-    };
+  // The initial read runs once (also under StrictMode's repeated effects).
+  useEffect(() => {
+    if (!initialRead.current.needed || initialRead.current.started) return;
+    initialRead.current.started = true;
+    requestReport(cleanReportFilters(defaultFilters), { alreadyCounted: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reportData]);
+  }, []);
 
   const localEstablishments = useMemo(
     () => filterEstablishments(establishments, appliedFilters),
@@ -235,14 +243,8 @@ function SanitaryReportAnalytics() {
     });
   }
 
-  async function loadReport(nextFilters) {
-    setFilterError("");
-
-    try {
-      await refreshReportData(cleanReportFilters(nextFilters));
-    } catch (requestError) {
-      setFilterError(requestError.message || "Unable to load sanitation report.");
-    }
+  function loadReport(nextFilters) {
+    return requestReport(cleanReportFilters(nextFilters));
   }
 
   async function handleApplyFilters(event) {

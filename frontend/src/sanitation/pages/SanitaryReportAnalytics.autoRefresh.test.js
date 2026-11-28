@@ -117,3 +117,10 @@ test("the individual report gets the live lists and registers its renewals parti
   expect(mockCtx.registerBackgroundParticipant).toHaveBeenCalledTimes(2);
   expect(document.querySelector(".ehr-all-inspections-print")).toHaveTextContent("LIVE LIST SENTINEL");
 });
+test("under StrictMode the page issues exactly one initial report read", async () => {
+  mockCtx.reportData = null;
+  render(<React.StrictMode><SanitaryReportAnalytics /></React.StrictMode>);
+  await act(async () => {});
+  expect(mockCtx.refreshReportData).toHaveBeenCalledTimes(1);
+  expect(mockCtx.refreshReportData).toHaveBeenCalledWith({ include_questions: true });
+});
