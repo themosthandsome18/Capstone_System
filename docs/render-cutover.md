@@ -15,8 +15,8 @@ services. No keys, credentials or production environment values belong in this f
 | Phase | CAPSTONE_BUILD_MODE | CAPSTONE_RUNTIME_MODE | Effect |
 | --- | --- | --- | --- |
 | Maintenance bridge / recovery | maintenance | maintenance | No Django, collectstatic, migrations, upload processing or database connection |
-| Approved upgrade | upgrade | candidate | Validates canonical history/schema and exact pending suffix, migrates through0085, then collectstatic |
-| Candidate acceptance | serve | candidate | Requires schema through0085; collectstatic only, no migrations |
+| Approved upgrade | upgrade | candidate | Validates canonical history/schema and exact pending suffix, migrates through 0086, then collectstatic |
+| Candidate acceptance | serve | candidate | Requires schema through 0086; collectstatic only, no migrations |
 | Reopen | serve | open | Same reviewed backend; compatible schema required; no migrations |
 
 Missing/invalid build modes/combinations stop the build before pip/Django.
@@ -51,7 +51,7 @@ The gate protects HTTP only: stop all separate cleanup/ORM/import/SQL writers.
 ## Exact migration guard and limits
 
 Baseline0078 must be recorded. Pending operations must be exactly a forward suffix
-of0079..0085; other apps' pending migrations, reversals, later API leaves, unknown
+of 0079..0086; other apps' pending migrations, reversals, later API leaves, unknown
 API history and recorder/schema mismatches stop execution. The guard checks new
 column types/nullability/database defaults, admission key/index, Tourism linkage
 FK/unique/provenance and base-inspection FK. No fake, automatic reconciliation,
@@ -65,6 +65,10 @@ its external application/sharing history remains UNKNOWN.
 0085 has no persistent database default for base_inspection_known_empty. The old
 INSERT fails23502 after upgrade; do not add a default or fabricate historical bases.
 The preflight is not a concurrent DBA lock: exclusive release ownership is required.
+0086 (2026-11-29) adds only `api_userprofile.sanitation_account_type` varchar(32) NOT NULL with a persistent
+database default ('' , checked by the gate as `''::character varying`), so the previous backend can keep
+inserting profiles while a deploy replaces it. No backfill; its reverse drops the column.
+
 
 ## Controlled sequence (separate explicit owner release approval required)
 

@@ -2404,3 +2404,32 @@ Browser screenshots/receipt and isolated build evidence: Windows Temp capstone-b
 - Fix (`SanitaryReportAnalytics.js` only): the page counts its own in-flight report requests, and each request settles its own count when it finishes (only skipped after a real unmount). Apply and Reset are disabled exactly while one is in flight, now including Apply/Reset's own requests. The decision to read on opening is made at first render, so the buttons are disabled from the first frame until the first report arrives; the initial read runs once, also under StrictMode. Phase B is unchanged: remembered applied filters, background refresh with those filters, post-save reload with applied filters.
 - Tests: new `SanitaryReportAnalytics.directLoad.test.js` (real provider, API mocked). RED against current code: 4 failing (own read lands first, StrictMode, Apply in flight, Reset in flight), 3 controls passing. GREEN 8/8 plus a StrictMode single-read check in the Reports suite. Affected run (`src/sanitation src/auth src/shared src/App`, `--maxWorkers=2 --testTimeout=30000`): 72 suites, 1112/1112. Production build PASS (existing GIS warning).
 - Runtime after the fix (`main.a52dc557.js`, Windows Temp `capstone-reports-apply-a6d0aa2a`, owned SQLite, normal settings/.env blocked, outbound blocked, loopback only): direct load went loading -> disabled -> enabled (no enabled flash) in about 1.1 s; Apply with Barangay = Polo changed Total 3 -> 2 (request `include_questions=true&barangay=Polo`), buttons disabled only while in flight; Reset restored 3 and "All Barangays"; the next background report kept `barangay=Polo`; in-app navigation enabled at once. No writes; history and permits unchanged.
+
+## Staff / Inspector Accounts: field-account management (backend, 2026-11-29)
+
+- Problem: office staff and field accounts (barangay sanidad, establishment inspectors, household surveyors) shared role "sanitation" with no marker, so a password-reset right for "sanitation" would have let any field account take over another. Account writes were admin-only; passwords used a 6-character rule that bypassed Django's configured validators; new accounts got `is_staff=True`.
+- Marker: `UserProfile.sanitation_account_type` (migration `0086_userprofile_sanitation_account_type`, after 0085): `office`, `barangay_sanidad`, `establishment_inspector`, `household_surveyor`, blank = unclassified. Additive, no backfill, reversible. It also has a real database default (`db_default=""`), so the backend still serving during a deploy can keep inserting profiles.
+- Rules (`api/services/staff_accounts.py`, enforced in the views, checking actor AND target):
+  - Superuser / role admin: as before on every sanitation account, and may classify any type.
+  - Sanitation + office ("manager"): views, creates, edits, (de)activates and sets passwords for field accounts only; never office, unclassified or their own account; cannot set office/blank or any role.
+  - Sanitation + field type: 403 on every staff endpoint, including the list.
+  - Sanitation unclassified: unchanged read-only list/detail, writes 403.
+  - Admin/tourism/establishment/resort targets stay out of scope (404).
+- Endpoints:
+  - New `POST /api/sanitation/staff/<id>/set-password/` takes `new_password`, `confirm_password` and `current_password` (the actor's own; wrong = 403 `reauthentication_failed`). It runs Django's validators against the target and revokes the target's token through SEC-NEW-4.
+  - New `GET /api/sanitation/staff/access/` tells the page what the actor may do.
+  - PATCH now rejects `password` (400, use set-password) and `username`/role/privilege keys; create rejects role/privilege keys and runs Django's validators.
+  - New accounts get `is_staff=False`. Every staff response sends `Cache-Control: no-store`. Responses never contain passwords.
+  - Audit labels: "Updated <name> (<username>): first name, email", "Classified <name> (<username>) as <type>", "Password reset for <name> (<username>)"; the "- Activated/Deactivated" label is unchanged.
+- Release gate: `backend/cutover_wsgi.py` APPROVED now ends at 0086, with a physical-schema check for `api_userprofile.sanitation_account_type` (varchar(32), NOT NULL, default `''::character varying`). Without this every backend build would be refused. `docs/render-cutover.md` and the CLAUDE.md release-status note were corrected (`build.sh` migrates only in `upgrade` mode; the security batch was released 2026-11-24 at 4fc07b4; the live backend 600cbc9 has 0085 as its leaf).
+- Tests:
+  - New `api.test_staff_account_management`: 24 tests. RED 20 of the first 21 failing, then GREEN. They include real loopback HTTP: an old token gets 401 after a reset, the old password fails and the new one signs in; 0086 forward/back on SQLite and disposable PostgreSQL (the real PG column default matches the gate); a raw INSERT without the column gets ''.
+  - `test_cutover`: 22/22, including 3 new 0086 cases.
+  - PostgreSQL HTTP runner (`backend.settings_token_lifecycle_test`): 12/12 including a new office-manager reset racing the field account's login (login 401, no old token survives, new password works), two workers, a user-row lock wait observed, `makemigrations --check` passed, cluster stopped.
+  - Full isolated `api` suite: 2703 run, the same 11 failures + 28 errors before and after the change, all reproduced on an unchanged `d4cc598` export (photo-storage/PostgreSQL/environment tests).
+- Existing tests changed only where the new rules force it (owner-approved):
+  - `test_inspector_account_authorization`: field actors added to the denied matrix; a forged role/superuser create is now a 400; new accounts expect `is_staff=False`; passwords go through set-password; 2 manager cases added.
+  - `test_sanitation_staff_label`: "secret123" (a common password) replaced; `is_staff` False.
+  - `tests.SanitaryStaffApiTests`: `is_staff` False; the "at least 8 characters" message.
+  - `test_token_lifecycle` and `token_lifecycle_http_probe`: PATCH password replaced by set-password.
+- Not done: no production access or deploy. No contact/barangay fields. No throttle on wrong `current_password` attempts (re-authentication is not rate-limited; login throttling is separate). Field accounts still have full office web access elsewhere (shared role) — separate follow-up.

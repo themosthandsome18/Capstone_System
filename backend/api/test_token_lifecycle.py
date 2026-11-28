@@ -59,8 +59,10 @@ class TokenLifecycleTests(TestCase):
 
     def test_sanitation_password_api_revokes_existing_token(self):
         self.client.credentials(HTTP_AUTHORIZATION='Token ' + self.admin_token.key)
-        response = self.client.patch(f'/api/sanitation/staff/{self.user.pk}/',
-                                    {'password': self.replacement}, format='json')
+        # Passwords are set through set-password (PATCH no longer accepts them).
+        response = self.client.post(f'/api/sanitation/staff/{self.user.pk}/set-password/', {
+            'new_password': self.replacement, 'confirm_password': self.replacement,
+            'current_password': self.password}, format='json')
         self.assertEqual(response.status_code, 200)
         self.assertFalse(Token.objects.filter(user=self.user).exists())
         self.assertEqual(self.resource().status_code, 401)

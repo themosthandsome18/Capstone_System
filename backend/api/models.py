@@ -87,6 +87,27 @@ USER_ROLE_CHOICES = [
     (ROLE_RESORT, "Resort Staff"),
 ]
 
+# What a "sanitation" account is for. Office staff and field accounts share the
+# role, so this marker decides who may manage whom on the Staff / Inspector
+# Accounts page. Blank means unclassified (behaves as before the marker).
+SANITATION_ACCOUNT_UNCLASSIFIED = ""
+SANITATION_ACCOUNT_OFFICE = "office"
+SANITATION_ACCOUNT_BARANGAY_SANIDAD = "barangay_sanidad"
+SANITATION_ACCOUNT_ESTABLISHMENT_INSPECTOR = "establishment_inspector"
+SANITATION_ACCOUNT_HOUSEHOLD_SURVEYOR = "household_surveyor"
+SANITATION_FIELD_ACCOUNT_TYPES = (
+    SANITATION_ACCOUNT_BARANGAY_SANIDAD,
+    SANITATION_ACCOUNT_ESTABLISHMENT_INSPECTOR,
+    SANITATION_ACCOUNT_HOUSEHOLD_SURVEYOR,
+)
+SANITATION_ACCOUNT_TYPE_CHOICES = [
+    (SANITATION_ACCOUNT_UNCLASSIFIED, "Unclassified"),
+    (SANITATION_ACCOUNT_OFFICE, "Sanitation Office"),
+    (SANITATION_ACCOUNT_BARANGAY_SANIDAD, "Barangay Sanidad"),
+    (SANITATION_ACCOUNT_ESTABLISHMENT_INSPECTOR, "Establishment Inspector"),
+    (SANITATION_ACCOUNT_HOUSEHOLD_SURVEYOR, "Household Surveyor"),
+]
+
 MODULE_TOURISM = "tourism"
 MODULE_SANITATION = "sanitation"
 
@@ -127,6 +148,16 @@ class UserProfile(models.Model):
         blank=True,
         on_delete=models.SET_NULL,
         related_name="staff_profiles",
+    )
+    # Only meaningful for role "sanitation"; blank (unclassified) for everyone else.
+    sanitation_account_type = models.CharField(
+        max_length=32,
+        blank=True,
+        default=SANITATION_ACCOUNT_UNCLASSIFIED,
+        # A real database default, so a backend that does not know the column yet
+        # (the one still serving during a deploy) can keep inserting profiles.
+        db_default=SANITATION_ACCOUNT_UNCLASSIFIED,
+        choices=SANITATION_ACCOUNT_TYPE_CHOICES,
     )
 
     class Meta:

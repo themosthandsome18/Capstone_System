@@ -94,8 +94,10 @@ from .views.sanitation import (
     sanitation_renewal_list,
     sanitation_report_data,
     sanitation_inspector_list,
+    sanitation_staff_access,
     sanitation_staff_detail,
     sanitation_staff_list,
+    sanitation_staff_set_password,
     sanitation_submission_data,
 )
 from .views.mobile import (
@@ -245,9 +247,13 @@ urlpatterns = [
     path("sanitation/reports/", sanitation_report_data),
     path("sanitation/inspectors/", sanitation_inspector_list),
     path("sanitation/staff/", sanitation_staff_list),
+    path("sanitation/staff/access/", sanitation_staff_access),
     path("sanitation/staff/<int:user_id>/", sanitation_staff_detail),
+    path("sanitation/staff/<int:user_id>/set-password/", sanitation_staff_set_password),
     path("v1/sanitation/staff/", sanitation_staff_list),
+    path("v1/sanitation/staff/access/", sanitation_staff_access),
     path("v1/sanitation/staff/<int:user_id>/", sanitation_staff_detail),
+    path("v1/sanitation/staff/<int:user_id>/set-password/", sanitation_staff_set_password),
 
     #Household Routes
     path("households/bootstrap/", household_bootstrap_data),

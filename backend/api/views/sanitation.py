@@ -1,6 +1,8 @@
 from functools import wraps
 
 from django.contrib.auth.models import User
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.db.models import Q
 from django.http import Http404
@@ -17,6 +19,8 @@ from api.models import (
     MODULE_SANITATION,
     ROLE_ADMIN,
     ROLE_SANITATION,
+    SANITATION_ACCOUNT_UNCLASSIFIED,
+    SANITATION_FIELD_ACCOUNT_TYPES,
     Barangay,
     HouseholdSanitationRecord,
     SanitaryBusinessType,
@@ -46,6 +50,16 @@ from api.serializers import (
     SanitaryStaffSerializer,
 )
 from api.services.activity import log_activity, shorten_label
+from api.services.staff_accounts import (
+    ACCESS_ADMIN,
+    ACCESS_MANAGER,
+    ACCESS_NONE,
+    ACCESS_READ_ONLY,
+    ACCOUNT_TYPE_LABELS,
+    allowed_account_types,
+    can_manage,
+    staff_access,
+)
 from api.services.establishment_retention import (
     ESTABLISHMENT_RETENTION_CODE, ESTABLISHMENT_RETENTION_MESSAGE,
 )
@@ -821,40 +835,116 @@ def sanitation_inspector_list(request):
     )
 
 
+def _no_store(response):
+    # Account responses are never cached by browsers or proxies.
+    response["Cache-Control"] = "no-store"
+    return response
+
+
 def _inspector_account_access_required(view):
-    """Account writes require an application admin or superuser, never is_staff."""
+    """Staff / Inspector Accounts access, by actor (see api.services.staff_accounts).
+
+    Admins and office managers may proceed (managers are further limited to
+    field accounts by the views); an unclassified sanitation account keeps the
+    read-only access the role always had; everyone else, including field
+    accounts, is refused. Account authority never depends on is_staff."""
     @wraps(view)
     def wrapped(request, *args, **kwargs):
-        # Read the stored role without provisioning a profile on a denied request.
-        role = UserProfile.objects.filter(user=request.user).values_list("role", flat=True).first()
-        if request.user.is_superuser or role == ROLE_ADMIN:
-            return view(request, *args, **kwargs)
-        if request.method == "GET" and role == ROLE_SANITATION:
-            return view(request, *args, **kwargs)
-        action = "create" if request.method == "POST" else "modify"
-        detail = (
-            "You do not have access to this module."
-            if request.method == "GET"
-            else f"Administrator privileges are required to {action} inspector accounts."
-        )
-        return Response({"detail": detail}, status=status.HTTP_403_FORBIDDEN)
+        access = staff_access(request.user)
+        if access in (ACCESS_ADMIN, ACCESS_MANAGER) or (request.method == "GET" and access == ACCESS_READ_ONLY):
+            request.staff_access = access
+            return _no_store(view(request, *args, **kwargs))
+        if request.method == "GET":
+            detail = "You do not have access to this module."
+        else:
+            action = "create" if request.method == "POST" and "user_id" not in kwargs else "modify"
+            detail = f"Administrator privileges are required to {action} inspector accounts."
+        return _no_store(Response({"detail": detail}, status=status.HTTP_403_FORBIDDEN))
 
     return wrapped
 
+
+# Keys a staff-account request may never carry: identity and privileges are not
+# edited here, and passwords only through set-password.
+_FORBIDDEN_ACCOUNT_KEYS = ("role", "is_superuser", "is_staff", "profile", "groups", "user_permissions", "resort")
+_ACCOUNT_FIELD_NAMES = {"first_name": "first name", "last_name": "last name", "email": "email"}
+
+
+def _staff_payload(request, users, many=False):
+    context = {"actor": request.user, "access": request.staff_access}
+    return SanitaryStaffSerializer(users, many=many, context=context).data
+
+
+def _account_label(user):
+    return f"{user.get_full_name() or user.username} ({user.username})"
+
+
+def _validated_account_type(request, value):
+    """The account type a request may assign, or a 400 response."""
+    if not isinstance(value, str) or value not in allowed_account_types(request.staff_access):
+        return None, Response(
+            {"detail": "This account type is not allowed.", "field": "sanitation_account_type"},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    return value, None
+
+
+def _password_errors(password, user):
+    try:
+        validate_password(password, user=user)
+    except DjangoValidationError as error:
+        return " ".join(error.messages)
+    return ""
+
+
+def _managed_staff_or_error(request, user_id):
+    """The sanitation account at ``user_id`` if this actor may manage it.
+
+    Accounts outside the sanitation role are out of scope (404). An office
+    manager may manage only field accounts, never office or unclassified
+    accounts and never their own (403)."""
+    staff_user = get_object_or_404(
+        User.objects.select_related("profile"),
+        pk=user_id,
+        profile__role=ROLE_SANITATION,
+    )
+    if request.staff_access == ACCESS_MANAGER and not can_manage(request.staff_access, request.user, staff_user):
+        return staff_user, Response(
+            {"detail": "You can only manage field accounts other than your own."},
+            status=status.HTTP_403_FORBIDDEN,
+        )
+    return staff_user, None
+
+
+@api_view(["GET"])
+@_inspector_account_access_required
+def sanitation_staff_access(request):
+    """What the signed-in account may do on Staff / Inspector Accounts, so the
+    page shows only the actions the server will accept."""
+    types = allowed_account_types(request.staff_access)
+    return Response({
+        "access": request.staff_access,
+        "can_create": request.staff_access in (ACCESS_ADMIN, ACCESS_MANAGER),
+        "account_types": [{"value": value, "label": ACCOUNT_TYPE_LABELS[value]} for value in types],
+    })
 
 @api_view(["GET", "POST"])
 @_inspector_account_access_required
 def sanitation_staff_list(request):
     if request.method == "GET":
-        staff_users = (
-            User.objects.filter(profile__role=ROLE_SANITATION)
-            .select_related("profile")
-            .order_by("-date_joined")
-        )
-        serializer = SanitaryStaffSerializer(staff_users, many=True)
-        return Response(serializer.data)
+        staff_users = User.objects.filter(profile__role=ROLE_SANITATION)
+        if request.staff_access == ACCESS_MANAGER:
+            staff_users = staff_users.filter(profile__sanitation_account_type__in=SANITATION_FIELD_ACCOUNT_TYPES)
+        staff_users = staff_users.select_related("profile").order_by("-date_joined")
+        return Response(_staff_payload(request, staff_users, many=True))
 
     # POST: Create a new Sanitary Inspector
+    if any(key in request.data for key in _FORBIDDEN_ACCOUNT_KEYS):
+        return Response(
+            {"detail": "Role and privileges cannot be set here."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
     first_name = (request.data.get("first_name") or "").strip()
     last_name = (request.data.get("last_name") or "").strip()
     username = (request.data.get("username") or "").strip()
@@ -881,11 +971,13 @@ def sanitation_staff_list(request):
             {"detail": "Password is required.", "field": "password"},
             status=status.HTTP_400_BAD_REQUEST,
         )
-    if len(password) < 6:
-        return Response(
-            {"detail": "Password must be at least 6 characters long.", "field": "password"},
-            status=status.HTTP_400_BAD_REQUEST,
-        )
+
+    # Office managers create field accounts only, so a type is required for them.
+    account_type = SANITATION_ACCOUNT_UNCLASSIFIED
+    if "sanitation_account_type" in request.data or request.staff_access == ACCESS_MANAGER:
+        account_type, error = _validated_account_type(request, request.data.get("sanitation_account_type"))
+        if error:
+            return error
 
     if User.objects.filter(username__iexact=username).exists():
         return Response(
@@ -904,15 +996,21 @@ def sanitation_staff_list(request):
         first_name=first_name,
         last_name=last_name,
         email=email,
-        is_staff=True,
+        is_staff=False,
         is_active=True,
     )
+    password_error = _password_errors(password, new_user)
+    if password_error:
+        return Response(
+            {"detail": password_error, "field": "password"},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
     new_user.set_password(password)
     new_user.save()
 
     UserProfile.objects.update_or_create(
         user=new_user,
-        defaults={"role": ROLE_SANITATION},
+        defaults={"role": ROLE_SANITATION, "sanitation_account_type": account_type},
     )
 
     log_activity(
@@ -920,27 +1018,40 @@ def sanitation_staff_list(request):
         MODULE_SANITATION,
         ACTION_CREATE,
         new_user,
-        label=shorten_label(f"{new_user.get_full_name() or new_user.username} ({new_user.username})"),
+        label=shorten_label(_account_label(new_user)),
         record_id=new_user.pk,
     )
 
-    return Response(
-        SanitaryStaffSerializer(new_user).data,
-        status=status.HTTP_201_CREATED,
-    )
+    new_user = User.objects.select_related("profile").get(pk=new_user.pk)
+    return Response(_staff_payload(request, new_user), status=status.HTTP_201_CREATED)
 
 
 @api_view(["GET", "PATCH", "PUT"])
 @_inspector_account_access_required
 def sanitation_staff_detail(request, user_id):
-    staff_user = get_object_or_404(
-        User.objects.select_related("profile"),
-        pk=user_id,
-        profile__role=ROLE_SANITATION,
-    )
+    staff_user, error = _managed_staff_or_error(request, user_id)
+    if error:
+        return error
 
     if request.method == "GET":
-        return Response(SanitaryStaffSerializer(staff_user).data)
+        return Response(_staff_payload(request, staff_user))
+
+    if "password" in request.data:
+        return Response(
+            {"detail": "Passwords are changed with set-password, not here.", "field": "password"},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    if "username" in request.data or any(key in request.data for key in _FORBIDDEN_ACCOUNT_KEYS):
+        return Response(
+            {"detail": "Username, role and privileges cannot be changed here."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    new_type = None
+    if "sanitation_account_type" in request.data:
+        new_type, type_error = _validated_account_type(request, request.data["sanitation_account_type"])
+        if type_error:
+            return type_error
 
     # Prevent deactivating own account
     if "is_active" in request.data:
@@ -956,6 +1067,8 @@ def sanitation_staff_detail(request, user_id):
                 status=status.HTTP_400_BAD_REQUEST,
             )
         staff_user.is_active = target_active
+
+    before = {field: getattr(staff_user, field) for field in _ACCOUNT_FIELD_NAMES}
 
     if "first_name" in request.data:
         first_name = str(request.data["first_name"]).strip()
@@ -976,26 +1089,80 @@ def sanitation_staff_detail(request, user_id):
             )
         staff_user.email = email
 
-    if "password" in request.data:
-        new_pwd = request.data["password"]
-        if new_pwd:
-            if len(new_pwd) < 6:
-                return Response(
-                    {"detail": "Password must be at least 6 characters long.", "field": "password"},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-            staff_user.set_password(new_pwd)
+    changed = [label for field, label in _ACCOUNT_FIELD_NAMES.items() if getattr(staff_user, field) != before[field]]
+    profile = staff_user.profile
+    type_changed = new_type is not None and new_type != profile.sanitation_account_type
 
+    with transaction.atomic():
+        staff_user.save()
+        if type_changed:
+            profile.sanitation_account_type = new_type
+            profile.save(update_fields=["sanitation_account_type"])
+
+    # Field edits name the fields that changed (never their values); a pure
+    # activation change keeps its long-standing label.
+    if changed:
+        label = f"Updated {_account_label(staff_user)}: {', '.join(changed)}"
+    elif type_changed and "is_active" not in request.data:
+        label = None
+    else:
+        label = f"{_account_label(staff_user)} - {'Activated' if staff_user.is_active else 'Deactivated'}"
+    if label:
+        log_activity(request, MODULE_SANITATION, ACTION_UPDATE, staff_user,
+                     label=shorten_label(label), record_id=staff_user.pk)
+    if type_changed:
+        log_activity(
+            request, MODULE_SANITATION, ACTION_UPDATE, staff_user,
+            label=shorten_label(f"Classified {_account_label(staff_user)} as {ACCOUNT_TYPE_LABELS[new_type]}"),
+            record_id=staff_user.pk,
+        )
+
+    return Response(_staff_payload(request, staff_user))
+
+
+@api_view(["POST"])
+@_inspector_account_access_required
+def sanitation_staff_set_password(request, user_id):
+    """Set a new password for an account this actor manages.
+
+    The actor re-enters their own password. Django's configured validators run
+    against the target. Saving the new password revokes the target's token
+    (SEC-NEW-4), so they must sign in again on web and phone. No password is
+    ever returned or logged."""
+    staff_user, error = _managed_staff_or_error(request, user_id)
+    if error:
+        return error
+
+    values = {}
+    for field in ("new_password", "confirm_password", "current_password"):
+        value = request.data.get(field)
+        if not isinstance(value, str) or not value:
+            return Response({"detail": "This field is required.", "field": field}, status=status.HTTP_400_BAD_REQUEST)
+        values[field] = value
+
+    if not request.user.check_password(values["current_password"]):
+        return Response(
+            {"detail": "Your password is incorrect.", "field": "current_password", "code": "reauthentication_failed"},
+            status=status.HTTP_403_FORBIDDEN,
+        )
+    if values["new_password"] != values["confirm_password"]:
+        return Response(
+            {"detail": "The two new passwords do not match.", "field": "confirm_password"},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    password_error = _password_errors(values["new_password"], staff_user)
+    if password_error:
+        return Response({"detail": password_error, "field": "new_password"}, status=status.HTTP_400_BAD_REQUEST)
+
+    staff_user.set_password(values["new_password"])
     staff_user.save()
 
-    status_label = "Activated" if staff_user.is_active else "Deactivated"
     log_activity(
-        request,
-        MODULE_SANITATION,
-        ACTION_UPDATE,
-        staff_user,
-        label=shorten_label(f"{staff_user.get_full_name() or staff_user.username} ({staff_user.username}) - {status_label}"),
+        request, MODULE_SANITATION, ACTION_UPDATE, staff_user,
+        label=shorten_label(f"Password reset for {_account_label(staff_user)}"),
         record_id=staff_user.pk,
     )
-
-    return Response(SanitaryStaffSerializer(staff_user).data)
+    return Response({
+        "detail": "Password updated. The account must sign in again on every device.",
+        "account": _staff_payload(request, staff_user),
+    })

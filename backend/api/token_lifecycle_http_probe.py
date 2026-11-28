@@ -81,8 +81,10 @@ class TokenLifecycleHTTPTests(unittest.TestCase):
                             endpoint=endpoint, headers=headers)
 
     def password_change(self, key=None, endpoint=None):
-        return self.request(f'/api/sanitation/staff/{self.user.pk}/', 'PATCH',
-                            {'password': self.replacement}, key=key or self.admin_key,
+        # Passwords are set through set-password with the actor's own password.
+        return self.request(f'/api/sanitation/staff/{self.user.pk}/set-password/', 'POST',
+                            {'new_password': self.replacement, 'confirm_password': self.replacement,
+                             'current_password': self.password}, key=key or self.admin_key,
                             endpoint=endpoint)
 
     def expired(self):
@@ -224,3 +226,31 @@ class TokenLifecycleHTTPTests(unittest.TestCase):
             self.assertEqual(changed.result(timeout=20)['status'], 200)
         self.assertEqual(self.request(key=response['body']['token'])['status'], 401)
         print(json.dumps({'case': 'user_row_serialization', 'postgres_lock_wait_observed': observed}), flush=True)
+
+    def test_office_manager_reset_racing_field_login_leaves_no_old_token(self):
+        # Staff / Inspector Accounts: an office manager resets a field account's
+        # password while that account is between its credential check and
+        # token issue. The login must fail and no token may survive.
+        from django.contrib.auth.models import User
+        from rest_framework.authtoken.models import Token
+        from api.models import UserProfile, ROLE_SANITATION
+        UserProfile.objects.filter(user=self.user).update(sanitation_account_type='barangay_sanidad')
+        manager = User.objects.create_user(self.prefix + '_manager', password=self.password)
+        UserProfile.objects.create(user=manager, role=ROLE_SANITATION, sanitation_account_type='office')
+        manager_key = Token.objects.create(user=manager).key
+        tag = secrets.token_hex(16)
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            call = executor.submit(self.login, endpoint=CONTEXT['endpoints'][0],
+                headers={'X-Test-ID': tag, 'X-Test-Token-Hold': 'credential-checked'})
+            try:
+                self.await_marker(tag, 'credential-checked')
+                self.assertEqual(self.password_change(key=manager_key, endpoint=CONTEXT['endpoints'][1])['status'], 200)
+            finally:
+                self.release(tag)
+            result = call.result(timeout=20)
+        self.assertEqual(result['status'], 401)
+        self.assertFalse(Token.objects.filter(user=self.user).exists())
+        self.assertEqual(self.request(key=self.token.key)['status'], 401)
+        response = self.login(self.replacement)
+        self.assertEqual(response['status'], 200)
+        self.assertEqual(self.request(key=response['body']['token'])['status'], 200)

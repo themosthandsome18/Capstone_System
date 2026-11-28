@@ -48,7 +48,7 @@ class StaffLabelLengthTests(TestCase):
 
     def test_ordinary_labels_are_byte_for_byte_what_they_were(self):
         created = self.client.post(
-            self.LIST, {"first_name": "Juan", "last_name": "Dela Cruz", "username": "jdc", "password": "secret123"}, format="json"
+            self.LIST, {"first_name": "Juan", "last_name": "Dela Cruz", "username": "jdc", "password": "Synthetic-label-only-123"}, format="json"
         )
         self.assertEqual(created.status_code, 201, created.content)
         pk = User.objects.get(username="jdc").pk
@@ -70,12 +70,12 @@ class StaffLabelLengthTests(TestCase):
         self.assertEqual(len(naive), 454)       # the fixture: written in full the label is 454 ...
         self.assertGreater(len(naive), COLUMN)  # ... and does NOT fit
         response = self.client.post(
-            self.LIST, {"first_name": FIRST, "last_name": LAST, "username": USERNAME, "password": "secret123"}, format="json"
+            self.LIST, {"first_name": FIRST, "last_name": LAST, "username": USERNAME, "password": "Synthetic-label-only-123"}, format="json"
         )
         self.assertEqual(response.status_code, 201, response.content)  # the account is created ...
         user = User.objects.get(username=USERNAME)
         self.assertEqual(self._names(user), (FIRST, LAST, USERNAME))  # ... with the names letter for letter, none of them shortened
-        self.assertEqual((user.is_staff, user.is_active, user.profile.role), (True, True, ROLE_SANITATION))
+        self.assertEqual((user.is_staff, user.is_active, user.profile.role), (False, True, ROLE_SANITATION))  # new accounts no longer get is_staff
         log = self._logs().get()  # ... and the audit event exists
         self.assertEqual((log.action, log.record_id, log.user), (ACTION_CREATE, str(user.pk), self.admin))
         self.assertLessEqual(len(log.record_label), COLUMN)  # explicitly: SQLite would accept any length
@@ -116,7 +116,7 @@ class StaffLabelLengthTests(TestCase):
         naive_create = f"{first} {last} ({username})"
         self.assertEqual(len(naive_create), 274)
         self.assertLess(naive_create.rindex(" "), (COLUMN - 1) // 2)  # the fixture: the last space is in the first half, so no step back
-        created = self.client.post(self.LIST, {"first_name": first, "last_name": last, "username": username, "password": "secret123"}, format="json")
+        created = self.client.post(self.LIST, {"first_name": first, "last_name": last, "username": username, "password": "Synthetic-label-only-123"}, format="json")
         self.assertEqual(created.status_code, 201, created.content)
         pk = User.objects.get(username=username).pk
         deactivated = self.client.patch(f"{self.LIST}{pk}/", {"is_active": False}, format="json")
@@ -151,7 +151,7 @@ class StaffLabelLengthTests(TestCase):
 
     def test_the_account_is_saved_first_and_the_event_is_written_in_the_same_place_as_before(self):
         response, seen = self._watch(
-            lambda: self.client.post(self.LIST, {"first_name": FIRST, "last_name": LAST, "username": USERNAME, "password": "secret123"}, format="json")
+            lambda: self.client.post(self.LIST, {"first_name": FIRST, "last_name": LAST, "username": USERNAME, "password": "Synthetic-label-only-123"}, format="json")
         )
         self.assertEqual(response.status_code, 201)
         # no transaction block of its own (these views have none, today), the account already saved, no event yet
@@ -163,6 +163,6 @@ class StaffLabelLengthTests(TestCase):
         from api.views import sanitation as views
 
         with patch.object(views, "log_activity", side_effect=RuntimeError("the log is broken")), self.assertRaises(RuntimeError):
-            self.client.post(self.LIST, {"first_name": "Ana", "last_name": "Lim", "username": "ana_l", "password": "secret123"}, format="json")
+            self.client.post(self.LIST, {"first_name": "Ana", "last_name": "Lim", "username": "ana_l", "password": "Synthetic-label-only-123"}, format="json")
         self.assertTrue(User.objects.filter(username="ana_l").exists())
         self.assertEqual(self._logs().count(), 0)

@@ -1,3 +1,27 @@
+# Release status (corrected 2026-11-29)
+
+The security batch (SEC-NEW-1..4) and migrations 0079-0085 were RELEASED on 2026-11-24 (commit 4fc07b4). The live backend
+is at 600cbc9 (Render deploy dep-dc4rtk6i0phs73bd2s80), which contains `api/services/token_lifecycle.py` and has 0085 as its
+migration leaf. Notes further down that call this work "LOCAL COMMIT ONLY", "NOT PUSHED/DEPLOYED" or "ON HOLD" describe the
+state when each section was written and are historical.
+
+`backend/build.sh` no longer runs a plain `migrate` (the "Render runs migrate in build.sh" notes below are historical). It
+runs `cutover_wsgi.py` (procedure: `docs/render-cutover.md`): migrations happen only with `CAPSTONE_BUILD_MODE=upgrade` +
+`CAPSTONE_RUNTIME_MODE=candidate`, and only for the exact approved suffix in `cutover_wsgi.APPROVED` (now through 0086);
+`serve` builds refuse a pending migration. A new migration must be added to that allowlist and its physical-schema check, or
+every backend build is refused. Never apply a migration to production by hand.
+
+## Staff / Inspector Accounts (0086; backend pending release)
+
+Office staff and field accounts share role "sanitation". `UserProfile.sanitation_account_type` (migration 0086, blank default,
+no backfill) tells them apart: `office`, `barangay_sanidad`, `establishment_inspector`, `household_surveyor`, or blank =
+unclassified. Rules live in `api/services/staff_accounts.py` and check BOTH actor and target: superuser/role admin manage every
+sanitation account and may classify any type; role sanitation + office ("manager") manage only field accounts (never office,
+unclassified or their own, never role); field accounts get 403 on every staff endpoint; unclassified sanitation accounts keep
+the old read-only access. Passwords change only through `POST /api/sanitation/staff/<id>/set-password/` (new, confirm, and the
+actor's current password; Django validators against the target; revokes the target's token via SEC-NEW-4). PATCH rejects
+`password`, `username`, role and privilege keys. New accounts get `is_staff=False`. Staff responses send `Cache-Control: no-store`.
+
 # Running the tests
 
 ## Backend (from `backend/`)

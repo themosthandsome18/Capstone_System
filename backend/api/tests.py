@@ -2276,7 +2276,7 @@ class SanitaryStaffApiTests(TestCase):
         # Check in DB
         created_user = User.objects.get(username="inspector_juan")
         self.assertTrue(created_user.check_password("SecurePassword@123"))
-        self.assertTrue(created_user.is_staff)
+        self.assertFalse(created_user.is_staff)  # new accounts no longer get the Django admin-site flag
         self.assertEqual(created_user.profile.role, ROLE_SANITATION)
 
     def test_create_staff_validation_errors(self):
@@ -2293,7 +2293,7 @@ class SanitaryStaffApiTests(TestCase):
             "password": "123",
         })
         self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
-        self.assertIn("at least 6 characters", resp.json()["detail"])
+        self.assertIn("at least 8 characters", resp.json()["detail"])  # Django's configured validators
 
         # Duplicate username
         resp = self.client.post("/api/v1/sanitation/staff/", {

@@ -94,9 +94,18 @@ class AuthUserSerializer(serializers.ModelSerializer):
 
 
 class SanitaryStaffSerializer(serializers.ModelSerializer):
+    """Staff / Inspector Accounts. Never carries a password or its hash.
+
+    ``can_edit`` says whether the requesting account (``actor``/``access`` in the
+    context) may change this account; the views enforce the same rule."""
     role = serializers.CharField(source="profile.role", read_only=True)
     role_label = serializers.CharField(source="profile.get_role_display", read_only=True)
     full_name = serializers.SerializerMethodField()
+    sanitation_account_type = serializers.CharField(source="profile.sanitation_account_type", read_only=True)
+    sanitation_account_type_label = serializers.CharField(
+        source="profile.get_sanitation_account_type_display", read_only=True,
+    )
+    can_edit = serializers.SerializerMethodField()
 
     class Meta:
         model = User
@@ -109,12 +118,23 @@ class SanitaryStaffSerializer(serializers.ModelSerializer):
             "email",
             "is_active",
             "date_joined",
+            "last_login",
             "role",
             "role_label",
+            "sanitation_account_type",
+            "sanitation_account_type_label",
+            "can_edit",
         ]
 
     def get_full_name(self, obj):
         return obj.get_full_name() or obj.username
+
+    def get_can_edit(self, obj):
+        from api.services.staff_accounts import can_manage
+
+        actor = self.context.get("actor")
+        access = self.context.get("access")
+        return bool(actor and access and can_manage(access, actor, obj))
 
 
 class ActivityLogSerializer(serializers.ModelSerializer):

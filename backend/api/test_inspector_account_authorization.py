@@ -31,12 +31,18 @@ class InspectorAccountAuthorizationTests(TestCase):
                 for model in (User, UserProfile, Token, ActivityLog)]
 
     def denied(self, operation, payload):
-        for index, (role, staff) in enumerate((
-            (ROLE_SANITATION, True), (ROLE_SANITATION, False),
-            (ROLE_TOURISM, True), ('tourist', True), ('establishment', True),
-            (None, True), ('unknown', True),
+        # Unclassified sanitation accounts stay read-only; field accounts are
+        # refused like any other module (sanitation_account_type marker).
+        for index, (role, staff, kind) in enumerate((
+            (ROLE_SANITATION, True, ''), (ROLE_SANITATION, False, ''),
+            (ROLE_SANITATION, False, 'barangay_sanidad'), (ROLE_SANITATION, False, 'establishment_inspector'),
+            (ROLE_SANITATION, False, 'household_surveyor'),
+            (ROLE_TOURISM, True, ''), ('tourist', True, ''), ('establishment', True, ''),
+            (None, True, ''), ('unknown', True, ''),
         )):
             actor = self.account('denied_' + str(index), role, is_staff=staff)
+            if kind:
+                UserProfile.objects.filter(user=actor).update(sanitation_account_type=kind)
             self.authenticate(actor)
             for prefix in self.prefixes:
                 for method in (('post',) if operation == 'create' else ('patch', 'put')):
@@ -89,15 +95,20 @@ class InspectorAccountAuthorizationTests(TestCase):
         actor = self.account('administrator', role, **flags)
         self.authenticate(actor)
         for index, prefix in enumerate(self.prefixes):
-            response = self.client.post(prefix, {'username': f'created_{index}',
-                'first_name': 'Synthetic', 'last_name': 'Inspector',
-                'password': 'Synthetic-created-only-123', 'role': ROLE_ADMIN,
-                'is_superuser': True}, format='json')
+            fields = {'username': f'created_{index}', 'first_name': 'Synthetic', 'last_name': 'Inspector',
+                      'password': 'Synthetic-created-only-123'}
+            # A forged role or superuser flag is now refused outright (400, nothing created).
+            before = self.snapshot()
+            forged = self.client.post(prefix, {**fields, 'role': ROLE_ADMIN, 'is_superuser': True}, format='json')
+            self.assertEqual(forged.status_code, 400)
+            self.assertEqual(self.snapshot(), before)
+            response = self.client.post(prefix, fields, format='json')
             self.assertEqual(response.status_code, 201)
             target = User.objects.get(pk=response.data['id'])
             self.assertEqual(target.profile.role, ROLE_SANITATION)
             self.assertFalse(target.is_superuser)
-            self.assertTrue(target.is_staff)
+            # New accounts no longer get the Django admin-site flag.
+            self.assertFalse(target.is_staff)
             self.assertTrue(target.check_password('Synthetic-created-only-123'))
             url = f'{prefix}{target.pk}/'
             for method in ('patch', 'put'):
@@ -107,7 +118,13 @@ class InspectorAccountAuthorizationTests(TestCase):
                     # Avoid email uniqueness conflicts between the two route fixtures.
                     if 'email' in data:
                         data['email'] = f'{index}-{method}@example.invalid'
-                    result = getattr(self.client, method)(url, data, format='json')
+                    if 'password' in data:
+                        # Passwords are set through set-password with the actor's own password.
+                        result = self.client.post(f'{url}set-password/', {
+                            'new_password': data['password'], 'confirm_password': data['password'],
+                            'current_password': 'Synthetic-test-only-123'}, format='json')
+                    else:
+                        result = getattr(self.client, method)(url, data, format='json')
                     self.assertEqual(result.status_code, 200)
                     target.refresh_from_db()
                     for field, value in data.items():
@@ -134,6 +151,31 @@ class InspectorAccountAuthorizationTests(TestCase):
 
     def test_superuser_without_profile_can_manage(self):
         self.allowed(None, is_superuser=True)
+
+    def test_office_manager_cannot_manage_unclassified_or_office_accounts(self):
+        manager = self.account('office_manager', ROLE_SANITATION)
+        UserProfile.objects.filter(user=manager).update(sanitation_account_type='office')
+        colleague = self.account('office_colleague', ROLE_SANITATION)
+        UserProfile.objects.filter(user=colleague).update(sanitation_account_type='office')
+        self.authenticate(manager)
+        for prefix in self.prefixes:
+            for target in (self.target, colleague, manager):
+                with self.subTest(route=prefix, target=target.username):
+                    before = self.snapshot()
+                    self.assertEqual(self.client.patch(f'{prefix}{target.pk}/', {'first_name': 'Changed'}, format='json').status_code, 403)
+                    self.assertEqual(self.client.patch(f'{prefix}{target.pk}/', {'is_active': False}, format='json').status_code, 403)
+                    self.assertEqual(self.snapshot(), before)
+
+    def test_office_manager_manages_field_accounts(self):
+        manager = self.account('office_manager', ROLE_SANITATION)
+        UserProfile.objects.filter(user=manager).update(sanitation_account_type='office')
+        UserProfile.objects.filter(user=self.target).update(sanitation_account_type='barangay_sanidad')
+        self.authenticate(manager)
+        for prefix in self.prefixes:
+            response = self.client.patch(f'{prefix}{self.target.pk}/', {'first_name': 'Managed'}, format='json')
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(User.objects.get(pk=self.target.pk).first_name, 'Managed')
+            self.assertEqual(UserProfile.objects.get(user=self.target).role, ROLE_SANITATION)
 
     def test_get_preserves_inspector_access_and_excludes_credentials(self):
         self.authenticate(self.target)

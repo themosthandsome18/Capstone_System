@@ -223,12 +223,21 @@ def http_main():
             suite = unittest.defaultTestLoader.loadTestsFromTestCase(tests.TokenLifecycleHTTPTests)
             started = time.monotonic()
             result = unittest.TextTestRunner(verbosity=2).run(suite)
+            # 0086 forward/reverse preservation on this same attested disposable PG
+            # (after the HTTP cases, because TransactionTestCase flushes it).
+            from django.core.management import call_command
+            call_command('flush', interactive=False, verbosity=0)
+            from api import test_staff_account_management as staff_tests
+            migration_result = unittest.TextTestRunner(verbosity=2).run(
+                unittest.defaultTestLoader.loadTestsFromTestCase(staff_tests.SanitationAccountTypeMigrationTests))
+            evidence.update(postgres_migration_tests=migration_result.testsRun,
+                            postgres_migration_failures=len(migration_result.failures) + len(migration_result.errors))
             evidence.update(tests=result.testsRun, failures=len(result.failures), errors=len(result.errors),
                 seconds=round(time.monotonic() - started, 3), postgres_pid=descriptor['pg_pid'],
                 postgres_port=descriptor['port'], workers=endpoints, cases=tests.CONTEXT['cases'],
                 migration_model_dry_run_check_passed=True)
             assert 'backend.settings' not in sys.modules
-            return int(not result.wasSuccessful())
+            return int(not (result.wasSuccessful() and migration_result.wasSuccessful()))
     finally:
         for worker in workers:
             if worker.is_alive():

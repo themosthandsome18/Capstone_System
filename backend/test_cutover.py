@@ -158,4 +158,66 @@ class CutoverTests(unittest.TestCase):
         with self.assertRaises(self.gate.CutoverError) as error: self.gate.validate_database(conn,executor)
         self.assertEqual(str(error.exception),'schema_validation_failed')
 
+    def full_schema(self, applied):
+        """The physical schema the gate expects after the given APPROVED migrations."""
+        gate, done = self.gate, set(applied)
+        cols, cons, idx = {}, [], []
+        if gate.APPROVED[0] in done:
+            cols.update({('api_login_admission_bucket','key'):('varchar','NO',None,66),
+                         ('api_login_admission_bucket','entries'):('jsonb','NO',None,None),
+                         ('api_login_admission_bucket','expires_at'):('timestamptz','NO',None,None)})
+            cons.append(('api_login_admission_bucket','p',True,'PRIMARY KEY (key)'))
+            idx.append(('api_login_admission_bucket','login_admit_exp_idx',True,'CREATE INDEX login_admit_exp_idx ON public.api_login_admission_bucket USING btree (expires_at)'))
+        if gate.APPROVED[2] in done:
+            est = 'api_sanitaryestablishment'
+            cols.update({(est,'tourism_linked_at'):('timestamptz','YES',None,None),(est,'tourism_linked_by_id'):('int4','YES',None,None),
+                         (est,'tourism_resort_id'):('int4','YES',None,None)})
+            cons += [(est,'f',True,'FOREIGN KEY (tourism_resort_id) REFERENCES api_resort(resort_id) DEFERRABLE INITIALLY DEFERRED'),
+                     (est,'f',True,'FOREIGN KEY (tourism_linked_by_id) REFERENCES auth_user(id) DEFERRABLE INITIALLY DEFERRED'),
+                     (est,'u',True,'UNIQUE (tourism_resort_id)'),
+                     (est,'c',True,'CHECK (((tourism_resort_id IS NOT NULL) OR ((tourism_linked_at IS NULL) AND (tourism_linked_by_id IS NULL))))')]
+        if gate.APPROVED[3] in done:
+            cols[('api_sanitaryestablishment','tracking_code_encrypted')] = ('text','YES',None,None)
+        if gate.APPROVED[4] in done:
+            cols[('api_sanitaryinspection','finalized_at')] = ('timestamptz','YES',None,None)
+        if gate.APPROVED[5] in done:
+            cols[('api_sanitaryinspection','base_inspection_id')] = ('int8','YES',None,None)
+            cons.append(('api_sanitaryinspection','f',True,'FOREIGN KEY (base_inspection_id) REFERENCES api_sanitaryinspection(id) DEFERRABLE INITIALLY DEFERRED'))
+        if gate.APPROVED[6] in done:
+            cols[('api_sanitaryinspection','base_inspection_known_empty')] = ('bool','NO',None,None)
+            cols[('api_sanitaryinspection','expected_requirement_catalogue')] = ('jsonb','YES',None,None)
+        if gate.APPROVED[7] in done:
+            cols[('api_userprofile','sanitation_account_type')] = ('varchar','NO',"''::character varying",32)
+        return cols, cons, idx
+
+    def test_0086_is_the_approved_leaf_and_a_pending_suffix_after_0085(self):
+        self.assertEqual(self.gate.APPROVED[-1], '0086_userprofile_sanitation_account_type')
+        self.assertEqual(self.gate.APPROVED[-2], '0085_sanitaryinspection_draft_provenance')
+        through_0085 = self.gate.APPROVED[:7]
+        conn,executor=self.database(applied=through_0085)
+        with patch.object(self.gate,'physical_schema',return_value=self.full_schema(through_0085)):
+            self.assertEqual(self.gate.validate_database(conn,executor), ['0086_userprofile_sanitation_account_type'])
+            with self.assertRaises(self.gate.CutoverError): self.gate.validate_database(conn,executor,True)
+
+    def test_0086_recorded_requires_the_column_with_its_database_default(self):
+        conn,executor=self.database(applied=self.gate.APPROVED)
+        schema = self.full_schema(self.gate.APPROVED)
+        with patch.object(self.gate,'physical_schema',return_value=schema):
+            self.assertEqual(self.gate.validate_database(conn,executor,True), [])
+        for wrong in (('varchar','NO',None,32), ('varchar','YES',"''::character varying",32), ('varchar','NO',"''::character varying",20)):
+            cols = dict(schema[0]); cols[('api_userprofile','sanitation_account_type')] = wrong
+            with patch.object(self.gate,'physical_schema',return_value=(cols, schema[1], schema[2])):
+                with self.assertRaises(self.gate.CutoverError): self.gate.validate_database(conn,executor,True)
+        cols = dict(schema[0]); del cols[('api_userprofile','sanitation_account_type')]
+        with patch.object(self.gate,'physical_schema',return_value=(cols, schema[1], schema[2])):
+            with self.assertRaises(self.gate.CutoverError): self.gate.validate_database(conn,executor,True)
+
+    def test_0086_column_without_its_record_is_rejected(self):
+        through_0085 = self.gate.APPROVED[:7]
+        conn,executor=self.database(applied=through_0085)
+        cols, cons, idx = self.full_schema(through_0085)
+        cols[('api_userprofile','sanitation_account_type')] = ('varchar','NO',"''::character varying",32)
+        with patch.object(self.gate,'physical_schema',return_value=(cols, cons, idx)):
+            with self.assertRaises(self.gate.CutoverError): self.gate.validate_database(conn,executor)
+
 if __name__=='__main__': unittest.main()

@@ -16,6 +16,7 @@ APPROVED = (
     '0083_sanitaryinspection_finalized_at',
     '0084_sanitaryinspection_base_inspection',
     '0085_sanitaryinspection_draft_provenance',
+    '0086_userprofile_sanitation_account_type',
 )
 BASELINE = '0078_apply_client_requirement_list'
 HEALTH = '/cutover/health/'
@@ -98,12 +99,12 @@ def validate_database(connection, executor, require_complete=False):
         if plan != [('api', name, False) for name in pending]:
             raise CutoverError('unapproved_migration_plan')
         columns, constraints, indexes = physical_schema(connection)
-        def column(table, name, active, kind, nullable, length=None):
+        def column(table, name, active, kind, nullable, length=None, default=None):
             value = columns.get((table, name))
             if not active:
                 if value is not None:
                     raise CutoverError('recorder_schema_mismatch')
-            elif value != (kind, nullable, None, length):
+            elif value != (kind, nullable, default, length):
                 raise CutoverError('recorder_schema_mismatch')
         admission = 'api_login_admission_bucket'
         for name, kind, nullable, length in [('key','varchar','NO',66),('entries','jsonb','NO',None),('expires_at','timestamptz','NO',None)]:
@@ -119,6 +120,9 @@ def validate_database(connection, executor, require_complete=False):
         column(inspection,'base_inspection_id',flags[5],'int8','YES')
         column(inspection,'base_inspection_known_empty',flags[6],'bool','NO')
         column(inspection,'expected_requirement_catalogue',flags[6],'jsonb','YES')
+        # 0086 keeps a real database default ('') so the previous backend can
+        # still insert profiles while the deploy replaces it.
+        column('api_userprofile','sanitation_account_type',flags[7],'varchar','NO',32,"''::character varying")
         def constraint(table, kind, definition):
             if (table,kind,True,definition) not in constraints:
                 raise CutoverError('required_constraint_missing')
