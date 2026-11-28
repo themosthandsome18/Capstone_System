@@ -1,0 +1,117 @@
+# Consultation mobile release: native registration and approved UI changes
+
+Updated 2026-11-28. Starting source: `9671719ad3d3fa1f910212ed3949f212681f1b14`.
+
+## 1. Correct native Android plugin registration first
+
+The exported APKs 1.2.2+12 and 1.2.3+13 omitted the ignored generated Java
+registrant. Package metadata alone is insufficient: `--no-pub` skips the SDK's
+platform-tooling regeneration. Do not remove the ignore rule, hand-maintain a
+plugin list, bypass preference persistence, or upgrade dependencies as a remedy.
+
+- Preserve all 31 owner entries, signing configuration and keystore hashes.
+- Use a fresh outside-repository export and the existing validated resolved lock
+  snapshot. Run supported Flutter platform-tooling generation offline with lock
+  enforcement in the export only. Reject dependency or lock changes.
+  The generation command is `flutter pub get --offline --enforce-lockfile` from
+  that export's `mobile` directory. Compare the lock hash and resolved package
+  paths before/after; never run resolution in the protected working checkout.
+- Check generated native registration before compilation, then check the actual
+  APK DEX registrant, registration method and SharedPreferences host channel.
+  Source hashes, Dart strings and successful startup alone are insufficient.
+  Run `python tools/mobile-release/verify_android_plugins.py <apk-path>` from the
+  repository root. It must reject the existing defective APKs. Its static pass
+  does not replace a real Android channel smoke test.
+- Keep native registration regression tests separate from application UI tests.
+- Any diagnostic APK must use a separate, clearly labelled diagnostic identity,
+  must not connect to production or read the installed app's data, and must never
+  be distributed as the final release. Use it only for authorized native
+  verification; replacing the production package requires separate approval.
+  Keep 1.2.2+12 and 1.2.3+13 as historical backups, not fallback candidates for
+  this blocker: both lack the native registrant.
+- Verify the real Android preferences bridge without logging values. Preserve
+  the installed production package and its data throughout diagnostics.
+- **STOP for owner review after native correction verification.** No approved
+  product UI changes are implemented before this gate.
+
+## 2. Public mobile landing shortcuts: independent slice after review
+
+Remove only "Verify a posted permit" and "Track a report" shortcuts from the
+public mobile landing page. Preserve underlying functionality, routes, staff
+access where applicable, and backend endpoints. Establish RED tests, implement,
+then run targeted landing/navigation regressions and runtime acceptance.
+
+## 3. Flutter staff password visibility: independent slice after review
+
+Add an accessible eye/eye-off control to the Flutter staff login password field.
+Keep the password hidden by default; preserve its exact text, selection, login
+payload and session protections. Test toggling, semantics, keyboard/focus, failed
+login handling and default-hidden/reset behavior, then verify the actual UI.
+
+The React web password visibility control is a separate frontend-only task and
+deployment. Automatic web refresh / Cleanup #2E is not part of this release work.
+
+## 4. One final mobile release after all gates
+
+Combine only the reviewed native correction and separately verified mobile UI
+slices into one final candidate. Reuse still-applicable evidence; run affected
+cross-feature regressions and native integration checks. Choose its versionCode
+only after checking the installed production package. Preserve package identity,
+signing, data and exact notes. Recheck API target, DEX registration, certificate,
+version, size and checksum; retain a durable backup and installation receipt.
+Use a fresh product export, not the diagnostic export: the final package must
+be `com.mauban.sanitation`, never `com.mauban.sanitation.pluginprobe`.
+
+Before an approved in-place update, verify installed identity/signature/version,
+backup and saved/synchronized pending work. No uninstall, data clearing, forced
+downgrade or diagnostic-to-final substitution. Final physical acceptance covers
+private owner-entered login, session restoration, approved landing changes,
+password visibility and preserved inspection notes/status preview. Do not create
+or finalize production inspections for test purposes.
+
+No Git commit/push, production deployment or final APK distribution is implied
+by the native-correction verification gate.
+
+## Native correction verification result (2026-11-28)
+
+- Locked offline generation preserved lock SHA-256
+  `b09806939b375d4f6204e99884a4efa700d9d239d221b14e88909bdbd81c45e2`,
+  all 122 resolved package paths and registration for 11 native plugins.
+- Native gate regressions: seven failures against a permissive scaffold and one
+  positive control; corrected gate 8/8 passing. Actual defective 1.2.2+12 and
+  1.2.3+13 APKs are both rejected. Corrected diagnostic APK passes the DEX gate.
+- ARM64 diagnostic: package `com.mauban.sanitation.pluginprobe`, version 0.0.0+1,
+  label Sanitation Plugin Diagnostic, existing signer. Separate Android UID
+  10302; production app UID 10303. No production connection or production data
+  access. The diagnostic is installed for internal verification only.
+- Real Infinix X6528 smoke PASS: native package identity, preferences getAll,
+  synthetic write/reload/read/remove. No registration/channel/crash errors in
+  valid PID-filtered logcat. An initial timestamp-filter command was invalid;
+  only log reading was retried, not the installation or native operation.
+- Production app remains 1.2.3+13 with its original APK hash. Its current login
+  blocker is not repaired on-device until the final reviewed product APK is
+  built and installed. No production credential login was attempted.
+- **Native correction verification complete; STOP for owner review.** Product UI
+  slices remain unimplemented. This diagnostic is not the final release.
+
+## Finalization authorization (2026-11-28)
+
+The owner has accepted the native correction and both separately verified UI
+slices. Earlier stop gates and unimplemented descriptions above are historical
+checkpoints. Finalization now authorizes scoped logical commits, GitHub push and
+one product candidate **1.2.4+14**, using build flags without editing pubspec or
+signing. It does not authorize installation, Render deployment or API changes.
+
+Use a fresh export of the final committed source, the validated resolved lock
+snapshot and unchanged signing setup. Enforce offline generation, unchanged
+lock/package resolution, all 11 generated Android plugins and all 11 compiled
+registration calls. Run the native verifier and its eight regression tests on
+the final artifact. Record package/version/certificate/API target/size/SHA-256
+in a durable release receipt. Retain the old defective APKs as historical evidence,
+not recovery candidates for native login. Existing debug signing is a known
+release limitation and must not be silently changed during this update.
+
+Final physical-device login, session restoration, native-keyboard and TalkBack
+acceptance are pending. Installation requires a fresh installed-package/signature/
+version check, preserved backup and confirmation that pending work is saved or
+synchronized. No uninstall, clearing data or forced downgrade.
