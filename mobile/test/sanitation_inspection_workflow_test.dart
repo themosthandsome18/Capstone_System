@@ -23,6 +23,16 @@ Future<void> mount(WidgetTester tester,FakeSanitationApi api,{double width=1200}
   await tester.pumpAndSettle();
 }
 
+Future<void> openItemNote(WidgetTester tester, {int index=0}) async {
+  final editor=find.byWidgetPredicate((widget) {
+    final key=widget.key;
+    return key is ValueKey<String> && key.value.startsWith('inspection-note-') &&
+        (key.value.contains('-catalogue-') || key.value.contains('-saved-'));
+  }).at(index);
+  final button=find.descendant(of:editor,matching:find.byType(TextButton));
+  await tester.ensureVisible(button);await tester.tap(button);await tester.pumpAndSettle();
+}
+
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({staffAuthTokenKey: 'test-session'}));
   testWidgets('server authority removes manual result selection', (tester) async {
@@ -41,7 +51,9 @@ void main() {
   });
   testWidgets('each checklist row accepts notes', (tester) async {
     await pumpInspectionForm(tester, aquaStation);
-    expect(find.widgetWithText(TextFormField, 'Item notes'), findsNWidgets(2));
+    expect(find.byType(TextFormField),findsNothing);
+    await openItemNote(tester);await openItemNote(tester,index:1);
+    expect(find.widgetWithText(TextFormField, 'Note'), findsNWidgets(2));
   });
   testWidgets('opening remains read only', (tester) async {
     final api = await pumpInspectionForm(tester, aquaStation);
@@ -49,23 +61,27 @@ void main() {
   });
   testWidgets('save and resume retain exact notes and stable row IDs',(tester)async{
     final api=FakeSanitationApi();await mount(tester,api);
+    await openItemNote(tester);
     await tester.enterText(find.byType(TextFormField).first,'  Exact note\nsecond line  ');
     await tester.tap(find.text('Save Draft'));await tester.pumpAndSettle();
     expect(api.saved!.checklistItems.first.notes,'  Exact note\nsecond line  ');
     final ids=api.saved!.checklistItems.map((r)=>r.id).toList();
     await tester.tap(find.text('Saved inspections'));await tester.pumpAndSettle();
     await tester.tap(find.text('Resume Draft #30'));await tester.pumpAndSettle();
-    expect(tester.widget<TextFormField>(find.byType(TextFormField).first).initialValue,'  Exact note\nsecond line  ');
+    await openItemNote(tester);
+    expect(tester.widget<TextFormField>(find.byType(TextFormField).first).controller!.text,'  Exact note\nsecond line  ');
     expect(api.saved!.checklistItems.map((r)=>r.id),ids);
   });
   for(final code in ['inspection_state_changed','requirements_changed']){
     testWidgets('$code preserves input, blocks retries and warns before leaving',(tester)async{
       final api=ConflictApi(code);await mount(tester,api);
+      await openItemNote(tester);
       await tester.enterText(find.byType(TextFormField).first,' Keep this exact note ');
       await tester.tap(find.text('Submit Inspection'));await tester.pumpAndSettle();
       final feedback=tester.widget<SelectableText>(find.byKey(const ValueKey('inspection-feedback'))).data!;
       expect(feedback,contains('Copy unsaved notes before leaving'));
-      expect(tester.widget<TextFormField>(find.byType(TextFormField).first).initialValue,' Keep this exact note ');
+      await openItemNote(tester);
+      expect(tester.widget<TextFormField>(find.byType(TextFormField).first).controller!.text,' Keep this exact note ');
       expect(api.attempts,1);
       expect(tester.widget<OutlinedButton>(find.widgetWithText(OutlinedButton,'Save Draft')).onPressed,isNull);
       await tester.pump(const Duration(minutes:2));expect(api.attempts,1);
@@ -90,6 +106,7 @@ void main() {
     await tester.tap(find.text('View #30'));await tester.pumpAndSettle();
     expect(find.text('Save Draft'),findsNothing);expect(find.text('Submit Inspection'),findsNothing);
     expect(tester.widget<CheckboxListTile>(find.byType(CheckboxListTile).first).onChanged,isNull);
+    await openItemNote(tester);
     expect(tester.widget<TextField>(find.descendant(of:find.byType(TextFormField).first,matching:find.byType(TextField))).readOnly,isTrue);expect(api.writes,0);
   });
   testWidgets('history shows recorded inspector and no invented due date',(tester)async{
@@ -102,6 +119,7 @@ void main() {
   });
   testWidgets('360px form keeps checklist and notes usable',(tester)async{
     await mount(tester,FakeSanitationApi(),width:360);
+    await openItemNote(tester);
     await tester.enterText(find.byType(TextFormField).first,'Mobile notes');await tester.pump();
     expect(tester.takeException(),isNull);
     expect(find.text('Mobile notes'),findsOneWidget);

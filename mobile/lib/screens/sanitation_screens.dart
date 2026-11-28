@@ -5335,6 +5335,67 @@ List<InspectionChecklistDraft> buildInspectionChecks(
       .toList();
 }
 
+class _InspectionNoteEditor extends StatefulWidget {
+  const _InspectionNoteEditor({
+    super.key, required this.label, required this.value, required this.onChanged,
+    required this.readOnly, required this.enabled, this.semanticLabel,
+  });
+  final String label, value;
+  final String? semanticLabel;
+  final ValueChanged<String> onChanged;
+  final bool readOnly, enabled;
+
+  @override
+  State<_InspectionNoteEditor> createState() => _InspectionNoteEditorState();
+}
+
+class _InspectionNoteEditorState extends State<_InspectionNoteEditor> {
+  late final TextEditingController _controller;
+  bool _expanded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.value);
+  }
+
+  @override
+  void didUpdateWidget(covariant _InspectionNoteEditor oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_controller.text != widget.value) _controller.text = widget.value;
+  }
+
+  @override
+  void dispose() { _controller.dispose(); super.dispose(); }
+
+  @override
+  Widget build(BuildContext context) {
+    final hasNote = widget.value.isNotEmpty;
+    final action = _expanded ? 'Hide note' : widget.readOnly ? 'View note' : hasNote ? 'Edit note' : 'Add note';
+    return Padding(padding: const EdgeInsets.only(bottom: 8), child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(child: Padding(padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Text(widget.label, style: const TextStyle(fontWeight: FontWeight.w600)))),
+          Flexible(child: Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+            if (hasNote) const Text('Has note', style: TextStyle(color: AppColors.deepGreen, fontWeight: FontWeight.w600)),
+            TextButton(onPressed: widget.enabled ? () => setState(() => _expanded = !_expanded) : null,
+              child: Semantics(label: '$action for ${widget.semanticLabel ?? widget.label}',
+                excludeSemantics: true, expanded: _expanded, child: Text(action))),
+          ])),
+        ]),
+        if (_expanded) Semantics(container: true, explicitChildNodes: true,
+          child: TextFormField(controller: _controller,
+            decoration: InputDecoration(label: Text('Note',
+              semanticsLabel: 'Note for ${widget.semanticLabel ?? widget.label}'), alignLabelWithHint: true),
+            minLines: 2, maxLines: null, readOnly: widget.readOnly,
+            onChanged: widget.onChanged)),
+      ],
+    ));
+  }
+}
+
 class SanitationInspectionPage extends StatefulWidget {
   const SanitationInspectionPage({
     super.key,
@@ -5571,6 +5632,14 @@ class _SanitationInspectionPageState extends State<SanitationInspectionPage> {
   }
   @override
   void dispose(){_sessionWatch?.cancel();++_identityRequest;++_requirementsRequest;_inspector.dispose();_findings.dispose();_remarks.dispose();super.dispose();}
+  Key _noteKey(String identity) => ValueKey('inspection-note-${_establishment.id}-${_draft?.id ?? 'new'}-$_formRevision-$identity');
+  String _checkNoteIdentity(int index) {
+    final savedId = _checks[index].id;
+    if (savedId != null) return 'saved-$savedId';
+    final requirements = _state?.requirements;
+    return requirements != null && index < requirements.length
+        ? 'catalogue-${requirements[index].id}' : 'legacy-$index';
+  }
   @override
   Widget build(BuildContext context)=>PopScope(
     canPop:_allowPop || (!_dirty && !_blocked && !_submitting),onPopInvokedWithResult:(didPop,result){if(!didPop)_leave();},
@@ -5606,15 +5675,23 @@ class _SanitationInspectionPageState extends State<SanitationInspectionPage> {
           CheckboxListTile(key:_draft==null ? ValueKey('requirement-${_state!.requirements[i].id}') : ValueKey('saved-row-${_checks[i].id}'),title:Text(_checks[i].requirementName),
             value:_checks[i].isComplied,controlAffinity:ListTileControlAffinity.leading,
             onChanged:_readOnly||_submitting||_identityInvalid?null:(value){if(!_checkIdentitySession())return;setState((){_checks[i]=_checks[i].copyWith(isComplied:value);_dirty=true;});}),
-          TextFormField(key:ValueKey('inspection-note-$_formRevision-$i'),initialValue:_checks[i].notes,decoration:const InputDecoration(labelText:'Item notes'),maxLines:null,
-            readOnly:_readOnly||_submitting||_identityInvalid,onChanged:(value){setState((){_checks[i]=_checks[i].copyWith(notes:value);_dirty=true;});}),
+          _InspectionNoteEditor(key:_noteKey(_checkNoteIdentity(i)),label:'Item notes',
+            semanticLabel:'${_checks[i].requirementName} (item ${i+1})',value:_checks[i].notes,
+            enabled:!_submitting&&!_identityInvalid,readOnly:_readOnly||_submitting||_identityInvalid,
+            onChanged:(value){setState((){_checks[i]=_checks[i].copyWith(notes:value);_dirty=true;});}),
         ],
         if(!_requirementsReady && !_identityLoading && !_requirementsLoading && !_identityInvalid)
           TextButton(onPressed:_identityReady?_loadRequirements:null,child:const Text('Retry requirements')),
       ]))),
-      ExcludeFocus(excluding:_readOnly||_submitting||_identityInvalid,child:AbsorbPointer(absorbing:_readOnly||_submitting||_identityInvalid,child:Column(children:[
-        AppTextField(controller:_findings,label:'Findings',maxLines:3,onChanged:(_)=>setState(()=>_dirty=true)),
-        AppTextField(controller:_remarks,label:'Remarks / observations',maxLines:3,onChanged:(_)=>setState(()=>_dirty=true))]))),
+      Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        const Text('Inspection Observations',style:TextStyle(fontWeight:FontWeight.bold)),
+        _InspectionNoteEditor(key:_noteKey('findings'),label:'General Findings',value:_findings.text,
+          enabled:!_submitting&&!_identityInvalid,readOnly:_readOnly||_submitting||_identityInvalid,
+          onChanged:(value)=>setState((){_findings.text=value;_dirty=true;})),
+        _InspectionNoteEditor(key:_noteKey('remarks'),label:'Follow-up Instructions',value:_remarks.text,
+          enabled:!_submitting&&!_identityInvalid,readOnly:_readOnly||_submitting||_identityInvalid,
+          onChanged:(value)=>setState((){_remarks.text=value;_dirty=true;})),
+      ]))),
       if(_formError!=null)...[SelectableText(_formError!,key:const ValueKey('inspection-feedback')),
         TextButton(onPressed:()async{await Clipboard.setData(ClipboardData(text:[_findings.text,_remarks.text,..._checks.map((r)=>'${r.requirementName}: ${r.notes}')].join('\n')));},child:const Text('Copy unsaved notes'))],
       if(!_readOnly)...[
