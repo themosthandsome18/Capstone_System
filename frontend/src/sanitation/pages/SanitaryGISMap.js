@@ -11,6 +11,7 @@ import {
 } from "react-leaflet";
 import { FiLayers, FiMapPin, FiRefreshCw } from "react-icons/fi";
 import { useSanitationData } from "../context/SanitationDataContext";
+import useSanitationAutoRefresh from "../context/useSanitationAutoRefresh";
 import { fetchHouseholdRecords } from "../services/sanitationApi";
 import maubanBarangaysGeoJSON from "../assets/mauban_barangays.json";
 import "leaflet/dist/leaflet.css";
@@ -25,6 +26,14 @@ L.Icon.Default.mergeOptions({
 });
 
 const maubanCenter = [14.185, 121.731];
+
+// Establishment mode (Phase C1): an open popup auto-pans once when the user
+// opens it, but never when refreshed data moves its marker or changes its
+// content, so a data refresh never moves the map.
+const KEEP_MAP_STILL_ON_UPDATE = {
+  add: (event) => { event.target.options.autoPan = false; },
+  remove: (event) => { event.target.options.autoPan = true; },
+};
 
 const tileLayers = {
   street: {
@@ -284,7 +293,12 @@ function SanitaryGISMap() {
 
   const isHouseholdMode = mapMode === "households";
   const isCommunityMode = mapMode === "community_reports";
+  const isEstablishmentMode = !isHouseholdMode && !isCommunityMode;
   const householdSnapshotFailed = householdStatus === "error";
+
+  // Phase C1: this page runs its own background refresh (the shell's is off
+  // on this route), establishments only, and only in establishment mode.
+  useSanitationAutoRefresh(isEstablishmentMode && !loading && !error, { keys: ["establishments"] });
 
   useEffect(() => {
     if (!isHouseholdMode) return undefined;
@@ -407,8 +421,14 @@ function SanitaryGISMap() {
   const tileLayer = tileLayers[mapLayer] || tileLayers.street;
 
   const visibleListItems = sortedItems;
-  const selectedItem =
-    visibleListItems.find((item) => item.id === selectedItemId) || visibleListItems[0];
+  // In establishment mode a chosen establishment stays chosen by ID: when it
+  // no longer matches the filters a notice is shown instead of another record,
+  // and it returns when it matches again.
+  const chosenItem = visibleListItems.find((item) => item.id === selectedItemId);
+  const selectionDropped = isEstablishmentMode && selectedItemId != null && !chosenItem;
+  const selectedItem = isEstablishmentMode && selectedItemId != null
+    ? chosenItem || null
+    : chosenItem || visibleListItems[0];
 
   function handleModeChange(nextMode) {
     if (nextMode === "households" && isHouseholdMode) return;
@@ -515,37 +535,57 @@ function SanitaryGISMap() {
     };
   };
 
+  const tooltipFor = (bgyName) => {
+    const agg = barangayAggregates[normalizeBgy(bgyName)];
+
+    let tooltipContent = `<strong>Brgy. ${bgyName}</strong><br/>`;
+    if (agg && agg.total > 0) {
+      tooltipContent += `Total Records: ${agg.total}<br/>`;
+      if (isHouseholdMode) {
+        tooltipContent += householdStatusFilters.slice(1).map(({ value, label }) => `${label}: ${agg.statuses?.[value] || 0}`).join(" • ");
+      } else if (isCommunityMode) {
+        tooltipContent += `Pending: ${agg.high} • In Review: ${agg.medium}`;
+      } else {
+        tooltipContent += establishmentStatusFilters.slice(1).map(({ value, label }) => `${label}: ${agg.statuses?.[value] || 0}`).join(" • ");
+      }
+    } else {
+      tooltipContent += `Click to isolate Brgy. ${bgyName}`;
+    }
+    return tooltipContent;
+  };
+
+  const handleBarangayClick = (bgyName) => {
+    const matchingOption = barangays.find(
+      (b) => normalizeBgy(b) === normalizeBgy(bgyName)
+    );
+    if (matchingOption) {
+      setBarangayFilter(matchingOption);
+      if (isHouseholdMode) setSelectedItemId(null);
+    }
+  };
+  // Bound boundary layers keep working with the latest data: in establishment
+  // mode the layer is not rebuilt on refresh, so its tooltips update in place.
+  const barangayClickRef = useRef(handleBarangayClick);
+  barangayClickRef.current = handleBarangayClick;
+  const boundaryLayers = useRef(new Map());
+  const tooltipForRef = useRef(tooltipFor);
+  tooltipForRef.current = tooltipFor;
+  useEffect(() => {
+    if (!isEstablishmentMode) return;
+    boundaryLayers.current.forEach((layer, bgyName) => {
+      layer.setTooltipContent?.(tooltipForRef.current(bgyName));
+    });
+  }, [barangayAggregates, isEstablishmentMode]);
+
   const onEachFeature = (feature, layer) => {
     if (feature.properties && feature.properties.NAME_3) {
       const bgyName = feature.properties.NAME_3;
-      const agg = barangayAggregates[normalizeBgy(bgyName)];
 
-      let tooltipContent = `<strong>Brgy. ${bgyName}</strong><br/>`;
-      if (agg && agg.total > 0) {
-        tooltipContent += `Total Records: ${agg.total}<br/>`;
-        if (isHouseholdMode) {
-          tooltipContent += householdStatusFilters.slice(1).map(({ value, label }) => `${label}: ${agg.statuses?.[value] || 0}`).join(" • ");
-        } else if (isCommunityMode) {
-          tooltipContent += `Pending: ${agg.high} • In Review: ${agg.medium}`;
-        } else {
-          tooltipContent += establishmentStatusFilters.slice(1).map(({ value, label }) => `${label}: ${agg.statuses?.[value] || 0}`).join(" • ");
-        }
-      } else {
-        tooltipContent += `Click to isolate Brgy. ${bgyName}`;
-      }
-
-      layer.bindTooltip(tooltipContent, { sticky: true });
+      layer.bindTooltip(tooltipFor(bgyName), { sticky: true });
+      boundaryLayers.current.set(bgyName, layer);
 
       layer.on({
-        click: () => {
-          const matchingOption = barangays.find(
-            (b) => normalizeBgy(b) === normalizeBgy(bgyName)
-          );
-          if (matchingOption) {
-            setBarangayFilter(matchingOption);
-            if (isHouseholdMode) setSelectedItemId(null);
-          }
-        },
+        click: () => barangayClickRef.current(bgyName),
       });
     }
   };
@@ -816,11 +856,13 @@ function SanitaryGISMap() {
               resetKey={resetKey}
               preferItemBounds={isHouseholdMode}
               ready={!householdUnavailable}
+              fitOnIntentOnly={isEstablishmentMode}
+              intentKey={`${mapMode}|${statusFilter}`}
             />
 
             {/* GeoJSON Boundary Layer across all modes */}
             <GeoJSON
-              key={`geojson-${mapMode}-${barangayFilter}-${statusFilter}-${JSON.stringify(barangayAggregates)}`}
+              key={`geojson-${mapMode}-${barangayFilter}-${statusFilter}${isEstablishmentMode ? "" : `-${JSON.stringify(barangayAggregates)}`}`}
               data={maubanBarangaysGeoJSON}
               style={geoJsonStyle}
               onEachFeature={onEachFeature}
@@ -843,7 +885,7 @@ function SanitaryGISMap() {
                     click: () => setSelectedItemId(item.id),
                   }}
                 >
-                  <Popup>
+                  <Popup eventHandlers={isEstablishmentMode ? KEEP_MAP_STILL_ON_UPDATE : undefined}>
                     {isCommunityMode ? (
                       <div className="gis-popup-card">
                         <div className="gis-popup-header">
@@ -995,6 +1037,12 @@ function SanitaryGISMap() {
               : "Establishment Records"}
           </h3>
 
+          {selectionDropped ? (
+            <p className="gis-empty" role="status" aria-label="Selected establishment">
+              The selected establishment no longer matches the current filters.
+            </p>
+          ) : null}
+
           {selectedItem ? (
             <div className="gis-selected-card">
               <strong>
@@ -1057,12 +1105,24 @@ function MapSummaryCard({ label, value, color }) {
   );
 }
 
-function FitMapToItems({ items, selectedItemId, barangayFilter, resetKey, preferItemBounds, ready }) {
+function FitMapToItems({ items, selectedItemId, barangayFilter, resetKey, preferItemBounds, ready, fitOnIntentOnly = false, intentKey = "" }) {
   const map = useMap();
   const fittedHouseholdView = useRef(null);
+  // Establishment mode: the view only moves for a user intent (selection,
+  // barangay, status, mode, reset) or the first fit with records, never for a
+  // data refresh, including changed coordinates (markers move, the map does not).
+  const fittedIntent = useRef(null);
 
   useEffect(() => {
     if (!ready) return undefined;
+    if (fitOnIntentOnly) {
+      const intent = JSON.stringify([intentKey, selectedItemId, barangayFilter, resetKey]);
+      if (fittedIntent.current && fittedIntent.current.intent === intent &&
+          (fittedIntent.current.hadItems || !items.length)) return undefined;
+      fittedIntent.current = { intent, hadItems: items.length > 0 };
+    } else {
+      fittedIntent.current = null;
+    }
     const viewKey = JSON.stringify([items.map(({ id, position }) => [id, position]), selectedItemId, barangayFilter, resetKey]);
     if (preferItemBounds && fittedHouseholdView.current === viewKey) return undefined;
     const fitView = () => {
@@ -1118,7 +1178,7 @@ function FitMapToItems({ items, selectedItemId, barangayFilter, resetKey, prefer
     }
     fitView();
     return undefined;
-  }, [items, map, selectedItemId, barangayFilter, resetKey, preferItemBounds, ready]);
+  }, [items, map, selectedItemId, barangayFilter, resetKey, preferItemBounds, ready, fitOnIntentOnly, intentKey]);
 
   return null;
 }

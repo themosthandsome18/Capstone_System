@@ -20,6 +20,13 @@ jest.mock("../../../auth/AuthContext", () => ({ useAuth: () => ({ user: { userna
 jest.mock("./SanitationSidebar", () => () => null);
 jest.mock("./SanitationTopbar", () => () => null);
 jest.mock("../../../shared/useDocumentBranding", () => () => {});
+jest.mock("react-leaflet", () => ({
+  MapContainer: ({ children }) => <div>{children}</div>,
+  TileLayer: () => null, GeoJSON: () => null,
+  Popup: ({ children }) => <div>{children}</div>,
+  Marker: ({ children }) => <div>{children}</div>,
+  useMap: () => ({ stop: jest.fn(), flyTo: jest.fn(), fitBounds: jest.fn(), setView: jest.fn() }),
+}));
 
 const TOKEN_KEY = "capstone_auth_token";
 const LISTS = {
@@ -69,6 +76,8 @@ beforeEach(() => {
   api.fetchSanitationEstablishments.mockResolvedValue(LISTS.establishments);
   api.fetchSanitationInspections.mockResolvedValue(LISTS.inspections);
   api.fetchSanitationDashboard.mockResolvedValue(LISTS.dashboardData);
+  api.fetchSanitationComplaints.mockResolvedValue({ rows: [], summary: {} });
+  api.fetchHouseholdRecords.mockResolvedValue([]);
 });
 afterEach(() => {
   jest.useRealTimers();
@@ -98,4 +107,35 @@ test("routes outside the refresh set make no background requests", async () => {
   await flush(); await flush();
   await advance(AUTO_REFRESH_INTERVAL_MS * 3);
   expect(counts()).toEqual({ establishments: 0, inspections: 0, dashboard: 0 });
+});
+
+describe("GIS route: exactly one scheduler", () => {
+  const { fireEvent, screen } = require("@testing-library/react");
+  const SanitaryGISMap = require("../../pages/SanitaryGISMap").default;
+
+  test("establishment mode refreshes only establishments, once per interval; the shell scheduler stays off", async () => {
+    renderAt("/sanitation/gis-map", <SanitaryGISMap />);
+    await flush(); await flush();
+    await advance(AUTO_REFRESH_INTERVAL_MS);
+    expect(counts()).toEqual({ establishments: 1, inspections: 0, dashboard: 0 });
+    await advance(AUTO_REFRESH_INTERVAL_MS);
+    expect(counts()).toEqual({ establishments: 2, inspections: 0, dashboard: 0 });
+  });
+
+  test("household and community modes make no core requests; returning to establishments resumes", async () => {
+    renderAt("/sanitation/gis-map", <SanitaryGISMap />);
+    await flush(); await flush();
+    fireEvent.click(screen.getByRole("button", { name: "Households" }));
+    await flush();
+    await advance(AUTO_REFRESH_INTERVAL_MS * 3);
+    fireEvent.click(screen.getByRole("button", { name: "Community Reports" }));
+    await flush();
+    await advance(AUTO_REFRESH_INTERVAL_MS * 3);
+    expect(counts()).toEqual({ establishments: 0, inspections: 0, dashboard: 0 });
+    fireEvent.click(screen.getByRole("button", { name: "Establishments" }));
+    await flush(); await flush();
+    expect(counts()).toEqual({ establishments: 1, inspections: 0, dashboard: 0 });
+    await advance(AUTO_REFRESH_INTERVAL_MS);
+    expect(counts()).toEqual({ establishments: 2, inspections: 0, dashboard: 0 });
+  });
 });
