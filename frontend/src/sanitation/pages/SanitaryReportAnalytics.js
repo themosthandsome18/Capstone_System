@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArcElement,
   BarElement,
@@ -23,6 +23,7 @@ import {
   FiTrendingUp,
 } from "react-icons/fi";
 import { useSanitationData } from "../context/SanitationDataContext";
+import { sameReportParams } from "../context/reportParams";
 import SanitaryVisualAnswer from "../components/SanitaryVisualAnswer";
 import PageLoader from "../../shared/PageLoader";
 import EstablishmentHistoryReport from "./EstablishmentHistoryReport";
@@ -96,19 +97,35 @@ function SanitaryReportAnalytics() {
     loading,
     error,
     refreshReportData,
+    registerBackgroundParticipant,
+    refreshReportInBackground,
+    getReportParams,
   } = useSanitationData();
+
+  // While this page is open, its figures join the background refresh for the
+  // filters it last applied (never unapplied dropdown values).
+  useEffect(() => {
+    if (!registerBackgroundParticipant || !refreshReportInBackground) return undefined;
+    return registerBackgroundParticipant(refreshReportInBackground);
+  }, [registerBackgroundParticipant, refreshReportInBackground]);
   const [filters, setFilters] = useState(defaultFilters);
   const [appliedFilters, setAppliedFilters] = useState(defaultFilters);
   const [reportLoading, setReportLoading] = useState(false);
   const [filterError, setFilterError] = useState("");
   const [activeQuestionGroup, setActiveQuestionGroup] = useState("establishment");
+  const initialReportChecked = useRef(false);
 
   useEffect(() => {
     let isMounted = true;
 
     async function loadInitialReport() {
-      // If report data is already loaded in context, don't trigger full refetch
-      if (reportData) {
+      // If report data is already loaded in context, don't trigger full refetch,
+      // unless (on first load only) it was loaded for filters this freshly
+      // opened page does not show.
+      const firstLoad = !initialReportChecked.current;
+      initialReportChecked.current = true;
+      const remembered = firstLoad && getReportParams ? getReportParams() : null;
+      if (reportData && (!remembered || sameReportParams(remembered, cleanReportFilters(defaultFilters)))) {
         return;
       }
 

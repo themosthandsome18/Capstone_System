@@ -28,6 +28,7 @@ import {
   deleteHouseholdRecord,
 } from "../services/sanitationApi";
 import { getStoredAuthToken } from "../../shared/apiClient";
+import { reportParamsKey } from "./reportParams";
 
 const SanitationDataContext = createContext(null);
 
@@ -45,21 +46,33 @@ function hasSafeId(item) {
   return isPlainObject(item) && Number.isSafeInteger(item.id);
 }
 
-// The whole batch is rejected unless all three answers have the shape the
+// Reports share the ticket counter, so saves and newer reads also win there.
+const REPORT_KEY = "reportData";
+const SAVE_KEYS = [...CORE_KEYS, REPORT_KEY];
+
+const CORE_FETCHERS = {
+  establishments: fetchSanitationEstablishments,
+  inspections: fetchSanitationInspections,
+  dashboardData: fetchSanitationDashboard,
+};
+
+// The whole batch is rejected unless every requested answer has the shape the
 // screens rely on; a partial or malformed answer never replaces good data.
-function validateCoreSnapshot(establishments, inspections, dashboardData) {
-  if (!Array.isArray(establishments) || !establishments.every(hasSafeId)) {
-    return "Incomplete establishment list received.";
-  }
-  if (!Array.isArray(inspections) || !inspections.every((item) =>
+const CORE_VALIDATORS = {
+  establishments: (value) => (Array.isArray(value) && value.every(hasSafeId)
+    ? "" : "Incomplete establishment list received."),
+  inspections: (value) => (Array.isArray(value) && value.every((item) =>
     hasSafeId(item) && Number.isSafeInteger(item.establishment) &&
-    typeof item.is_draft === "boolean" && Array.isArray(item.checklist_items))) {
-    return "Incomplete inspection list received.";
-  }
-  if (!isPlainObject(dashboardData) || !isPlainObject(dashboardData.summary)) {
-    return "Incomplete dashboard data received.";
-  }
-  return "";
+    typeof item.is_draft === "boolean" && Array.isArray(item.checklist_items))
+    ? "" : "Incomplete inspection list received."),
+  dashboardData: (value) => (isPlainObject(value) && isPlainObject(value.summary)
+    ? "" : "Incomplete dashboard data received."),
+};
+
+function validateReport(value) {
+  return isPlainObject(value) && isPlainObject(value.summary) &&
+    Array.isArray(value.byType) && Array.isArray(value.questionAnswers)
+    ? "" : "Incomplete report data received.";
 }
 
 // Keep the existing reference when nothing changed, so memoized screens do
@@ -105,9 +118,19 @@ export function SanitationDataProvider({ children }) {
   const householdRequest = useRef(0);
   const aliveRef = useRef(true);
   const ticketRef = useRef(0);
-  const publishedTicket = useRef({ establishments: 0, inspections: 0, dashboardData: 0 });
+  const publishedTicket = useRef({ establishments: 0, inspections: 0, dashboardData: 0, reportData: 0 });
   const bootstrapsInFlight = useRef(0);
-  const lastCoreSyncAt = useRef(0);
+  // Per list: when it was last published from the server, and where its
+  // current value came from ("bootstrap", "list" endpoint, or a "local" save).
+  const lastSyncAt = useRef({ establishments: 0, inspections: 0, dashboardData: 0 });
+  const listSource = useRef({
+    establishments: { source: "none", at: 0 },
+    inspections: { source: "none", at: 0 },
+    dashboardData: { source: "none", at: 0 },
+  });
+  const participantsRef = useRef(new Set());
+  // The Reports filters last applied by an explicit report read; null until one.
+  const reportParamsRef = useRef(null);
 
   useEffect(() => {
     aliveRef.current = true;
@@ -125,15 +148,30 @@ export function SanitationDataProvider({ children }) {
     keys.forEach((key) => { publishedTicket.current[key] = ticket; });
   }, []);
 
+  const markListSource = useCallback((keys, source, at = Date.now()) => {
+    keys.forEach((key) => {
+      if (key in listSource.current) listSource.current[key] = { source, at };
+      if (source !== "local" && key in lastSyncAt.current) lastSyncAt.current[key] = at;
+    });
+  }, []);
+
   // A completed local save is newer than any read already in flight.
-  const markLocalWrite = useCallback((keys = CORE_KEYS) => {
+  const markLocalWrite = useCallback((keys = SAVE_KEYS) => {
     markPublished(++ticketRef.current, keys);
   }, [markPublished]);
 
-  // One coherent background batch of the three existing GET endpoints. The
-  // bootstrap loader is never used here. Callers pass an abort signal and an
-  // isCurrent() check owned by the scheduler.
-  const refreshCoreInBackground = useCallback(async ({ signal, isCurrent } = {}) => {
+  // Pages can add one extra read to each background batch (for example the
+  // Reports figures). It gets the batch's abort signal and isCurrent check.
+  const registerBackgroundParticipant = useCallback((participant) => {
+    participantsRef.current.add(participant);
+    return () => { participantsRef.current.delete(participant); };
+  }, []);
+
+  // One coherent background batch of the requested list endpoints (all three
+  // by default) plus any registered participants. The bootstrap loader is
+  // never used here. Callers pass an abort signal and an isCurrent() check
+  // owned by the scheduler.
+  const refreshCoreInBackground = useCallback(async ({ signal, isCurrent, keys = CORE_KEYS } = {}) => {
     const current = () => !isCurrent || isCurrent();
     if (!aliveRef.current || !current()) return { status: "cancelled" };
     if (bootstrapsInFlight.current > 0) return { status: "skipped" };
@@ -141,37 +179,89 @@ export function SanitationDataProvider({ children }) {
     if (!read.token) return { status: "skipped" };
     const options = signal ? { signal } : undefined;
 
-    try {
-      const [establishments, inspections, dashboardData] = await Promise.all([
-        fetchSanitationEstablishments(options),
-        fetchSanitationInspections(options),
-        fetchSanitationDashboard(options),
-      ]);
-      if (!current() || !sameSession(read)) return { status: "cancelled" };
-      const invalid = validateCoreSnapshot(establishments, inspections, dashboardData);
-      if (invalid) throw new Error(invalid);
-      if (!isNewest(read, CORE_KEYS)) return { status: "stale" };
+    async function runCore() {
+      try {
+        const values = await Promise.all(keys.map((key) => CORE_FETCHERS[key](options)));
+        if (!current() || !sameSession(read)) return { status: "cancelled" };
+        const invalid = keys.map((key, index) => CORE_VALIDATORS[key](values[index])).find(Boolean);
+        if (invalid) throw new Error(invalid);
+        if (!isNewest(read, keys)) return { status: "stale" };
 
-      markPublished(read.ticket, CORE_KEYS);
-      const now = Date.now();
-      lastCoreSyncAt.current = now;
-      setState((state) => ({
-        ...state,
-        establishments: reuseIfEqual(state.establishments, establishments),
-        inspections: reuseIfEqual(state.inspections, inspections),
-        dashboardData: reuseIfEqual(state.dashboardData, dashboardData),
-      }));
-      setBackgroundRefresh({ status: "idle", lastSuccessAt: now, error: "" });
-      return { status: "published" };
+        markPublished(read.ticket, keys);
+        markListSource(keys, "list");
+        setState((state) => keys.reduce((next, key, index) => ({
+          ...next, [key]: reuseIfEqual(state[key], values[index]),
+        }), state));
+        return { status: "published" };
+      } catch (requestError) {
+        if (!current() || !sameSession(read)) return { status: "cancelled" };
+        return { status: "failed", error: requestError };
+      }
+    }
+
+    const participantRuns = [...participantsRef.current].map((participant) =>
+      Promise.resolve()
+        .then(() => participant({ signal, isCurrent: current }))
+        .catch((error) => ({ status: "failed", error })));
+    const [core, ...participants] = await Promise.all([runCore(), ...participantRuns]);
+    if (core.status === "cancelled" || !current() || !sameSession(read)) return { status: "cancelled" };
+
+    const failure = [core, ...participants].find((result) => result?.status === "failed");
+    if (failure) {
+      const message = failure.error?.message || "Background refresh failed.";
+      setBackgroundRefresh((state) => ({ ...state, status: "error", error: message }));
+    } else if (core.status === "published") {
+      setBackgroundRefresh({ status: "idle", lastSuccessAt: lastSyncAt.current[keys[0]], error: "" });
+    }
+    return core;
+  }, [beginRead, isNewest, markListSource, markPublished, sameSession]);
+
+  // The oldest server sync time among the given lists.
+  const getLastCoreSyncAt = useCallback((keys = CORE_KEYS) =>
+    Math.min(...keys.map((key) => lastSyncAt.current[key] || 0)), []);
+
+  const getCoreListSource = useCallback((key) => ({ ...listSource.current[key] }), []);
+
+  const getReportParams = useCallback(() => reportParamsRef.current, []);
+
+  // Publish a report read only when no newer report read or save has landed,
+  // it belongs to this session, and the applied filters have not changed.
+  const publishReport = useCallback((read, paramsKey, value) => {
+    if (!sameSession(read) || !isNewest(read, [REPORT_KEY])) return false;
+    if (paramsKey !== null && reportParamsKey(reportParamsRef.current) !== paramsKey) return false;
+    markPublished(read.ticket, [REPORT_KEY]);
+    setState((state) => ({ ...state, reportData: value }));
+    return true;
+  }, [isNewest, markPublished, sameSession]);
+
+  // Reports figures for the last applied filters, as a background participant.
+  const refreshReportInBackground = useCallback(async ({ signal, isCurrent } = {}) => {
+    const current = () => !isCurrent || isCurrent();
+    const params = reportParamsRef.current;
+    if (!params || !aliveRef.current || !current()) return { status: "skipped" };
+    const read = beginRead();
+    if (!read.token) return { status: "skipped" };
+    const paramsKey = reportParamsKey(params);
+    try {
+      const value = await fetchSanitationReports(params, signal ? { signal } : undefined);
+      if (!current() || !sameSession(read)) return { status: "cancelled" };
+      const invalid = validateReport(value);
+      if (invalid) throw new Error(invalid);
+      return publishReport(read, paramsKey, value) ? { status: "published" } : { status: "stale" };
     } catch (requestError) {
       if (!current() || !sameSession(read)) return { status: "cancelled" };
-      const message = requestError?.message || "Background refresh failed.";
-      setBackgroundRefresh((state) => ({ ...state, status: "error", error: message }));
       return { status: "failed", error: requestError };
     }
-  }, [beginRead, isNewest, markPublished, sameSession]);
+  }, [beginRead, publishReport, sameSession]);
 
-  const getLastCoreSyncAt = useCallback(() => lastCoreSyncAt.current, []);
+  // Reports figures for the remembered applied filters (none: the server default).
+  const reloadRememberedReport = useCallback(() => {
+    const read = beginRead();
+    const params = reportParamsRef.current;
+    const paramsKey = reportParamsKey(params);
+    const request = params ? fetchSanitationReports(params) : fetchSanitationReports();
+    return request.then((value) => { publishReport(read, paramsKey, value); return value; });
+  }, [beginRead, publishReport]);
 
   // A complete snapshot owns readiness. Keep the last good snapshot while
   // reloading, but never let consumers treat stale or unavailable data as ready.
@@ -237,8 +327,12 @@ export function SanitationDataProvider({ children }) {
         const coreIsNewest = isNewest(read, CORE_KEYS);
         if (coreIsNewest) {
           markPublished(read.ticket, CORE_KEYS);
-          lastCoreSyncAt.current = Date.now();
+          markListSource(CORE_KEYS, "bootstrap");
         }
+        // The bootstrap carries no report (null): never clear the figures the
+        // Reports page shows; the remembered-filter reload below replaces them.
+        const bootstrapReport = data.reportData && isNewest(read, [REPORT_KEY]);
+        if (bootstrapReport) markPublished(read.ticket, [REPORT_KEY]);
         setState((current) => ({
           ...current,
           businessTypes: data.businessTypes || [],
@@ -251,7 +345,7 @@ export function SanitationDataProvider({ children }) {
           renewalData: data.renewalData || null,
           complaintData: data.complaintData || null,
           submissionData: data.submissionData || null,
-          reportData: data.reportData || null,
+          ...(bootstrapReport ? { reportData: data.reportData } : {}),
         }));
       }
 
@@ -267,17 +361,11 @@ export function SanitationDataProvider({ children }) {
       if (!background) setLoading(false);
     } finally {
       bootstrapsInFlight.current -= 1;
-      // Preload reportData in background so "Report & Analytics" page loads instantly
-      fetchSanitationReports()
-        .then((reportData) => {
-          setState((current) => ({
-            ...current,
-            reportData,
-          }));
-        })
-        .catch(() => {});
+      // Preload reportData in background so "Report & Analytics" page loads
+      // instantly, for the filters the Reports page last applied.
+      reloadRememberedReport().catch(() => {});
     }
-  }, [beginRead, isNewest, markPublished, reloadHouseholds, sameSession]);
+  }, [beginRead, isNewest, markListSource, markPublished, reloadHouseholds, reloadRememberedReport, sameSession]);
 
   useEffect(() => {
     loadSanitationData();
@@ -288,15 +376,10 @@ export function SanitationDataProvider({ children }) {
     setError("");
 
     try {
-      const [, reportData] = await Promise.all([
+      await Promise.all([
         reloadHouseholds(),
-        fetchSanitationReports(),
+        reloadRememberedReport(),
       ]);
-
-      setState((current) => ({
-        ...current,
-        reportData,
-      }));
     } catch (requestError) {
       setError(requestError.message || "Unable to load household data.");
     } finally {
@@ -311,6 +394,7 @@ export function SanitationDataProvider({ children }) {
     const value = await fetcher();
     if (sameSession(read) && isNewest(read, [key])) {
       markPublished(read.ticket, [key]);
+      markListSource([key], "list");
       setState((current) => ({ ...current, [key]: value }));
     }
     return value;
@@ -372,14 +456,13 @@ export function SanitationDataProvider({ children }) {
     return submissionData;
   }
 
+  // An explicit report read defines the applied filters that background and
+  // post-save reloads reuse. Only the newest read is shown.
   async function refreshReportData(params = {}) {
+    reportParamsRef.current = params;
+    const read = beginRead();
     const reportData = await fetchSanitationReports(params);
-
-    setState((current) => ({
-      ...current,
-      reportData,
-    }));
-
+    publishReport(read, null, reportData);
     return reportData;
   }
 
@@ -408,6 +491,7 @@ export function SanitationDataProvider({ children }) {
   async function createEstablishment(payload) {
     const created = await createSanitationEstablishment(payload);
     markLocalWrite();
+    markListSource(["establishments"], "local");
     setState((current) => ({
       ...current,
       establishments: [...current.establishments, created],
@@ -419,6 +503,7 @@ export function SanitationDataProvider({ children }) {
   async function updateEstablishment(id, payload) {
     const updated = await updateSanitationEstablishment(id, payload);
     markLocalWrite();
+    markListSource(["establishments"], "local");
     setState((current) => ({
       ...current,
       establishments: current.establishments.map((item) =>
@@ -592,6 +677,10 @@ export function SanitationDataProvider({ children }) {
     backgroundRefresh,
     refreshCoreInBackground,
     getLastCoreSyncAt,
+    getCoreListSource,
+    registerBackgroundParticipant,
+    refreshReportInBackground,
+    getReportParams,
 
     refreshDashboardData,
     refreshEstablishments,

@@ -19,6 +19,16 @@ function networkOnline() {
   return typeof navigator === "undefined" || navigator.onLine !== false;
 }
 
+// Outside an AuthProvider (isolated page tests) nobody is signed in, so the
+// scheduler stays off. useAuth always reads its context before it can throw.
+function useSignedInUser() {
+  try {
+    return useAuth()?.user || null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Quiet background refresh of establishments, inspections and dashboard data
  * while an eligible Sanitation page is active, visible, online and signed in.
@@ -26,17 +36,20 @@ function networkOnline() {
  * single follow-up. Hiding the page, going offline, deactivating the page,
  * unmounting or a session change aborts the batch and stops the timer.
  */
-export default function useSanitationAutoRefresh(enabled) {
+export default function useSanitationAutoRefresh(enabled, { keys } = {}) {
   const { refreshCoreInBackground, getLastCoreSyncAt } = useSanitationData();
-  const { user } = useAuth();
-  const authenticated = Boolean(user);
+  const authenticated = Boolean(useSignedInUser());
   const refreshRef = useRef(refreshCoreInBackground);
   const lastSyncRef = useRef(getLastCoreSyncAt);
   refreshRef.current = refreshCoreInBackground;
   lastSyncRef.current = getLastCoreSyncAt;
+  // Which lists this page needs; all three when not given.
+  const keysKey = keys && keys.length ? keys.join(",") : "";
+  const available = typeof refreshCoreInBackground === "function";
 
   useEffect(() => {
-    if (!enabled || !authenticated) return undefined;
+    if (!enabled || !authenticated || !available) return undefined;
+    const requestedKeys = keysKey ? keysKey.split(",") : undefined;
     const session = getStoredAuthToken();
     if (!session) return undefined;
 
@@ -95,6 +108,7 @@ export default function useSanitationAutoRefresh(enabled) {
         await refreshRef.current({
           signal: batchController.signal,
           isCurrent: () => myGeneration === generation && eligible(),
+          ...(requestedKeys ? { keys: requestedKeys } : {}),
         });
       } catch {
         // The provider reports failures in its background status.
@@ -131,7 +145,7 @@ export default function useSanitationAutoRefresh(enabled) {
     window.addEventListener("capstone-auth-changed", onSessionChange);
     window.addEventListener("storage", onSessionChange);
 
-    const age = Date.now() - (lastSyncRef.current?.() || 0);
+    const age = Date.now() - (lastSyncRef.current?.(requestedKeys) || 0);
     if (age >= AUTO_REFRESH_RECENT_SYNC_MS) run();
     else schedule(AUTO_REFRESH_INTERVAL_MS - age);
 
@@ -144,5 +158,5 @@ export default function useSanitationAutoRefresh(enabled) {
       window.removeEventListener("capstone-auth-changed", onSessionChange);
       window.removeEventListener("storage", onSessionChange);
     };
-  }, [enabled, authenticated]);
+  }, [enabled, authenticated, available, keysKey]);
 }

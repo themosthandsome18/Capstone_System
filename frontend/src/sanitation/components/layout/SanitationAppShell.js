@@ -8,12 +8,17 @@ import SanitationSidebar from "./SanitationSidebar";
 import SanitationTopbar from "./SanitationTopbar";
 import useSanitationAutoRefresh from "../../context/useSanitationAutoRefresh";
 
-// Dashboard, Establishment Records and Inspection Management (Phase A).
-const AUTO_REFRESH_PATHS = new Set([
-  "/sanitation",
-  "/sanitation/establishments",
-  "/sanitation/inspections",
-]);
+// Pages refreshed by the shell scheduler, and the lists each one needs.
+// Dashboard, Establishment Records and Inspection Management read all three
+// (Phase A); Reports reads the two lists its individual report uses, and its
+// figures and renewals join the same batch as participants (Phase B).
+const ALL_LISTS = ["establishments", "inspections", "dashboardData"];
+const AUTO_REFRESH_KEYS = {
+  "/sanitation": ALL_LISTS,
+  "/sanitation/establishments": ALL_LISTS,
+  "/sanitation/inspections": ALL_LISTS,
+  "/sanitation/reports": ["establishments", "inspections"],
+};
 
 const sanitationPageInfo = {
   "/sanitation": "Sanitary Dashboard",
@@ -57,7 +62,8 @@ function SanitationAppShell() {
   // Quiet background refresh only on the pages that show these lists, and
   // never while the bootstrap is loading or its failure screen is shown.
   const bootstrapFailed = Boolean(error) && !dashboardData && (!establishments || establishments.length === 0);
-  useSanitationAutoRefresh(AUTO_REFRESH_PATHS.has(currentPath) && !loading && !bootstrapFailed);
+  const autoRefreshKeys = AUTO_REFRESH_KEYS[currentPath];
+  useSanitationAutoRefresh(Boolean(autoRefreshKeys) && !loading && !bootstrapFailed, { keys: autoRefreshKeys });
 
   // Show modern full-page animated loader while bootstrap data is loading
   if (loading) {

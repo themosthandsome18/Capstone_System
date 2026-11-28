@@ -237,8 +237,8 @@ export function fetchSanitationSubmissions(params = {}) {
 }
 
 
-export function fetchSanitationReports(params = {}) {
-  return request(withQuery(sanitationPath("/reports/"), params));
+export function fetchSanitationReports(params = {}, options) {
+  return request(withQuery(sanitationPath("/reports/"), params), readOptions(options));
 }
 
 
