@@ -24,12 +24,14 @@ WINDOW_SECONDS = 900
 ACCOUNT_LIMIT = 5
 IP_LIMIT = 30
 AGGREGATE_LIMIT = 30
+# Re-authentication (the actor's own password on staff set-password), per actor.
+REAUTH_LIMIT = 5
 # An internal capability, never a string supplied by the caller or a pretend IP.
 RENDER_AGGREGATE = object()
 _EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 _WINDOW_US = WINDOW_SECONDS * 1_000_000
 _ID = re.compile(r"[0-9a-f]{32}\Z")
-_KEY = re.compile(r"[aig]:[0-9a-f]{64}\Z")
+_KEY = re.compile(r"[aigr]:[0-9a-f]{64}\Z")
 _RETRYABLE = {"40001", "40P01", "55P03"}
 
 
@@ -44,6 +46,23 @@ class LoginThrottled(Throttled):
     def __init__(self, wait):
         super().__init__(wait=None, detail="Too many login attempts. Please try again later.")
         self.wait = max(1, math.ceil(wait))
+
+
+class ReauthThrottled(Throttled):
+    def __init__(self, wait):
+        self.wait = max(1, math.ceil(wait))
+        minutes = max(1, math.ceil(self.wait / 60))
+        super().__init__(wait=None, detail=(
+            "Too many incorrect password attempts. For your security, setting passwords is paused "
+            f"for this account. Try again in {minutes} minute{'s' if minutes != 1 else ''}."
+        ))
+        self.wait = max(1, math.ceil(wait))
+
+
+class ReauthUnavailable(APIException):
+    status_code = 503
+    default_detail = "Setting passwords is temporarily unavailable. Please try again later."
+    default_code = "reauthentication_unavailable"
 
 
 @dataclass(frozen=True)
@@ -86,7 +105,7 @@ def _microseconds(now):
 def _limit(key):
     if not isinstance(key, str) or not _KEY.fullmatch(key):
         raise StorageUnavailable()
-    return {"a": ACCOUNT_LIMIT, "i": IP_LIMIT, "g": AGGREGATE_LIMIT}[key[0]]
+    return {"a": ACCOUNT_LIMIT, "i": IP_LIMIT, "g": AGGREGATE_LIMIT, "r": REAUTH_LIMIT}[key[0]]
 
 
 def _active(bucket, now):
@@ -230,6 +249,83 @@ def reserve(username, client_ip):
         return reservation
 
     return _run(operation)
+
+
+def reauth_key(user_id):
+    """One bucket per acting account; the stored key never contains the raw id."""
+    if type(user_id) is not int or user_id < 1:
+        raise StorageUnavailable()
+    return "r:" + salted_hmac("reauth-admission-v1:r", str(user_id), algorithm="sha256").hexdigest()
+
+
+def _locked_single(connection, alias, key, create):
+    if not isinstance(key, str) or not key.startswith("r:"):
+        raise StorageUnavailable()
+    _limit(key)
+    if create:
+        table = connection.ops.quote_name(LoginAdmissionBucket._meta.db_table)
+        q = connection.ops.quote_name
+        with connection.cursor() as cursor:
+            # The write also establishes SQLite's writer lock BEFORE reading.
+            cursor.execute(
+                f"INSERT INTO {table} ({q('key')}, {q('entries')}, {q('expires_at')}) "
+                "VALUES (%s, %s, %s) ON CONFLICT (key) DO NOTHING",
+                [key, "[]", connection.ops.adapt_datetimefield_value(_database_now(connection))],
+            )
+    row = LoginAdmissionBucket.objects.using(alias).select_for_update().filter(pk=key).first()
+    if row is None:
+        raise StorageUnavailable()
+    return row
+
+
+def reserve_reauth(user_id):
+    """Reserve one re-authentication attempt for ``user_id`` before checking the password.
+
+    Pending and failed entries both count, so concurrent attempts cannot exceed
+    REAUTH_LIMIT. At the limit this raises ReauthThrottled and the password is
+    never checked. Storage problems raise ReauthUnavailable (generic 503)."""
+    try:
+        cleanup_expired()
+        reservation = Reservation(uuid4().hex, (reauth_key(user_id),))
+
+        def operation(connection, alias):
+            row = _locked_single(connection, alias, reservation.keys[0], create=True)
+            now = _database_now(connection)
+            entries = _active(row, now)
+            if len(entries) >= _limit(row.key):
+                raise ReauthThrottled((min(entry["expires"] for entry in entries) - _microseconds(now)) / 1_000_000)
+            entries.append({"id": reservation.id, "expires": _microseconds(now) + _WINDOW_US, "state": "pending"})
+            _save(row, entries, now, alias)
+            return reservation
+
+        return _run(operation)
+    except StorageUnavailable:
+        raise ReauthUnavailable() from None
+
+
+def finalize_reauth(reservation, success):
+    """A correct password removes its reservation; a wrong one starts its own 15-minute window."""
+    if (not isinstance(reservation, Reservation) or len(reservation.keys) != 1
+            or not _ID.fullmatch(str(reservation.id)) or type(success) is not bool):
+        raise ReauthUnavailable()
+
+    def operation(connection, alias):
+        row = _locked_single(connection, alias, reservation.keys[0], create=False)
+        now = _database_now(connection)
+        entries = _active(row, now)
+        found = next((entry for entry in entries if entry["id"] == reservation.id), None)
+        if found is None or found["state"] != "pending":
+            raise StorageUnavailable()
+        if success:
+            entries.remove(found)
+        else:
+            found.update(state="failed", expires=_microseconds(now) + _WINDOW_US)
+        _save(row, entries, now, alias)
+
+    try:
+        return _run(operation)
+    except StorageUnavailable:
+        raise ReauthUnavailable() from None
 
 
 def finalize(reservation, success, on_success=None):

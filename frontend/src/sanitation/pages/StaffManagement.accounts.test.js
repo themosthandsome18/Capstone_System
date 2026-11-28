@@ -176,6 +176,38 @@ describe("Set new password", () => {
   });
 });
 
+describe("Set new password rate limit", () => {
+  test("a 429 shows the server's message and pauses Set password until Retry-After passes", async () => {
+    jest.useFakeTimers();
+    try {
+      api.setSanitaryStaffPassword.mockRejectedValueOnce({
+        status: 429, message: "Sanitation API request failed.",
+        details: { detail: "Too many incorrect password attempts. For your security, setting passwords is paused for this account. Try again in 2 minutes.",
+          code: "reauthentication_throttled", retry_after: 90 },
+      });
+      await mount();
+      openRow("Field Person");
+      fireEvent.click(screen.getByRole("button", { name: "Set new password" }));
+      const form = screen.getByRole("dialog", { name: "Set new password: Field Person" });
+      for (const label of ["New password", "Confirm new password"]) {
+        fireEvent.change(within(form).getByLabelText(label), { target: { value: "Synthetic-New-123" } });
+      }
+      fireEvent.change(within(form).getByLabelText("Your password"), { target: { value: "Synthetic-Mine-123" } });
+      await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Set password" })); });
+      expect(within(form).getByRole("alert")).toHaveTextContent("Too many incorrect password attempts");
+      expect(within(form).getByRole("button", { name: "Set password" })).toBeDisabled();
+      // The typed password for "Your password" is cleared so it is not resent blindly.
+      expect(within(form).getByLabelText("Your password")).toHaveValue("");
+      await act(async () => { jest.advanceTimersByTime(89 * 1000); });
+      expect(within(form).getByRole("button", { name: "Set password" })).toBeDisabled();
+      await act(async () => { jest.advanceTimersByTime(2 * 1000); });
+      expect(within(form).getByRole("button", { name: "Set password" })).toBeEnabled();
+      expect(api.setSanitaryStaffPassword).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});
 describe("Add Inspector", () => {
   test("a manager must choose a field type; the type is sent with the account", async () => {
     await mount();

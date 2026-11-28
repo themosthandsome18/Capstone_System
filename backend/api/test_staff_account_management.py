@@ -55,9 +55,10 @@ class StaffFixture:
     def key(self, user):
         return Token.objects.get(user=user).key
 
-    def snapshot(self):
-        # Every persisted column, including password hashes, roles, types, tokens and audit rows.
-        return [list(model.objects.order_by("pk").values()) for model in (User, UserProfile, Token, ActivityLog)]
+    def snapshot(self, audit=True):
+        # Every persisted column, including password hashes, roles, types, tokens and (optionally) audit rows.
+        models = (User, UserProfile, Token, ActivityLog) if audit else (User, UserProfile, Token)
+        return [list(model.objects.order_by("pk").values()) for model in models]
 
 
 @override_settings(USE_SEED_DATA=False)
@@ -269,10 +270,14 @@ class StaffAccountManagementTests(StaffFixture, TestCase):
     # -- set-password rules -------------------------------------------------------------------------
 
     def test_wrong_current_password_is_refused_without_change(self):
-        before = self.snapshot()
+        before = self.snapshot(audit=False)
         response = self.set_password(self.manager, self.field, current="not-the-actor-password")
-        self.assert_unchanged(before, response, 403)
+        self.assertEqual(response.status_code, 403, response.data)
+        self.assertEqual(self.snapshot(audit=False), before)
         self.assertEqual(response.data.get("code"), "reauthentication_failed")
+        # The refused attempt is audited (without any password).
+        self.assertEqual(ActivityLog.objects.filter(record_type="User").get().record_label,
+                         "Failed password reset for Field Person (synthetic_field): incorrect current password")
 
     def test_weak_or_mismatched_passwords_are_rejected(self):
         cases = {
@@ -409,7 +414,8 @@ class StaffPasswordResetHTTPTests(StaffFixture, LiveServerTestCase):
             "new_password": self.new_password, "confirm_password": self.new_password, "current_password": "wrong",
         }, "POST", self.key(self.manager))
         self.assertEqual(status, 403, body)
-        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(self.snapshot(audit=False), before[:3])
+        self.assertEqual(ActivityLog.objects.count(), 1)  # only the audited wrong attempt
         self.assertEqual(self.http("/api/sanitation/staff/", key=self.key(self.field))[0], 403)
 
 

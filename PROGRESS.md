@@ -2452,3 +2452,23 @@ Browser screenshots/receipt and isolated build evidence: Windows Temp capstone-b
   - An unclassified account saw today's read-only list of all five sanitation accounts with no actions.
   - All staff responses were `no-store`; no password appeared in the audit log or request log; no page errors.
 - Not deployed.
+
+## Staff / Inspector Accounts: rate limit on wrong current_password (2026-11-29)
+
+- Owner decisions: for 0086 skip the maintenance-first step (additive column with a database default), but a fresh, test-restored backup is mandatory; rate-limit wrong `current_password` on set-password before release.
+- Reuses SEC-NEW-3's admission table `api_login_admission_bucket` and its reserve-then-finalize transaction (`api/services/login_admission.py`); no migration, dependency or new infrastructure.
+  - New key scope `r:` + HMAC-SHA256 of the ACTOR's user id (66 characters, same column). It never holds a raw id.
+  - Limit `REAUTH_LIMIT = 5` per 900 s; pending attempts count too.
+  - At the limit, set-password returns 429 with code `reauthentication_throttled`, `Retry-After`, `retry_after`, `no-store` and "Too many incorrect password attempts... Try again in N minutes." The password is not checked at all.
+  - A correct password removes its own reservation (it does not count); validator or mismatch errors after a correct password do not count. Each wrong attempt starts its own 15-minute window.
+  - Wrong attempts are audited: "Failed password reset for <name> (<username>): incorrect current password", never a password.
+  - Storage problems return a generic 503. Refused actors (field, unclassified, other modules) never reach the counter. Login keys and limits are unchanged; expired `r:` buckets are removed by the existing bounded cleanup.
+- React: after a 429 the Set password dialog shows the server's message, clears "Your password" and keeps Set password disabled until Retry-After passes.
+- Tests:
+  - New `api.test_staff_password_reauth_throttle`: 11 tests (10 unit + 1 real HTTP). RED 8 failing (the 6th+ wrong attempt was still checked, 403 not 429; no 503 path); GREEN 11/11, including a correct password still 429 during the lockout, works after the window (controlled DB clock), not 5 s early, per actor across targets and addresses, the target's password and token unchanged on every failure, no password in logs/buckets.
+  - Two existing tests in `api.test_staff_account_management` now expect the new audit row (snapshot without ActivityLog plus one failure label).
+  - Disposable PostgreSQL (`backend.settings_token_lifecycle_test`): 13/13 HTTP cases including 10 concurrent wrong attempts over two workers: exactly 5x403 and 5x429, 5 bucket entries, the target untouched; migration tests 2/2.
+  - SEC-NEW-3 runner (`backend.settings_login_throttle_test`): 16/16 on two of three runs; one run had `test_parallel_mixed_logins_respect_admission` see 7x503 (the 500 ms lock timeout under a parallel burst). It passed on rerun and on the unchanged d4cc598 export; intermittent, not caused by this change (login keys and code paths unchanged).
+  - React: `StaffManagement.accounts.test.js` 15/15 (new 429 test RED first).
+  - Full isolated backend `api` suite: 2714 run, the same 11 failures + 28 errors as before this change (all reproduced on the unchanged d4cc598 export). Affected frontend (`src/sanitation src/auth src/shared src/App`, `--maxWorkers=2 --testTimeout=30000`): 73 suites, 1127/1127. Production build PASS (existing GIS warning).
+- Release runbook for 0086 without the maintenance-first step: in the conversation report (not deployed).

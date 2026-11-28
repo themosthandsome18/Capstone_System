@@ -49,6 +49,7 @@ from api.serializers import (
     SanitaryPermitRenewalSerializer,
     SanitaryStaffSerializer,
 )
+from api.services import login_admission
 from api.services.activity import log_activity, shorten_label
 from api.services.staff_accounts import (
     ACCESS_ADMIN,
@@ -1140,7 +1141,33 @@ def sanitation_staff_set_password(request, user_id):
             return Response({"detail": "This field is required.", "field": field}, status=status.HTTP_400_BAD_REQUEST)
         values[field] = value
 
-    if not request.user.check_password(values["current_password"]):
+    # Re-authentication is rate-limited per ACTOR in the login admission table
+    # (5 wrong attempts per 15 minutes). At the limit the password is not checked.
+    try:
+        reservation = login_admission.reserve_reauth(request.user.pk)
+    except login_admission.ReauthThrottled as throttled:
+        response = Response(
+            {"detail": throttled.detail, "code": "reauthentication_throttled", "retry_after": throttled.wait},
+            status=status.HTTP_429_TOO_MANY_REQUESTS,
+        )
+        response["Retry-After"] = str(throttled.wait)
+        return response
+    except login_admission.ReauthUnavailable as unavailable:
+        return Response({"detail": unavailable.detail, "code": unavailable.default_code},
+                        status=status.HTTP_503_SERVICE_UNAVAILABLE)
+
+    correct = request.user.check_password(values["current_password"])
+    try:
+        login_admission.finalize_reauth(reservation, correct)
+    except login_admission.ReauthUnavailable as unavailable:
+        return Response({"detail": unavailable.detail, "code": unavailable.default_code},
+                        status=status.HTTP_503_SERVICE_UNAVAILABLE)
+    if not correct:
+        log_activity(
+            request, MODULE_SANITATION, ACTION_UPDATE, staff_user,
+            label=shorten_label(f"Failed password reset for {_account_label(staff_user)}: incorrect current password"),
+            record_id=staff_user.pk,
+        )
         return Response(
             {"detail": "Your password is incorrect.", "field": "current_password", "code": "reauthentication_failed"},
             status=status.HTTP_403_FORBIDDEN,

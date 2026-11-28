@@ -254,3 +254,37 @@ class TokenLifecycleHTTPTests(unittest.TestCase):
         response = self.login(self.replacement)
         self.assertEqual(response['status'], 200)
         self.assertEqual(self.request(key=response['body']['token'])['status'], 200)
+
+    def test_concurrent_wrong_reauth_attempts_cannot_exceed_the_limit(self):
+        # Ten simultaneous wrong current_password attempts by one office manager,
+        # spread over both workers: at most five are checked (403), the rest are
+        # refused before checking (429), and the field account is never touched.
+        from django.contrib.auth.models import User
+        from rest_framework.authtoken.models import Token
+        from api.models import LoginAdmissionBucket, UserProfile, ROLE_SANITATION
+        from api.services.login_admission import REAUTH_LIMIT, reauth_key
+        UserProfile.objects.filter(user=self.user).update(sanitation_account_type='barangay_sanidad')
+        manager = User.objects.create_user(self.prefix + '_reauth', password=self.password)
+        UserProfile.objects.create(user=manager, role=ROLE_SANITATION, sanitation_account_type='office')
+        manager_key = Token.objects.create(user=manager).key
+        before = (User.objects.get(pk=self.user.pk).password, self.token.key)
+
+        def attempt(index):
+            return self.request(f'/api/sanitation/staff/{self.user.pk}/set-password/', 'POST',
+                                {'new_password': self.replacement, 'confirm_password': self.replacement,
+                                 'current_password': 'wrong-' + str(index)}, key=manager_key,
+                                endpoint=CONTEXT['endpoints'][index % 2])
+
+        with ThreadPoolExecutor(max_workers=10) as executor:
+            results = list(executor.map(attempt, range(10)))
+        statuses = Counter(result['status'] for result in results)
+        self.assertLessEqual(statuses[403], REAUTH_LIMIT)
+        self.assertEqual(statuses[403] + statuses[429], 10, dict(statuses))
+        self.assertGreaterEqual(statuses[429], 10 - REAUTH_LIMIT)
+        bucket = LoginAdmissionBucket.objects.get(pk=reauth_key(manager.pk))
+        self.assertLessEqual(len(bucket.entries), REAUTH_LIMIT)
+        self.assertEqual(sum(entry['state'] == 'failed' for entry in bucket.entries), statuses[403])
+        self.assertEqual((User.objects.get(pk=self.user.pk).password, Token.objects.get(user=self.user).key), before)
+        self.assertEqual(self.request(key=self.token.key)['status'], 200)
+        print(json.dumps({'case': 'reauth_concurrency', 'statuses': dict(statuses),
+                          'bucket_entries': len(bucket.entries)}), flush=True)

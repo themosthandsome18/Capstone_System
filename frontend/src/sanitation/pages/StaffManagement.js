@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   FiAlertCircle,
   FiCheckCircle,
@@ -175,6 +175,10 @@ export default function StaffManagement() {
   const [passwordShown, setPasswordShown] = useState(hiddenPasswords);
   const [passwordError, setPasswordError] = useState("");
   const [passwordSaving, setPasswordSaving] = useState(false);
+  // After a 429, Set password stays paused until the server's Retry-After passes.
+  const [passwordPaused, setPasswordPaused] = useState(false);
+  const passwordPauseTimer = useRef(null);
+  useEffect(() => () => clearTimeout(passwordPauseTimer.current), []);
 
   const canCreate = Boolean(access?.can_create);
   const accountTypes = useMemo(() => access?.account_types || [], [access]);
@@ -263,6 +267,8 @@ export default function StaffManagement() {
 
   function closePassword() {
     if (passwordSaving) return;
+    clearTimeout(passwordPauseTimer.current);
+    setPasswordPaused(false);
     // Never keep a typed password after the dialog closes.
     setPasswordTarget(null);
     setPasswordForm(emptyPasswordForm);
@@ -272,7 +278,7 @@ export default function StaffManagement() {
 
   async function savePassword(e) {
     e.preventDefault();
-    if (!passwordTarget) return;
+    if (!passwordTarget || passwordPaused) return;
     const { newPassword, confirmPassword, currentPassword } = passwordForm;
     if (!newPassword || !confirmPassword || !currentPassword) {
       setPasswordError("Fill in all three password fields.");
@@ -296,6 +302,14 @@ export default function StaffManagement() {
     } catch (err) {
       setPasswordError(requestMessage(err, "Failed to set the new password."));
       setPasswordSaving(false);
+      if (err?.status === 429) {
+        // Do not keep (or blindly resend) the manager's own password.
+        setPasswordForm((f) => ({ ...f, currentPassword: "" }));
+        const seconds = Number(err?.details?.retry_after) > 0 ? Number(err.details.retry_after) : 60;
+        setPasswordPaused(true);
+        clearTimeout(passwordPauseTimer.current);
+        passwordPauseTimer.current = setTimeout(() => setPasswordPaused(false), seconds * 1000);
+      }
     }
   }
 
@@ -1492,7 +1506,7 @@ export default function StaffManagement() {
               onChange={(value) => setPasswordForm((f) => ({ ...f, currentPassword: value }))} />
             <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", marginTop: "6px" }}>
               <button type="button" style={secondaryButton} onClick={closePassword} disabled={passwordSaving}>Cancel</button>
-              <button type="submit" style={primaryButton} disabled={passwordSaving}>{passwordSaving ? "Saving..." : "Set password"}</button>
+              <button type="submit" style={primaryButton} disabled={passwordSaving || passwordPaused}>{passwordSaving ? "Saving..." : "Set password"}</button>
             </div>
           </form>
         </div>
