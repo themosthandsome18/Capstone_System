@@ -2,8 +2,10 @@ import React, { useEffect, useMemo, useState } from "react";
 import {
   FiAlertCircle,
   FiCheckCircle,
+  FiEdit2,
   FiEye,
   FiEyeOff,
+  FiKey,
   FiMail,
   FiPlus,
   FiRefreshCw,
@@ -18,8 +20,101 @@ import { useAuth } from "../../auth/AuthContext";
 import {
   createSanitaryStaff,
   fetchSanitaryStaff,
+  fetchSanitaryStaffAccess,
+  setSanitaryStaffPassword,
   updateSanitaryStaff,
 } from "../services/sanitationApi";
+
+const backdropStyle = {
+  position: "fixed",
+  inset: 0,
+  background: "rgba(15, 23, 42, 0.6)",
+  backdropFilter: "blur(4px)",
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  zIndex: 1000,
+  padding: "20px",
+};
+const panelStyle = {
+  background: "#ffffff",
+  borderRadius: "16px",
+  width: "100%",
+  maxWidth: "520px",
+  padding: "24px",
+  boxShadow: "0 20px 25px -5px rgba(0, 0, 0, 0.1)",
+  maxHeight: "90vh",
+  overflowY: "auto",
+};
+const labelStyle = { display: "block", fontSize: "13px", fontWeight: "700", color: "#334155", marginBottom: "5px" };
+const inputStyle = {
+  width: "100%",
+  boxSizing: "border-box",
+  padding: "9px 12px",
+  borderRadius: "8px",
+  border: "1px solid #cbd5e1",
+  fontSize: "13.5px",
+};
+const secondaryButton = {
+  padding: "10px 16px",
+  borderRadius: "8px",
+  border: "1px solid #cbd5e1",
+  background: "#ffffff",
+  color: "#475569",
+  fontWeight: "600",
+  fontSize: "13.5px",
+  cursor: "pointer",
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "6px",
+};
+const primaryButton = {
+  ...secondaryButton,
+  border: "none",
+  background: "#15803d",
+  color: "#ffffff",
+  fontWeight: "700",
+};
+
+function accountName(staff) {
+  return staff.full_name || staff.username;
+}
+
+function requestMessage(err, fallback) {
+  return err?.details?.detail || err?.message || fallback;
+}
+
+// A password input whose eye button names what it shows or hides.
+function PasswordField({ id, label, value, onChange, shown, onToggle, autoComplete }) {
+  const name = label.toLowerCase();
+  return (
+    <div style={{ marginBottom: "14px" }}>
+      <label htmlFor={id} style={labelStyle}>{label}</label>
+      <div style={{ position: "relative" }}>
+        <input
+          id={id}
+          type={shown ? "text" : "password"}
+          autoComplete={autoComplete}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          style={{ ...inputStyle, paddingRight: "40px" }}
+        />
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-label={`${shown ? "Hide" : "Show"} ${name}`}
+          aria-pressed={shown}
+          style={{ position: "absolute", right: "10px", top: "9px", background: "none", border: "none", cursor: "pointer", color: "#64748b" }}
+        >
+          {shown ? <FiEyeOff size={16} /> : <FiEye size={16} />}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+const emptyPasswordForm = { newPassword: "", confirmPassword: "", currentPassword: "" };
+const hiddenPasswords = { newPassword: false, confirmPassword: false, currentPassword: false };
 
 function formatDisplayDate(dateString) {
   if (!dateString) return "—";
@@ -42,6 +137,7 @@ const initialForm = {
   username: "",
   email: "",
   password: "",
+  sanitation_account_type: "",
 };
 
 export default function StaffManagement() {
@@ -66,16 +162,140 @@ export default function StaffManagement() {
   const [toggleTarget, setToggleTarget] = useState(null);
   const [toggling, setToggling] = useState(false);
 
+  // What the server lets this account do here (null until known or refused).
+  const [access, setAccess] = useState(null);
+  // Details / edit / set-password panels, each for one account.
+  const [detailTarget, setDetailTarget] = useState(null);
+  const [editTarget, setEditTarget] = useState(null);
+  const [editForm, setEditForm] = useState(null);
+  const [editError, setEditError] = useState("");
+  const [editSaving, setEditSaving] = useState(false);
+  const [passwordTarget, setPasswordTarget] = useState(null);
+  const [passwordForm, setPasswordForm] = useState(emptyPasswordForm);
+  const [passwordShown, setPasswordShown] = useState(hiddenPasswords);
+  const [passwordError, setPasswordError] = useState("");
+  const [passwordSaving, setPasswordSaving] = useState(false);
+
+  const canCreate = Boolean(access?.can_create);
+  const accountTypes = useMemo(() => access?.account_types || [], [access]);
+  const isManager = access?.access === "manager";
+
   async function loadStaff() {
     setLoading(true);
     setError("");
+    const [list, allowed] = await Promise.allSettled([fetchSanitaryStaff(), fetchSanitaryStaffAccess()]);
+    if (list.status === "fulfilled") {
+      setStaffList(Array.isArray(list.value) ? list.value : []);
+    } else {
+      setStaffList([]);
+      setError(requestMessage(list.reason, "Failed to load sanitary staff accounts."));
+    }
+    setAccess(allowed.status === "fulfilled" ? allowed.value : null);
+    setLoading(false);
+  }
+
+  function showNotice(message) {
+    setSuccessNotice(message);
+    setTimeout(() => setSuccessNotice(""), 5000);
+  }
+
+  function openDetails(staffMember) {
+    setDetailTarget(staffMember);
+  }
+
+  function openEdit(staffMember) {
+    setDetailTarget(null);
+    setEditTarget(staffMember);
+    setEditForm({
+      first_name: staffMember.first_name || "",
+      last_name: staffMember.last_name || "",
+      email: staffMember.email || "",
+      sanitation_account_type: staffMember.sanitation_account_type || "",
+    });
+    setEditError("");
+  }
+
+  function closeEdit() {
+    if (editSaving) return;
+    setEditTarget(null);
+    setEditForm(null);
+    setEditError("");
+  }
+
+  async function saveEdit(e) {
+    e.preventDefault();
+    if (!editTarget || !editForm) return;
+    // Send only what changed; username and role are never editable here.
+    const changes = {};
+    for (const field of ["first_name", "last_name", "email"]) {
+      if (editForm[field].trim() !== (editTarget[field] || "")) changes[field] = editForm[field].trim();
+    }
+    if (editForm.sanitation_account_type !== (editTarget.sanitation_account_type || "")) {
+      changes.sanitation_account_type = editForm.sanitation_account_type;
+    }
+    if (Object.keys(changes).length === 0) {
+      closeEdit();
+      return;
+    }
+    setEditSaving(true);
+    setEditError("");
     try {
-      const data = await fetchSanitaryStaff();
-      setStaffList(Array.isArray(data) ? data : []);
+      await updateSanitaryStaff(editTarget.id, changes);
+      const username = editTarget.username;
+      setEditSaving(false);
+      setEditTarget(null);
+      setEditForm(null);
+      showNotice(`Account @${username} updated.`);
+      await loadStaff();
     } catch (err) {
-      setError(err?.message || "Failed to load sanitary staff accounts.");
-    } finally {
-      setLoading(false);
+      setEditError(requestMessage(err, "Failed to update the account."));
+      setEditSaving(false);
+    }
+  }
+
+  function openPassword(staffMember) {
+    setDetailTarget(null);
+    setPasswordTarget(staffMember);
+    setPasswordForm(emptyPasswordForm);
+    setPasswordShown(hiddenPasswords);
+    setPasswordError("");
+  }
+
+  function closePassword() {
+    if (passwordSaving) return;
+    // Never keep a typed password after the dialog closes.
+    setPasswordTarget(null);
+    setPasswordForm(emptyPasswordForm);
+    setPasswordShown(hiddenPasswords);
+    setPasswordError("");
+  }
+
+  async function savePassword(e) {
+    e.preventDefault();
+    if (!passwordTarget) return;
+    const { newPassword, confirmPassword, currentPassword } = passwordForm;
+    if (!newPassword || !confirmPassword || !currentPassword) {
+      setPasswordError("Fill in all three password fields.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPasswordError("The two new passwords do not match.");
+      return;
+    }
+    setPasswordSaving(true);
+    setPasswordError("");
+    try {
+      await setSanitaryStaffPassword(passwordTarget.id, { newPassword, confirmPassword, currentPassword });
+      const username = passwordTarget.username;
+      setPasswordSaving(false);
+      setPasswordTarget(null);
+      setPasswordForm(emptyPasswordForm);
+      setPasswordShown(hiddenPasswords);
+      showNotice(`Password updated for @${username}. They must sign in again on every device.`);
+      await loadStaff();
+    } catch (err) {
+      setPasswordError(requestMessage(err, "Failed to set the new password."));
+      setPasswordSaving(false);
     }
   }
 
@@ -156,8 +376,9 @@ export default function StaffManagement() {
       setFormError("Initial password is required.");
       return;
     }
-    if (password.length < 6) {
-      setFormError("Password must be at least 6 characters long.");
+    // Password strength is checked by the server's configured validators.
+    if (isManager && !form.sanitation_account_type) {
+      setFormError("Choose the account type for this account.");
       return;
     }
 
@@ -171,6 +392,7 @@ export default function StaffManagement() {
         username,
         email,
         password,
+        sanitation_account_type: form.sanitation_account_type,
       });
 
       setSuccessNotice(`Inspector account @${username} created successfully.`);
@@ -241,7 +463,7 @@ export default function StaffManagement() {
           </p>
         </div>
 
-        <button
+        {canCreate ? <button
           type="button"
           onClick={openAddModal}
           className="add-establishment-btn"
@@ -261,7 +483,7 @@ export default function StaffManagement() {
           }}
         >
           <FiPlus size={18} /> Add New Inspector
-        </button>
+        </button> : null}
       </div>
 
       {/* Success Banner */}
@@ -578,9 +800,11 @@ export default function StaffManagement() {
                   return (
                     <tr
                       key={staff.id}
+                      onClick={() => openDetails(staff)}
                       style={{
                         borderBottom: "1px solid #f1f5f9",
                         transition: "background 0.15s ease",
+                        cursor: "pointer",
                       }}
                       onMouseEnter={(e) => (e.currentTarget.style.background = "#f8fafc")}
                       onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
@@ -605,11 +829,26 @@ export default function StaffManagement() {
                             {initials}
                           </div>
                           <div>
-                            <strong style={{ display: "block", color: "#0f172a", fontSize: "14px" }}>
-                              {staff.full_name || staff.username}
-                            </strong>
+                            <button
+                              type="button"
+                              aria-label={`Open account ${accountName(staff)}`}
+                              onClick={(e) => { e.stopPropagation(); openDetails(staff); }}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter" || e.key === " ") {
+                                  e.preventDefault();
+                                  openDetails(staff);
+                                }
+                              }}
+                              style={{ display: "block", padding: 0, border: "none", background: "none", textAlign: "left", cursor: "pointer" }}
+                            >
+                              <strong style={{ display: "block", color: "#0f172a", fontSize: "14px" }}>
+                                {accountName(staff)}
+                              </strong>
+                            </button>
                             <span style={{ fontSize: "12px", color: "#64748b" }}>
-                              Sanitary Inspector
+                              {staff.sanitation_account_type_label && staff.sanitation_account_type
+                                ? staff.sanitation_account_type_label
+                                : "Sanitary Inspector"}
                             </span>
                           </div>
                         </div>
@@ -680,10 +919,10 @@ export default function StaffManagement() {
                           >
                             Current Account
                           </span>
-                        ) : (
+                        ) : !staff.can_edit ? null : (
                           <button
                             type="button"
-                            onClick={() => promptToggleStatus(staff)}
+                            onClick={(e) => { e.stopPropagation(); promptToggleStatus(staff); }}
                             style={{
                               padding: "6px 12px",
                               borderRadius: "6px",
@@ -747,6 +986,9 @@ export default function StaffManagement() {
               overflow: "hidden",
             }}
             onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="staff-create-title"
           >
             {/* Modal Header */}
             <div
@@ -775,7 +1017,7 @@ export default function StaffManagement() {
                   <FiShield size={20} />
                 </div>
                 <div>
-                  <h2 style={{ margin: 0, fontSize: "17px", fontWeight: "800", color: "#0f172a" }}>
+                  <h2 id="staff-create-title" style={{ margin: 0, fontSize: "17px", fontWeight: "800", color: "#0f172a" }}>
                     Create Sanitary Inspector Account
                   </h2>
                   <p style={{ margin: "2px 0 0", fontSize: "12.5px", color: "#64748b" }}>
@@ -817,10 +1059,11 @@ export default function StaffManagement() {
               {/* Name Grid */}
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "14px", marginBottom: "14px" }}>
                 <div>
-                  <label style={{ display: "block", fontSize: "13px", fontWeight: "700", color: "#334155", marginBottom: "5px" }}>
+                  <label htmlFor="staff-create-first-name" style={{ display: "block", fontSize: "13px", fontWeight: "700", color: "#334155", marginBottom: "5px" }}>
                     First Name <span style={{ color: "#dc2626" }}>*</span>
                   </label>
                   <input
+                    id="staff-create-first-name"
                     type="text"
                     required
                     placeholder="e.g. Maria"
@@ -838,10 +1081,11 @@ export default function StaffManagement() {
                 </div>
 
                 <div>
-                  <label style={{ display: "block", fontSize: "13px", fontWeight: "700", color: "#334155", marginBottom: "5px" }}>
+                  <label htmlFor="staff-create-last-name" style={{ display: "block", fontSize: "13px", fontWeight: "700", color: "#334155", marginBottom: "5px" }}>
                     Last Name <span style={{ color: "#dc2626" }}>*</span>
                   </label>
                   <input
+                    id="staff-create-last-name"
                     type="text"
                     required
                     placeholder="e.g. Santos"
@@ -861,7 +1105,7 @@ export default function StaffManagement() {
 
               {/* Username */}
               <div style={{ marginBottom: "14px" }}>
-                <label style={{ display: "block", fontSize: "13px", fontWeight: "700", color: "#334155", marginBottom: "5px" }}>
+                <label htmlFor="staff-create-username" style={{ display: "block", fontSize: "13px", fontWeight: "700", color: "#334155", marginBottom: "5px" }}>
                   Username <span style={{ color: "#dc2626" }}>*</span>
                 </label>
                 <div style={{ position: "relative" }}>
@@ -869,6 +1113,7 @@ export default function StaffManagement() {
                     @
                   </span>
                   <input
+                    id="staff-create-username"
                     type="text"
                     required
                     placeholder="inspector_maria"
@@ -891,10 +1136,11 @@ export default function StaffManagement() {
 
               {/* Email */}
               <div style={{ marginBottom: "14px" }}>
-                <label style={{ display: "block", fontSize: "13px", fontWeight: "700", color: "#334155", marginBottom: "5px" }}>
+                <label htmlFor="staff-create-email" style={{ display: "block", fontSize: "13px", fontWeight: "700", color: "#334155", marginBottom: "5px" }}>
                   Email Address <span style={{ color: "#64748b", fontWeight: "normal" }}>(Optional)</span>
                 </label>
                 <input
+                  id="staff-create-email"
                   type="email"
                   placeholder="maria.santos@mauban.gov.ph"
                   value={form.email}
@@ -910,16 +1156,35 @@ export default function StaffManagement() {
                 />
               </div>
 
+              {/* Account type: managers create field accounts only */}
+              <div style={{ marginBottom: "14px" }}>
+                <label htmlFor="staff-create-type" style={labelStyle}>
+                  Account type {isManager ? <span style={{ color: "#dc2626" }}>*</span> : null}
+                </label>
+                <select
+                  id="staff-create-type"
+                  value={form.sanitation_account_type}
+                  onChange={(e) => handleFormChange("sanitation_account_type", e.target.value)}
+                  style={inputStyle}
+                >
+                  {isManager ? <option value="">Choose a field account type</option> : null}
+                  {accountTypes.map((type) => (
+                    <option key={type.value || "unclassified"} value={type.value}>{type.label}</option>
+                  ))}
+                </select>
+              </div>
+
               {/* Initial Password */}
               <div style={{ marginBottom: "22px" }}>
-                <label style={{ display: "block", fontSize: "13px", fontWeight: "700", color: "#334155", marginBottom: "5px" }}>
+                <label htmlFor="staff-create-password" style={{ display: "block", fontSize: "13px", fontWeight: "700", color: "#334155", marginBottom: "5px" }}>
                   Initial Password <span style={{ color: "#dc2626" }}>*</span>
                 </label>
                 <div style={{ position: "relative" }}>
                   <input
+                    id="staff-create-password"
                     type={showPassword ? "text" : "password"}
                     required
-                    placeholder="Minimum 6 characters"
+                    placeholder="At least 8 characters, not a common word or only numbers"
                     value={form.password}
                     onChange={(e) => handleFormChange("password", e.target.value)}
                     style={{
@@ -934,6 +1199,7 @@ export default function StaffManagement() {
                   <button
                     type="button"
                     onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={`${showPassword ? "Hide" : "Show"} initial password`}
                     style={{
                       position: "absolute",
                       right: "10px",
@@ -1094,6 +1360,141 @@ export default function StaffManagement() {
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* ── PANEL: ACCOUNT DETAILS (read-only; actions only where the server allows) ── */}
+      {detailTarget && (
+        <div style={backdropStyle} onClick={() => setDetailTarget(null)}>
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Account details: ${accountName(detailTarget)}`}
+            style={panelStyle}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "16px" }}>
+              <div>
+                <h2 style={{ margin: 0, fontSize: "18px", fontWeight: "800", color: "#0f172a" }}>{accountName(detailTarget)}</h2>
+                <p style={{ margin: "4px 0 0", color: "#64748b", fontSize: "13px" }}>Account details</p>
+              </div>
+              <button type="button" aria-label="Close account details" onClick={() => setDetailTarget(null)}
+                style={{ background: "none", border: "none", cursor: "pointer", color: "#94a3b8" }}>
+                <FiX size={20} />
+              </button>
+            </div>
+            <dl style={{ display: "grid", gridTemplateColumns: "140px 1fr", gap: "10px 14px", margin: "0 0 20px", fontSize: "13.5px" }}>
+              <dt style={{ fontWeight: "700", color: "#475569" }}>Name</dt><dd style={{ margin: 0 }}>{accountName(detailTarget)}</dd>
+              <dt style={{ fontWeight: "700", color: "#475569" }}>Username</dt><dd style={{ margin: 0 }}>@{detailTarget.username}</dd>
+              <dt style={{ fontWeight: "700", color: "#475569" }}>Email</dt><dd style={{ margin: 0 }}>{detailTarget.email || "No email recorded"}</dd>
+              <dt style={{ fontWeight: "700", color: "#475569" }}>Account type</dt><dd style={{ margin: 0 }}>{detailTarget.sanitation_account_type_label || "Unclassified"}</dd>
+              <dt style={{ fontWeight: "700", color: "#475569" }}>Status</dt><dd style={{ margin: 0 }}>{detailTarget.is_active ? "Active" : "Inactive"}</dd>
+              <dt style={{ fontWeight: "700", color: "#475569" }}>Date joined</dt><dd style={{ margin: 0 }}>{formatDisplayDate(detailTarget.date_joined)}</dd>
+              <dt style={{ fontWeight: "700", color: "#475569" }}>Last login</dt><dd style={{ margin: 0 }}>{detailTarget.last_login ? formatDisplayDate(detailTarget.last_login) : "Never"}</dd>
+            </dl>
+            {detailTarget.can_edit ? (
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "10px", justifyContent: "flex-end" }}>
+                <button type="button" style={secondaryButton} onClick={() => openEdit(detailTarget)}>
+                  <FiEdit2 size={14} /> Edit details
+                </button>
+                <button type="button" style={secondaryButton} onClick={() => openPassword(detailTarget)}>
+                  <FiKey size={14} /> Set new password
+                </button>
+                <button
+                  type="button"
+                  style={{ ...secondaryButton, color: detailTarget.is_active ? "#dc2626" : "#15803d" }}
+                  onClick={() => { const target = detailTarget; setDetailTarget(null); promptToggleStatus(target); }}
+                >
+                  {detailTarget.is_active ? <><FiUserX size={14} /> Deactivate</> : <><FiUserCheck size={14} /> Activate</>}
+                </button>
+              </div>
+            ) : null}
+          </div>
+        </div>
+      )}
+
+      {/* ── DIALOG: EDIT ACCOUNT (no username or role) ── */}
+      {editTarget && editForm && (
+        <div style={backdropStyle} onClick={closeEdit}>
+          <form
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Edit account: ${accountName(editTarget)}`}
+            style={panelStyle}
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={saveEdit}
+          >
+            <h2 style={{ margin: "0 0 4px", fontSize: "18px", fontWeight: "800", color: "#0f172a" }}>Edit account</h2>
+            <p style={{ margin: "0 0 16px", color: "#64748b", fontSize: "13px" }}>
+              @{editTarget.username} (the username cannot be changed)
+            </p>
+            {editError ? <p role="alert" style={{ color: "#b91c1c", fontSize: "13px" }}>{editError}</p> : null}
+            <div style={{ marginBottom: "14px" }}>
+              <label htmlFor="staff-edit-first-name" style={labelStyle}>First name</label>
+              <input id="staff-edit-first-name" style={inputStyle} value={editForm.first_name}
+                onChange={(e) => setEditForm((f) => ({ ...f, first_name: e.target.value }))} />
+            </div>
+            <div style={{ marginBottom: "14px" }}>
+              <label htmlFor="staff-edit-last-name" style={labelStyle}>Last name</label>
+              <input id="staff-edit-last-name" style={inputStyle} value={editForm.last_name}
+                onChange={(e) => setEditForm((f) => ({ ...f, last_name: e.target.value }))} />
+            </div>
+            <div style={{ marginBottom: "14px" }}>
+              <label htmlFor="staff-edit-email" style={labelStyle}>Email</label>
+              <input id="staff-edit-email" type="email" style={inputStyle} value={editForm.email}
+                onChange={(e) => setEditForm((f) => ({ ...f, email: e.target.value }))} />
+            </div>
+            <div style={{ marginBottom: "20px" }}>
+              <label htmlFor="staff-edit-type" style={labelStyle}>Account type</label>
+              <select id="staff-edit-type" style={inputStyle} value={editForm.sanitation_account_type}
+                onChange={(e) => setEditForm((f) => ({ ...f, sanitation_account_type: e.target.value }))}>
+                {accountTypes.map((type) => (
+                  <option key={type.value || "unclassified"} value={type.value}>{type.label}</option>
+                ))}
+              </select>
+            </div>
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px" }}>
+              <button type="button" style={secondaryButton} onClick={closeEdit} disabled={editSaving}>Cancel</button>
+              <button type="submit" style={primaryButton} disabled={editSaving}>{editSaving ? "Saving..." : "Save changes"}</button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* ── DIALOG: SET NEW PASSWORD (the manager re-enters their own password) ── */}
+      {passwordTarget && (
+        <div style={backdropStyle} onClick={closePassword}>
+          <form
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Set new password: ${accountName(passwordTarget)}`}
+            style={panelStyle}
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={savePassword}
+          >
+            <h2 style={{ margin: "0 0 4px", fontSize: "18px", fontWeight: "800", color: "#0f172a" }}>Set new password</h2>
+            <p style={{ margin: "0 0 16px", color: "#64748b", fontSize: "13px" }}>
+              For @{passwordTarget.username}. They will be signed out on web and phone and must sign in with the new password.
+              At least 8 characters, not a common password, not only numbers, and not too similar to their name.
+            </p>
+            {passwordError ? <p role="alert" style={{ color: "#b91c1c", fontSize: "13px" }}>{passwordError}</p> : null}
+            <PasswordField id="staff-new-password" label="New password" autoComplete="new-password"
+              value={passwordForm.newPassword} shown={passwordShown.newPassword}
+              onToggle={() => setPasswordShown((s) => ({ ...s, newPassword: !s.newPassword }))}
+              onChange={(value) => setPasswordForm((f) => ({ ...f, newPassword: value }))} />
+            <PasswordField id="staff-confirm-password" label="Confirm new password" autoComplete="new-password"
+              value={passwordForm.confirmPassword} shown={passwordShown.confirmPassword}
+              onToggle={() => setPasswordShown((s) => ({ ...s, confirmPassword: !s.confirmPassword }))}
+              onChange={(value) => setPasswordForm((f) => ({ ...f, confirmPassword: value }))} />
+            <PasswordField id="staff-current-password" label="Your password" autoComplete="current-password"
+              value={passwordForm.currentPassword} shown={passwordShown.currentPassword}
+              onToggle={() => setPasswordShown((s) => ({ ...s, currentPassword: !s.currentPassword }))}
+              onChange={(value) => setPasswordForm((f) => ({ ...f, currentPassword: value }))} />
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", marginTop: "6px" }}>
+              <button type="button" style={secondaryButton} onClick={closePassword} disabled={passwordSaving}>Cancel</button>
+              <button type="submit" style={primaryButton} disabled={passwordSaving}>{passwordSaving ? "Saving..." : "Set password"}</button>
+            </div>
+          </form>
         </div>
       )}
     </div>

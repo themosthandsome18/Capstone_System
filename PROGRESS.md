@@ -2433,3 +2433,22 @@ Browser screenshots/receipt and isolated build evidence: Windows Temp capstone-b
   - `tests.SanitaryStaffApiTests`: `is_staff` False; the "at least 8 characters" message.
   - `test_token_lifecycle` and `token_lifecycle_http_probe`: PATCH password replaced by set-password.
 - Not done: no production access or deploy. No contact/barangay fields. No throttle on wrong `current_password` attempts (re-authentication is not rate-limited; login throttling is separate). Field accounts still have full office web access elsewhere (shared role) — separate follow-up.
+
+## Staff / Inspector Accounts: clickable rows, edit and set password (frontend, 2026-11-29)
+
+- `StaffManagement.js`:
+  - Every row opens a read-only details panel (name, username, email, account type, status, date joined, last login or "Never"), by click or keyboard.
+  - Edit, Set new password and Activate/Deactivate appear only when the backend marks the row `can_edit`. Add New Inspector appears only when `GET /staff/access/` says `can_create`.
+  - Edit sends only changed fields (first/last name, email, allowed account type); there is no username or role field.
+  - Set new password has New password, Confirm new password and Your password, each hidden by default with its own Show/Hide toggle. Mismatch is caught before any request, the server's validator and re-authentication messages are shown, and the fields are cleared on close.
+  - Add Inspector requires a field type for managers; admins may pick any type. The client 6-character check is gone (the server's validators decide).
+  - Refusals show the server's reason ("You do not have access to this module.") instead of the generic sanitation API message (found in the runtime check).
+  - `sanitationApi.js` gains `fetchSanitaryStaffAccess` and `setSanitaryStaffPassword`.
+- Tests: new `StaffManagement.accounts.test.js`, 14 tests (RED 14/14, GREEN 14/14). Affected run (`src/sanitation src/auth src/shared src/App`, `--maxWorkers=2 --testTimeout=30000`): 73 suites, 1126/1126. Production build PASS (existing GIS unused-import warning).
+- Runtime (Windows Temp `capstone-staff-accounts-4b746d9d`; built React `main.6c90e82d.js` + guarded Django; owned SQLite; normal settings/.env blocked; outbound blocked; 127.0.0.1 only):
+  - The office manager saw only the two field accounts, opened one, edited its first name and type, and got "This password is too common." and "Your password is incorrect." (token unchanged), then set a new password.
+  - The target's next request got 401 and it returned to login; the old password got 401 and the new one signed in.
+  - A field account saw "You do not have access to this module." with no Add or row actions (staff list and access 403).
+  - An unclassified account saw today's read-only list of all five sanitation accounts with no actions.
+  - All staff responses were `no-store`; no password appeared in the audit log or request log; no page errors.
+- Not deployed.

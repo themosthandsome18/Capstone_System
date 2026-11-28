@@ -298,3 +298,19 @@ export function updateSanitaryStaff(id, payload) {
     payload
   );
 }
+
+
+// What the signed-in account may do on Staff / Inspector Accounts.
+export function fetchSanitaryStaffAccess() {
+  return request(sanitationPath("/staff/access/"));
+}
+
+
+// The actor re-enters their own password; the target must sign in again.
+export function setSanitaryStaffPassword(id, { newPassword, confirmPassword, currentPassword }) {
+  return save(
+    sanitationPath(`/staff/${encodeURIComponent(id)}/set-password/`),
+    "POST",
+    { new_password: newPassword, confirm_password: confirmPassword, current_password: currentPassword }
+  );
+}
