@@ -5640,6 +5640,71 @@ class _SanitationInspectionPageState extends State<SanitationInspectionPage> {
     return requirements != null && index < requirements.length
         ? 'catalogue-${requirements[index].id}' : 'legacy-$index';
   }
+  ({int completed, int total, String status})? get _proposedResult {
+    final state = _state;
+    if (!_identityReady || !_requirementsReady || _blocked || _legacy ||
+        _readOnly || state == null || state.establishmentId != _establishment.id) {
+      return null;
+    }
+    final latest = _history.where((row) => !row.isDraft).firstOrNull;
+    if (latest != null && latest.id != state.baseInspectionId) {
+      return null;
+    }
+    final captured = _draft?.expectedRequirementCatalogue;
+    if (_draft != null) {
+      if (_draft!.baseInspectionId != state.baseInspectionId) {
+        return null;
+      }
+      final rows = captured!['requirements'] as List;
+      final current = {for (final row in state.requirements) row.id: row.name};
+      if (rows.length != current.length ||
+          rows.any((row) => current[row[0]] != row[1])) {
+        return null;
+      }
+    }
+    final names = captured == null
+        ? state.requirements.map((row) => row.name).toList()
+        : (captured['requirements'] as List).map((row) => row[1] as String).toList();
+    if (names.isEmpty || names.length != _checks.length ||
+        names.any((name) => name.trim().isEmpty)) {
+      return null;
+    }
+    // Match Django's strip(), case-sensitive, one-occurrence-at-a-time rule.
+    // Missing or surplus evidence cannot produce a trusted preview.
+    final waiting = <String, List<InspectionChecklistDraft>>{};
+    for (final row in _checks) {
+      (waiting[row.requirementName.trim()] ??= []).add(row);
+    }
+    var completed = 0;
+    for (final name in names) {
+      final rows = waiting[name.trim()];
+      if (rows == null || rows.isEmpty) {
+        return null;
+      }
+      if (rows.removeAt(0).isComplied) completed++;
+    }
+    return (completed: completed, total: names.length,
+      status: completed == names.length ? 'good_standing'
+          : completed == 0 ? 'violation' : 'for_completion');
+  }
+
+  Widget _inspectionStatusPreview() {
+    final result = _proposedResult;
+    return Semantics(liveRegion: true, child: Padding(
+      key: const ValueKey('inspection-status-preview'),
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if (result == null)
+          const Text('Proposed result unavailable. Review the requirements and draft state before finalizing.')
+        else ...[
+          Text('Proposed result: ${sanitationStatusLabel(result.status)}',
+            style: TextStyle(fontWeight: FontWeight.bold, color: sanitationStatusColor(result.status))),
+          Text('Completed: ${result.completed} of ${result.total} applicable requirements (${(100 * result.completed / result.total).round()}%).'),
+          const Text('Preview only. The server validates requirements and confirms the final result.'),
+        ],
+      ]),
+    ));
+  }
   @override
   Widget build(BuildContext context)=>PopScope(
     canPop:_allowPop || (!_dirty && !_blocked && !_submitting),onPopInvokedWithResult:(didPop,result){if(!didPop)_leave();},
@@ -5665,6 +5730,7 @@ class _SanitationInspectionPageState extends State<SanitationInspectionPage> {
       Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         const Text('Requirements Verification',style:TextStyle(fontWeight:FontWeight.bold)),
         const Text('Compliance is calculated by the server when finalized. Inspections do not change sanitary permits.'),
+        if (!_readOnly) _inspectionStatusPreview(),
         if(_establishment.id<=0)const Text('No establishment records loaded.'),
         if(_requirementsLoading || _identityLoading)const Text('Loading requirements...'),
         if(_requirementsReady && _zero)...[const Text('No requirements are configured for this classification/permit size.'),
