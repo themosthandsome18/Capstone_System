@@ -63,7 +63,9 @@ Use a fresh product export, not the diagnostic export: the final package must
 be `com.mauban.sanitation`, never `com.mauban.sanitation.pluginprobe`.
 
 Before an approved in-place update, verify installed identity/signature/version,
-backup and saved/synchronized pending work. No uninstall, data clearing, forced
+backup and saved/synchronized pending work. The owner installs through Google
+Drive; the agent must not perform ADB installation. ADB is for necessary runtime
+diagnostics only. No uninstall, data clearing, forced
 downgrade or diagnostic-to-final substitution. Final physical acceptance covers
 private owner-entered login, session restoration, approved landing changes,
 password visibility and preserved inspection notes/status preview. Do not create
@@ -130,3 +132,33 @@ synchronized. No uninstall, clearing data or forced downgrade.
   browser banner/desktop button sizing differs from native. Native widget tests
   separately cover 48px targets and keyboard insets. No final-product physical
   acceptance is implied. Existing automatic inspection preview remains included.
+
+## Cold-start initialization correction and next product candidate
+
+Actual 1.2.4+14 product startup exposed a binding initialization exception before
+login verification, independently of the corrected native plugin registration.
+`main_sanitation.dart` must initialize WidgetsFlutterBinding before branding calls
+SystemChrome. A plain cold-entrypoint regression reproduces the missing-binding
+failure without preinitializing a test binding; external HTTP is forbidden. The
+one-line correction passes that regression; affected suites pass 97/97.
+
+Candidate **1.2.5+15** must explicitly use `-t lib/main_sanitation.dart`, the same
+offline/enforced lock and signing configuration, and the existing 11-plugin
+source/compiled registration gates. Do not use main.dart's alternate Sanitation
+branch: its identical ordering issue was identified but is not changed by this
+focused fix. Tourism, valid preview and public-only entrypoints do not have the
+same pre-binding platform call on their reviewed paths.
+
+Save the verified final artifact as **Sanitation App.apk** in a new version-specific
+Capstone_Release_Backups folder. Record source commit, version, SHA-256, size,
+signing certificate, API target and native verification results before sharing.
+The owner manually installs through Google Drive; no agent ADB installation or
+diagnostic build. Keep prior artifacts and application data intact.
+
+**Mandatory acceptance gate:** after manual installation, the owner must confirm
+actual cold startup, private staff login, session restoration after safe restart,
+landing/toggle/inspection preview and notes behavior. Check sanitized startup logs
+through ADB only when necessary. Source/tests, static native checks and a successful
+build do not constitute physical-device acceptance. Do not mark the release fully
+accepted until the owner confirms the results. Never create/finalize production
+inspection records for test purposes.
