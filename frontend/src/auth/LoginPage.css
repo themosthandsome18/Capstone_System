@@ -151,7 +151,41 @@
   color: #155238;
   flex: 1;
   font-size: 0.95rem;
+  min-width: 0;
   outline: 0;
+}
+
+.login-password-field {
+  padding-right: 6px;
+}
+
+.login-password-toggle {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 50%;
+  color: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  flex: 0 0 44px;
+  font-size: 1.125rem;
+  height: 44px;
+  justify-content: center;
+  padding: 0;
+}
+
+.login-password-toggle:hover {
+  background: rgba(27, 142, 90, 0.1);
+}
+
+.login-password-toggle:focus-visible {
+  outline: 2px solid #10734a;
+  outline-offset: -3px;
+}
+
+.login-password-field input::-ms-reveal,
+.login-password-field input::-ms-clear {
+  display: none;
 }
 
 .login-field input::placeholder {

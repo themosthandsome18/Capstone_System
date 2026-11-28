@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { FiLock, FiUser } from "react-icons/fi";
+import { FiEye, FiEyeOff, FiLock, FiUser } from "react-icons/fi";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
 
 import maubanLogo from "../tourism/assets/logoMauban.jpg";
@@ -15,6 +15,7 @@ function LoginPage() {
 
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
@@ -79,16 +80,27 @@ function LoginPage() {
               />
             </label>
 
-            <label className="login-field">
-              <FiLock />
+            <div className="login-field login-password-field">
+              <FiLock aria-hidden="true" />
               <input
+                aria-label="Password"
                 autoComplete="current-password"
                 placeholder="Password"
-                type="password"
+                type={showPassword ? "text" : "password"}
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
               />
-            </label>
+              <button
+                type="button"
+                className="login-password-toggle"
+                aria-label={showPassword ? "Hide password" : "Show password"}
+                title={showPassword ? "Hide password" : "Show password"}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => setShowPassword((visible) => !visible)}
+              >
+                {showPassword ? <FiEyeOff aria-hidden="true" /> : <FiEye aria-hidden="true" />}
+              </button>
+            </div>
 
             {error || notice ? (
               <p className="login-error" role="alert">
