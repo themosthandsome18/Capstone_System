@@ -100,7 +100,13 @@ function SanitaryReportAnalytics() {
     registerBackgroundParticipant,
     refreshReportInBackground,
     getReportParams,
+    inspections,
+    getCoreListSource,
   } = useSanitationData();
+  // The individual report follows these lists only when they came from the
+  // same list endpoints it loads from (see EstablishmentHistoryReport).
+  const liveLists = useMemo(() => (getCoreListSource ? { establishments, inspections, getCoreListSource } : undefined),
+    [establishments, inspections, getCoreListSource]);
 
   // While this page is open, its figures join the background refresh for the
   // filters it last applied (never unapplied dropdown values).
@@ -528,7 +534,7 @@ function SanitaryReportAnalytics() {
         </section>
       </div>
 
-      <EstablishmentHistoryReport />
+      <EstablishmentHistoryReport liveLists={liveLists} registerBackgroundParticipant={registerBackgroundParticipant} />
 
       <div className="sanitary-question-title-row" style={{ marginTop: "24px", marginBottom: "16px" }}>
         <h3 style={{ margin: 0, fontSize: "18px", fontWeight: "800", color: "#0f7a45" }}>Administrative & Community Insights</h3>

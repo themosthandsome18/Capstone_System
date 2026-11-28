@@ -1,8 +1,9 @@
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { FiChevronLeft, FiChevronRight, FiFileText, FiPrinter, FiRefreshCw } from "react-icons/fi";
 import { fetchSanitationEstablishments, fetchSanitationInspections, fetchSanitationRenewals } from "../services/sanitationApi";
 import { buildEstablishmentReport, recordId, recordedDate, recordedText, recordedTimestamp, validateReportResponses } from "./establishmentReportData";
+import { getStoredAuthToken } from "../../shared/apiClient";
 import "./EstablishmentHistoryReport.css";
 
 const SCOPE_NOTE = "Recorded inspections and current renewal records, not a complete immutable compliance audit. Deleted records and earlier versions are not available here.";
@@ -13,15 +14,26 @@ function failureText(error) {
 async function readSource(label, request) {
   try { return await request(); } catch (error) { throw new Error(`${label}: ${failureText(error)}`); }
 }
-export default function EstablishmentHistoryReport() {
+const isoTime = (ms) => new Date(ms).toISOString();
+
+// liveLists / registerBackgroundParticipant are supplied by the Reports page
+// (Phase B2). Without them the report behaves exactly as a standalone loader.
+export default function EstablishmentHistoryReport({ liveLists, registerBackgroundParticipant } = {}) {
   const [selectedId, setSelectedId] = useState("");
   const [inspectionSelection, setInspectionSelection] = useState({ establishmentId: "", id: "", notice: "" });
   const [reload, setReload] = useState(0);
-  const [state, setState] = useState({ status: "loading", data: EMPTY, error: "", retrievedAt: "" });
+  // listsAt / renewalsAt: when each part was retrieved; retrievedAt shows the older.
+  const [state, setState] = useState({ status: "loading", data: EMPTY, error: "", retrievedAt: "",
+    renewalResponse: null, listsAt: 0, renewalsAt: 0 });
   const [printSnapshot, setPrintSnapshot] = useState(null);
   const [printError, setPrintError] = useState("");
+  const loadGeneration = useRef(0);
+  const examinedLists = useRef({});
+  const latest = useRef({ state, printSnapshot });
+  latest.current = { state, printSnapshot };
   useEffect(() => {
     let current = true;
+    const generation = ++loadGeneration.current;
     setState((previous) => ({ ...previous, status: "loading", error: "" }));
     Promise.all([
       readSource("Establishment records", fetchSanitationEstablishments),
@@ -29,12 +41,76 @@ export default function EstablishmentHistoryReport() {
       readSource("Renewal records", () => fetchSanitationRenewals()),
     ]).then(([establishments, inspections, renewals]) => {
       const data = validateReportResponses(establishments, inspections, renewals);
-      if (current) setState({ status: "success", data, error: "", retrievedAt: new Date().toISOString() });
+      const now = Date.now();
+      if (current && generation === loadGeneration.current) {
+        setState({ status: "success", data, error: "", retrievedAt: isoTime(now), renewalResponse: renewals, listsAt: now, renewalsAt: now });
+      }
     }).catch((error) => {
       if (current) setState((previous) => ({ ...previous, status: "error", error: failureText(error) }));
     });
     return () => { current = false; };
   }, [reload]);
+
+  // Background lists: adopt only values that came from the same list
+  // endpoints as this loader, newer than what is shown, passing the same
+  // strict checks; never while a print snapshot is open (resumes on release).
+  const liveEstablishments = liveLists?.establishments;
+  const liveInspections = liveLists?.inspections;
+  const getCoreListSource = liveLists?.getCoreListSource;
+  useEffect(() => {
+    if (!getCoreListSource || state.status !== "success" || printSnapshot) return;
+    const sourceA = getCoreListSource("establishments");
+    const sourceB = getCoreListSource("inspections");
+    if (sourceA?.source !== "list" || sourceB?.source !== "list") return;
+    const at = Math.min(sourceA.at, sourceB.at);
+    if (!(at > state.listsAt)) return;
+    // Each pair of list values is considered once.
+    if (examinedLists.current.establishments === liveEstablishments &&
+        examinedLists.current.inspections === liveInspections &&
+        examinedLists.current.renewalResponse === state.renewalResponse) return;
+    examinedLists.current = { establishments: liveEstablishments, inspections: liveInspections, renewalResponse: state.renewalResponse };
+    let data;
+    try {
+      data = validateReportResponses(liveEstablishments, liveInspections, state.renewalResponse);
+    } catch {
+      return; // keep the last good report
+    }
+    setState((previous) => previous.status !== "success" || previous.listsAt >= at ? previous : {
+      ...previous, data, listsAt: at, retrievedAt: isoTime(Math.min(at, previous.renewalsAt)),
+    });
+  }, [getCoreListSource, liveEstablishments, liveInspections, printSnapshot, state.listsAt, state.renewalResponse, state.status]);
+
+  // Background renewals for the selected establishment, in the shared batch.
+  useEffect(() => {
+    if (!registerBackgroundParticipant || !selectedId) return undefined;
+    let mounted = true;
+    const participant = async ({ signal, isCurrent } = {}) => {
+      const current = () => mounted && (!isCurrent || isCurrent());
+      const { state: shown, printSnapshot: printing } = latest.current;
+      if (!current()) return { status: "cancelled" };
+      if (shown.status !== "success" || printing) return { status: "skipped" };
+      const generation = loadGeneration.current;
+      const token = getStoredAuthToken();
+      const stillCurrent = () => current() && generation === loadGeneration.current && getStoredAuthToken() === token;
+      try {
+        const response = await fetchSanitationRenewals(signal ? { signal } : undefined);
+        if (!stillCurrent()) return { status: "cancelled" };
+        const now = Date.now();
+        const latestShown = latest.current.state;
+        const data = validateReportResponses(latestShown.data.establishments, latestShown.data.inspections, response);
+        if (latest.current.printSnapshot || latestShown.status !== "success") return { status: "stale" };
+        setState((previous) => previous.status !== "success" || generation !== loadGeneration.current ? previous : {
+          ...previous, data, renewalResponse: response, renewalsAt: now, retrievedAt: isoTime(Math.min(previous.listsAt, now)),
+        });
+        return { status: "published" };
+      } catch (error) {
+        if (!stillCurrent()) return { status: "cancelled" };
+        return { status: "failed", error };
+      }
+    };
+    const unregister = registerBackgroundParticipant(participant);
+    return () => { mounted = false; unregister(); };
+  }, [registerBackgroundParticipant, selectedId]);
 
   const report = useMemo(() => state.status === "success" ? buildEstablishmentReport(state.data, selectedId) : null,
     [state, selectedId]);

@@ -103,3 +103,17 @@ test("after the first load, refreshed figures for applied filters never reset th
   expect(mockCtx.refreshReportData).not.toHaveBeenCalled();
   expect(statValue("Total Establishments")).toBe("6");
 });
+test("the individual report gets the live lists and registers its renewals participant once an establishment is selected", async () => {
+  const listAt = Date.now() + 1000;
+  mockCtx.getCoreListSource = jest.fn(() => ({ source: "list", at: listAt }));
+  mockCtx.establishments = fixture.establishments;
+  mockCtx.inspections = [...fixture.inspections, { id: 99, establishment: 1, is_draft: false, inspection_date: "2026-06-01",
+    finalized_at: "2026-06-01T02:00:00.000001Z", findings: "LIVE LIST SENTINEL", checklist_items: [] }];
+  render(<SanitaryReportAnalytics />);
+  await waitFor(() => expect(screen.getByRole("button", { name: "Reload report data" })).toBeEnabled());
+  expect(mockCtx.registerBackgroundParticipant).toHaveBeenCalledTimes(1);
+  fireEvent.change(screen.getByLabelText("Select establishment"), { target: { value: "1" } });
+  await act(async () => {});
+  expect(mockCtx.registerBackgroundParticipant).toHaveBeenCalledTimes(2);
+  expect(document.querySelector(".ehr-all-inspections-print")).toHaveTextContent("LIVE LIST SENTINEL");
+});
