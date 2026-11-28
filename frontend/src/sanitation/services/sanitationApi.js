@@ -40,8 +40,15 @@ export function fetchSanitationBootstrap() {
 }
 
 
-export function fetchSanitationDashboard() {
-  return request(sanitationPath("/dashboard/"));
+// Only pass `signal` when the caller has one: an explicit undefined would
+// replace apiRequest's own timeout signal.
+function readOptions({ signal } = {}) {
+  return signal ? { signal } : {};
+}
+
+
+export function fetchSanitationDashboard(options) {
+  return request(sanitationPath("/dashboard/"), readOptions(options));
 }
 
 
@@ -50,8 +57,8 @@ export function fetchSanitationBusinessTypes() {
 }
 
 
-export function fetchSanitationEstablishments() {
-  return request(sanitationPath("/establishments/"));
+export function fetchSanitationEstablishments(options) {
+  return request(sanitationPath("/establishments/"), readOptions(options));
 }
 
 
@@ -144,8 +151,8 @@ export function fetchSanitationInspectors() {
   return request(sanitationPath("/inspectors/"));
 }
 
-export function fetchSanitationInspections() {
-  return request(sanitationPath("/inspections/"));
+export function fetchSanitationInspections(options) {
+  return request(sanitationPath("/inspections/"), readOptions(options));
 }
 
 export function fetchSanitationRequirementState(id) {

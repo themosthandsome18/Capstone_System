@@ -6,6 +6,14 @@ import ErrorBoundary from "../../../shared/ErrorBoundary";
 import useDocumentBranding from "../../../shared/useDocumentBranding";
 import SanitationSidebar from "./SanitationSidebar";
 import SanitationTopbar from "./SanitationTopbar";
+import useSanitationAutoRefresh from "../../context/useSanitationAutoRefresh";
+
+// Dashboard, Establishment Records and Inspection Management (Phase A).
+const AUTO_REFRESH_PATHS = new Set([
+  "/sanitation",
+  "/sanitation/establishments",
+  "/sanitation/inspections",
+]);
 
 const sanitationPageInfo = {
   "/sanitation": "Sanitary Dashboard",
@@ -45,6 +53,11 @@ function SanitationAppShell() {
     module: "sanitation",
     pageTitle,
   });
+
+  // Quiet background refresh only on the pages that show these lists, and
+  // never while the bootstrap is loading or its failure screen is shown.
+  const bootstrapFailed = Boolean(error) && !dashboardData && (!establishments || establishments.length === 0);
+  useSanitationAutoRefresh(AUTO_REFRESH_PATHS.has(currentPath) && !loading && !bootstrapFailed);
 
   // Show modern full-page animated loader while bootstrap data is loading
   if (loading) {

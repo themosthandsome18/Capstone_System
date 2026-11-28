@@ -148,7 +148,13 @@ function EstablishmentRecords() {
   const [barangayFilter, setBarangayFilter] = useState("all");
   const [businessTypeFilter, setBusinessTypeFilter] = useState("all");
   const [permitFilter, setPermitFilter] = useState("all");
-  const [selectedEstablishment, setSelectedEstablishment] = useState(null);
+  const [selectedSnapshot, setSelectedEstablishment] = useState(null);
+  // The read-only detail view follows the record by ID, so a background
+  // refresh updates it; the editor keeps its own captured copy and form.
+  const selectedEstablishment = useMemo(() => {
+    if (!selectedSnapshot) return null;
+    return establishments.find((item) => item.id === selectedSnapshot.id) || selectedSnapshot;
+  }, [establishments, selectedSnapshot]);
   const [form, setForm] = useState(initialForm);
   const [saving, setSaving] = useState(false);
   const [saveMessage, setSaveMessage] = useState("");

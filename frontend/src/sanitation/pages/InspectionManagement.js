@@ -57,6 +57,12 @@ function InspectionManagement() {
   const [detailInspection, setDetailInspection] = useState(null);
   const [saveNotice, setSaveNotice] = useState("");
   const [formVersion, setFormVersion] = useState(0);
+  // The read-only detail follows its record by ID across background refreshes
+  // (a draft finalized elsewhere stops offering "Resume"). Open forms keep
+  // their own captured establishment, draft and base.
+  const shownDetailInspection = detailInspection
+    ? inspections.find((item) => item.id === detailInspection.id) || detailInspection
+    : null;
 
   const rows = useMemo(() => {
     return establishments.map((establishment) => {
@@ -622,15 +628,15 @@ function InspectionManagement() {
         />
       ) : null}
 
-      {detailInspection ? (
+      {shownDetailInspection ? (
         <InspectionDetailModal
-          inspection={detailInspection}
+          inspection={shownDetailInspection}
           onClose={() => setDetailInspection(null)}
           onResume={() => {
-            const row = rows.find(item => item.id === detailInspection.establishment);
+            const row = rows.find(item => item.id === shownDetailInspection.establishment);
             setDetailInspection(null);
             setHistoryEstablishment(null);
-            if (row) openForm({ ...row, latestDraft: detailInspection });
+            if (row) openForm({ ...row, latestDraft: shownDetailInspection });
           }}
         />
       ) : null}
