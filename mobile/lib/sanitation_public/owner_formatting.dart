@@ -27,11 +27,17 @@ const _ownerMonths = [
   'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
 ];
 
+/// "Nov 11, 2026", or null when the ISO date is missing or unreadable.
+String? ownerDateText(String? isoDate) {
+  final date = isoDate == null ? null : DateTime.tryParse(isoDate);
+  if (date == null) return null;
+  return '${_ownerMonths[date.month - 1]} ${date.day}, ${date.year}';
+}
+
 /// "Nov 11, 2026 · 45 days", or "No date" without an expiry date.
 String ownerExpiryText(String? isoDate, int? daysLeft) {
-  final date = isoDate == null ? null : DateTime.tryParse(isoDate);
-  if (date == null) return 'No date';
-  final dateText = '${_ownerMonths[date.month - 1]} ${date.day}, ${date.year}';
+  final dateText = ownerDateText(isoDate);
+  if (dateText == null) return 'No date';
   if (daysLeft == null) return dateText;
   if (daysLeft == 0) return '$dateText · today';
   if (daysLeft < 0) return '$dateText · ${_days(-daysLeft)} ago';

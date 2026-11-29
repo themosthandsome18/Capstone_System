@@ -208,5 +208,10 @@ Map<String, dynamic> _validateResponse(Object? raw) {
     ])
       key: raw[key],
     'requirements': requirements,
+    // Optional (older servers omit it); a malformed value is dropped, not fatal.
+    if (raw.containsKey('inspection_result') &&
+        (raw['inspection_result'] == null ||
+            OwnerInspectionResult.tryParse(raw['inspection_result']) != null))
+      'inspection_result': raw['inspection_result'],
   };
 }

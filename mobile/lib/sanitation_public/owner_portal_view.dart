@@ -250,48 +250,7 @@ class _OwnerPortalViewState extends State<OwnerPortalView> {
             ),
           ),
           const SizedBox(height: 8),
-          SizedBox(
-            height: 52,
-            child: TextField(
-              key: const ValueKey('owner-code-input'),
-              controller: _code,
-              enabled: !_loading,
-              textCapitalization: TextCapitalization.characters,
-              autocorrect: false,
-              enableSuggestions: false,
-              textInputAction: TextInputAction.search,
-              onSubmitted: (_) => _check(),
-              inputFormatters: [
-                FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9-]')),
-                TextInputFormatter.withFunction(
-                  (oldValue, newValue) => newValue.copyWith(text: newValue.text.toUpperCase()),
-                ),
-                LengthLimitingTextInputFormatter(20),
-              ],
-              style: const TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 1.5,
-                fontFamily: 'monospace',
-              ),
-              decoration: InputDecoration(
-                hintText: 'MBN-XXXX-XXXX',
-                hintStyle: const TextStyle(color: Color(0xFF9CA3AF), letterSpacing: 1.5),
-                contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-                filled: true,
-                fillColor: const Color(0xFFF9FBFA),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(color: AppColors.border),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(color: _portalGreen, width: 1.6),
-                ),
-              ),
-            ),
-          ),
+          _buildCodeField(),
           if (widget.scanCode != null) ...[
             const SizedBox(height: 10),
             Semantics(
@@ -355,6 +314,76 @@ class _OwnerPortalViewState extends State<OwnerPortalView> {
         ],
       ),
     );
+  }
+
+  static const _codeStyle = TextStyle(
+    fontSize: 18,
+    fontWeight: FontWeight.w700,
+    letterSpacing: 1.5,
+    fontFamily: 'monospace',
+  );
+
+  /// 52 px at normal text size. With larger text the field grows instead of
+  /// clipping, and the code's own text scale stops where a whole code still fits
+  /// on one line (never below normal size).
+  Widget _buildCodeField() {
+    final userScale = MediaQuery.textScalerOf(context).scale(1);
+    return LayoutBuilder(builder: (context, constraints) {
+      var scale = userScale;
+      if (userScale > 1) {
+        final widest = TextPainter(
+          text: const TextSpan(text: 'MBN-WWWW-WWWW', style: _codeStyle),
+          textDirection: TextDirection.ltr,
+          maxLines: 1,
+        )..layout();
+        // 14 px padding on each side plus room for the cursor and caret margin.
+        final fit = (constraints.maxWidth - 28 - 16) / widest.width;
+        widest.dispose();
+        scale = userScale.clamp(1.0, fit < 1 ? 1.0 : fit);
+      }
+      return MediaQuery(
+        data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)),
+        child: ConstrainedBox(
+          constraints: userScale > 1
+              ? const BoxConstraints(minHeight: 52)
+              : const BoxConstraints.tightFor(height: 52),
+          child: TextField(
+            key: const ValueKey('owner-code-input'),
+            controller: _code,
+            enabled: !_loading,
+            textCapitalization: TextCapitalization.characters,
+            autocorrect: false,
+            enableSuggestions: false,
+            textInputAction: TextInputAction.search,
+            onSubmitted: (_) => _check(),
+            inputFormatters: [
+              FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9-]')),
+              TextInputFormatter.withFunction(
+                (oldValue, newValue) => newValue.copyWith(text: newValue.text.toUpperCase()),
+              ),
+              LengthLimitingTextInputFormatter(20),
+            ],
+            style: _codeStyle,
+            decoration: InputDecoration(
+              hintText: 'MBN-XXXX-XXXX',
+              hintStyle: const TextStyle(color: Color(0xFF9CA3AF), letterSpacing: 1.5),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+              filled: true,
+              fillColor: const Color(0xFFF9FBFA),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: const BorderSide(color: AppColors.border),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: const BorderSide(color: _portalGreen, width: 1.6),
+              ),
+            ),
+          ),
+        ),
+      );
+    });
   }
 
   Widget _buildError(String message) {
@@ -460,13 +489,27 @@ class _OwnerPortalViewState extends State<OwnerPortalView> {
               const SizedBox(height: 12),
               _notice(notice, urgent: true),
             ],
+          if (status.hasInspectionResult) ...[
+            const SizedBox(height: 16),
+            _inspectionResultCard(status.inspectionResult),
+          ],
           const SizedBox(height: 16),
           const Text(
             'Requirements',
             style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: AppColors.ink),
           ),
           const SizedBox(height: 6),
-          for (final item in status.requirements) _requirementRow(item),
+          for (final (index, item) in status.requirements.indexed) _requirementRow(index, item),
+          if (status.requirements.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                '${status.requirements.where((item) => item.submitted == true).length} of '
+                '${status.requirements.length} complied',
+                key: const ValueKey('owner-requirements-count'),
+                style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.ink),
+              ),
+            ),
           if (status.requirementsNote != null)
             Padding(
               padding: const EdgeInsets.only(top: 6),
@@ -534,32 +577,158 @@ class _OwnerPortalViewState extends State<OwnerPortalView> {
     );
   }
 
-  Widget _requirementRow(OwnerRequirementItem item) {
-    final submitted = item.submitted;
+  /// The current finalized inspection's result (null: none yet). A tile of its
+  /// own, so it cannot be mistaken for the permit chip at the top.
+  Widget _inspectionResultCard(OwnerInspectionResult? result) {
+    final colors = ownerInspectionResultColors(result?.code);
+    final date = ownerDateText(result?.inspectionDate);
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 9),
-      decoration: const BoxDecoration(
-        border: Border(bottom: BorderSide(color: AppColors.border)),
+      key: const ValueKey('owner-inspection-result'),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: colors.background,
+        borderRadius: BorderRadius.circular(12),
+        border: Border(left: BorderSide(color: colors.foreground, width: 4)),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(
-            child: Text(item.name, style: const TextStyle(fontSize: 13.5, color: AppColors.ink)),
+          const Text('Inspection result', style: TextStyle(fontSize: 11.5, color: AppColors.muted)),
+          const SizedBox(height: 4),
+          Text(
+            result?.label ?? 'Not yet inspected',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: colors.foreground),
           ),
-          if (submitted == true)
-            const Text(
-              'Complied',
-              style: TextStyle(color: _portalGreen, fontWeight: FontWeight.w800, fontSize: 12.5),
-            )
-          else if (submitted == false)
-            const Text(
-              'Not Complied',
-              style: TextStyle(color: _portalRed, fontWeight: FontWeight.w800, fontSize: 12.5),
-            )
-          else
-            const Text('Not yet observed', style: TextStyle(color: AppColors.muted, fontSize: 12.5)),
+          if (date != null) ...[
+            const SizedBox(height: 2),
+            Text(
+              'Last inspection: $date',
+              style: const TextStyle(fontSize: 12.5, color: AppColors.ink),
+            ),
+          ],
         ],
       ),
     );
   }
+
+  Widget _requirementRow(int index, OwnerRequirementItem item) {
+    final submitted = item.submitted;
+    final (label, labelColor, labelWeight) = switch (submitted) {
+      true => ('Complied', _portalGreen, FontWeight.w800),
+      false => ('Not complied', _portalRed, FontWeight.w800),
+      null => ('Not yet inspected', AppColors.muted, FontWeight.w600),
+    };
+    final boxKey = ValueKey('owner-requirement-box-$index');
+    final Widget box = switch (submitted) {
+      true => Container(
+          key: boxKey,
+          width: 20,
+          height: 20,
+          decoration: BoxDecoration(color: _portalGreen, borderRadius: BorderRadius.circular(4)),
+          child: const Icon(Icons.check, size: 16, color: Colors.white),
+        ),
+      false => Container(
+          key: boxKey,
+          width: 20,
+          height: 20,
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(4),
+            border: Border.all(color: _portalRed, width: 2),
+          ),
+        ),
+      null => SizedBox(
+          key: boxKey,
+          width: 20,
+          height: 20,
+          child: const CustomPaint(painter: _DashedBoxPainter(Color(0xFF9CA3AF))),
+        ),
+    };
+    // With large text the label moves under the name instead of breaking mid-word.
+    final stacked = MediaQuery.textScalerOf(context).scale(1) > 1.3;
+    final name = Text(
+      item.name,
+      style: TextStyle(fontSize: 13.5, color: submitted == null ? AppColors.muted : AppColors.ink),
+    );
+    final statusText = Text(
+      label,
+      textAlign: stacked ? TextAlign.left : TextAlign.right,
+      style: TextStyle(color: labelColor, fontWeight: labelWeight, fontSize: 12.5),
+    );
+    return MergeSemantics(
+      child: Semantics(
+        label: '${item.name}: $label',
+        excludeSemantics: true,
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 9),
+          decoration: const BoxDecoration(
+            border: Border(bottom: BorderSide(color: AppColors.border)),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(padding: const EdgeInsets.only(top: 1), child: box),
+              const SizedBox(width: 10),
+              Expanded(
+                child: stacked
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [name, const SizedBox(height: 2), statusText],
+                      )
+                    : name,
+              ),
+              if (!stacked) ...[
+                const SizedBox(width: 8),
+                // Sized to its text, so it never squeezes the name.
+                ConstrainedBox(constraints: const BoxConstraints(maxWidth: 112), child: statusText),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Colours of the inspection result tile by the server's code; anything else
+/// (no inspection yet, or a legacy result) is neutral grey.
+OwnerStatusColors ownerInspectionResultColors(String? code) {
+  switch (code) {
+    case 'good_standing':
+      return const OwnerStatusColors(_portalGreen, Color(0xFFE3F1E8));
+    case 'for_completion':
+      return const OwnerStatusColors(Color(0xFF8A5A00), Color(0xFFFFF1CC));
+    case 'violation':
+      return const OwnerStatusColors(_portalRed, Color(0xFFFBE4E1));
+    default:
+      return const OwnerStatusColors(Color(0xFF4B5563), Color(0xFFEDEFF2));
+  }
+}
+
+/// An empty box with a dashed grey outline: not yet inspected.
+class _DashedBoxPainter extends CustomPainter {
+  const _DashedBoxPainter(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.6;
+    final outline = Path()
+      ..addRRect(RRect.fromRectAndRadius(
+        (Offset.zero & size).deflate(0.8),
+        const Radius.circular(4),
+      ));
+    for (final metric in outline.computeMetrics()) {
+      for (var start = 0.0; start < metric.length; start += 6) {
+        canvas.drawPath(metric.extractPath(start, start + 3.5), paint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_DashedBoxPainter oldDelegate) => oldDelegate.color != color;
 }

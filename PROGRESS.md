@@ -2485,3 +2485,16 @@ Browser screenshots/receipt and isolated build evidence: Windows Temp capstone-b
 - Affected run (isolated SQLite runner): 225 tests, OK (1 PostgreSQL-only skip), including the B6 HTTP set (50 requests) and the new set.
 - Full isolated backend `api` suite (`backend.settings_inspection_write_safety_test --unit api`): 2722 run (2714 + the 8 new), the same 11 failures + 28 errors as the previous recorded run, none in the portal, requirement-state or tracking-code tests (runner configuration, photo-storage harness, PostgreSQL-only and the two known baseline tests).
 - No production access; not deployed. The backend is safe to deploy before the new APK: the installed app shows `null` rows as "Not yet observed" and ignores `inspection_result`.
+
+## Establishment Portal Flutter: result card, requirement checkboxes, code field (2026-11-29)
+
+- Part 2 of design "B + C" (owner approved the screenshots). Flutter only; no backend change.
+- `owner_portal_view.dart`:
+  - "Inspection result" tile above Requirements, with a coloured left bar: Good Standing green, For Completion amber, Non-Compliant red, plus "Last inspection: <date>". With `inspection_result: null` it shows a neutral "Not yet inspected"; an unknown code shows the server label in grey. **When the key is missing (an older backend) the tile is hidden**, because "Not yet inspected" could be false there. The permit chip stays at the top, unchanged.
+  - Rows: complied = filled green box with a check + "Complied"; not complied = empty red-outlined box + "Not complied"; null = dashed grey box + "Not yet inspected" with the name in grey. Each row is one screen-reader sentence ("<name>: <status>"). Above 1.3x text the status moves under the name instead of breaking mid-word.
+  - "n of total complied" under the list (only complied rows count; hidden for an empty list).
+  - Tracking-code field: 52 px at normal text (unchanged look); with larger text it grows instead of clipping, and the code's own text scale stops where the whole code still fits on one line (never below normal size).
+- `owner_models.dart`: `OwnerInspectionResult`, `inspectionResult`, `hasInspectionResult` (optional constructor fields). `owner_lookup_client.dart` (public app): keeps a valid `inspection_result`; a missing or malformed one is dropped, never fatal. `owner_formatting.dart`: `ownerDateText`.
+- Tests: new `sanitation_owner_portal_result_test.dart` (21) and `sanitation_owner_result_parsing_test.dart` (2). RED: 13 of 16 widget tests failed and the parsing file did not compile; the code-field test then failed at 2x (height 52, then 6 px scrolled out of view) while the 1.0x control passed. GREEN: affected portal suites 171/171; `flutter analyze` on changed files: no issues. Existing test edits: "Not Complied" -> "Not complied" in `sanitation_owner_portal_test.dart` (3 lines) and `sanitation_public_owner_view_test.dart` (1 line).
+- Full Flutter suite: 2055 passed, only the 3 known baseline failures (`sanitation_preview_test` production web staff sign-in; two in `sanitation_requirements_verification_ui_test`), reproduced on an unchanged HEAD export.
+- Screenshots (real Roboto, outside the repo): Windows Temp scratchpad `flutter_shots/` (For Completion mixed, Good Standing, Non-Compliant, never inspected, 360 px, 2x text at 360 px).

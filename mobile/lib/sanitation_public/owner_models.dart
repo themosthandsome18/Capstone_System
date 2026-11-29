@@ -15,6 +15,29 @@ class OwnerRequirementItem {
   }
 }
 
+/// The result of the establishment's current finalized inspection, as the
+/// server computed it (wire key `inspection_result`). Not the permit status.
+class OwnerInspectionResult {
+  const OwnerInspectionResult({
+    required this.code,
+    required this.label,
+    required this.inspectionDate,
+  });
+
+  final String code;
+  final String label;
+  final String inspectionDate;
+
+  /// Null unless every field is a non-empty string.
+  static OwnerInspectionResult? tryParse(Object? json) {
+    if (json is! Map) return null;
+    final code = json['code'], label = json['label'], date = json['inspection_date'];
+    if (code is! String || label is! String || date is! String) return null;
+    if (code.trim().isEmpty || label.trim().isEmpty || date.trim().isEmpty) return null;
+    return OwnerInspectionResult(code: code.trim(), label: label.trim(), inspectionDate: date.trim());
+  }
+}
+
 /// The Establishment Portal answer (POST /mobile/sanitation/establishment-status/).
 class OwnerPermitStatus {
   const OwnerPermitStatus({
@@ -32,6 +55,8 @@ class OwnerPermitStatus {
     required this.suspendedNotice,
     required this.requirements,
     required this.requirementsNote,
+    this.hasInspectionResult = false,
+    this.inspectionResult,
   });
 
   final String businessName;
@@ -49,6 +74,13 @@ class OwnerPermitStatus {
   final List<OwnerRequirementItem> requirements;
   final String? requirementsNote;
 
+  /// False when the server sent no usable `inspection_result` (an older
+  /// backend): the screen then hides the result card instead of guessing.
+  final bool hasInspectionResult;
+
+  /// Null with [hasInspectionResult] true: no finalized inspection yet.
+  final OwnerInspectionResult? inspectionResult;
+
   factory OwnerPermitStatus.fromJson(Map<String, dynamic> json) {
     String? text(String key) {
       final value = json[key];
@@ -58,6 +90,9 @@ class OwnerPermitStatus {
     }
 
     final days = json['days_left'];
+    final rawResult = json['inspection_result'];
+    final result = OwnerInspectionResult.tryParse(rawResult);
+    final hasResult = json.containsKey('inspection_result') && (rawResult == null || result != null);
     return OwnerPermitStatus(
       businessName: text('business_name') ?? '',
       businessType: text('business_type') ?? '',
@@ -76,6 +111,8 @@ class OwnerPermitStatus {
           .map((item) => OwnerRequirementItem.fromJson(Map<String, dynamic>.from(item)))
           .toList(),
       requirementsNote: text('requirements_note'),
+      hasInspectionResult: hasResult,
+      inspectionResult: result,
     );
   }
 }
