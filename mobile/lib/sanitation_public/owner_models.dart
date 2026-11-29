@@ -1,16 +1,25 @@
 /// One line of the finalized-inspection requirement projection. The legacy
 /// wire key [submitted] means observed compliance; null means not yet observed.
 class OwnerRequirementItem {
-  const OwnerRequirementItem({required this.name, required this.submitted});
+  const OwnerRequirementItem({required this.name, required this.submitted, this.note});
 
   final String name;
   final bool? submitted;
 
+  /// The inspector's note for this requirement from the current finalized
+  /// inspection, exact text; null when there is none (or an older server).
+  final String? note;
+
+  /// Whether there is a note worth showing (blank text is not shown).
+  bool get hasNote => note != null && note!.trim().isNotEmpty;
+
   factory OwnerRequirementItem.fromJson(Map<String, dynamic> json) {
     final submitted = json['submitted'];
+    final note = json['note'];
     return OwnerRequirementItem(
       name: '${json['name'] ?? ''}',
       submitted: submitted is bool ? submitted : null,
+      note: note is String ? note : null,
     );
   }
 }

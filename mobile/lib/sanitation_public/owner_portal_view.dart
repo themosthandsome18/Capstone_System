@@ -655,16 +655,7 @@ class _OwnerPortalViewState extends State<OwnerPortalView> {
       textAlign: stacked ? TextAlign.left : TextAlign.right,
       style: TextStyle(color: labelColor, fontWeight: labelWeight, fontSize: 12.5),
     );
-    return MergeSemantics(
-      child: Semantics(
-        label: '${item.name}: $label',
-        excludeSemantics: true,
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 9),
-          decoration: const BoxDecoration(
-            border: Border(bottom: BorderSide(color: AppColors.border)),
-          ),
-          child: Row(
+    final row = Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Padding(padding: const EdgeInsets.only(top: 1), child: box),
@@ -683,7 +674,41 @@ class _OwnerPortalViewState extends State<OwnerPortalView> {
                 ConstrainedBox(constraints: const BoxConstraints(maxWidth: 112), child: statusText),
               ],
             ],
+          );
+    // The inspector's note for this requirement, under its row, exact text.
+    final note = item.hasNote
+        ? Container(
+            key: ValueKey('owner-requirement-note-$index'),
+            width: double.infinity,
+            margin: const EdgeInsets.only(left: 30, top: 6),
+            padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
+            decoration: const BoxDecoration(
+              color: Color(0xFFF4FBF7),
+              border: Border(left: BorderSide(color: _portalGreen, width: 3)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Note',
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: _portalGreen)),
+                const SizedBox(height: 2),
+                Text(item.note!, style: const TextStyle(fontSize: 12.5, color: AppColors.ink)),
+              ],
+            ),
+          )
+        : null;
+    return MergeSemantics(
+      child: Semantics(
+        label: item.hasNote ? '${item.name}: $label. Note: ${item.note}' : '${item.name}: $label',
+        excludeSemantics: true,
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 9),
+          decoration: const BoxDecoration(
+            border: Border(bottom: BorderSide(color: AppColors.border)),
           ),
+          child: note == null
+              ? row
+              : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [row, note]),
         ),
       ),
     );

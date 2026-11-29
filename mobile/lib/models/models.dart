@@ -2189,6 +2189,9 @@ class SanitationInspectionRecord {
   late final Map<String, dynamic>? expectedRequirementCatalogue;
   late final List<InspectionChecklistDraft> checklistItems;
   bool get baseKnown => baseInspectionId != null || baseInspectionKnownEmpty;
+  /// Any General Findings, Follow-up Instructions or requirement note.
+  bool get hasNotes => findings.isNotEmpty || remarks.isNotEmpty ||
+      checklistItems.any((row) => row.notes.isNotEmpty);
 }
 
 int compareFinalizedSanitationInspections(SanitationInspectionRecord a, SanitationInspectionRecord b) {

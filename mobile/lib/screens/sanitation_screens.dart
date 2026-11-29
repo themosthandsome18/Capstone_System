@@ -5339,11 +5339,16 @@ class _InspectionNoteEditor extends StatefulWidget {
   const _InspectionNoteEditor({
     super.key, required this.label, required this.value, required this.onChanged,
     required this.readOnly, required this.enabled, this.semanticLabel,
+    this.shownKey, this.hideWhenEmpty = false,
   });
   final String label, value;
   final String? semanticLabel;
   final ValueChanged<String> onChanged;
   final bool readOnly, enabled;
+  /// Finalized inspections: the note is shown as text, not behind a toggle.
+  final String? shownKey;
+  /// With [shownKey]: an empty note shows nothing (requirement rows).
+  final bool hideWhenEmpty;
 
   @override
   State<_InspectionNoteEditor> createState() => _InspectionNoteEditorState();
@@ -5371,6 +5376,27 @@ class _InspectionNoteEditorState extends State<_InspectionNoteEditor> {
   @override
   Widget build(BuildContext context) {
     final hasNote = widget.value.isNotEmpty;
+    if (widget.shownKey != null) {
+      if (!hasNote && widget.hideWhenEmpty) return const SizedBox.shrink();
+      return Padding(padding: const EdgeInsets.only(bottom: 8), child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(widget.label, style: const TextStyle(fontWeight: FontWeight.w600)),
+          const SizedBox(height: 4),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
+            decoration: BoxDecoration(
+              color: hasNote ? const Color(0xFFF4FBF7) : null,
+              border: Border(left: BorderSide(color: hasNote ? AppColors.deepGreen : AppColors.border, width: 3)),
+            ),
+            child: Text(hasNote ? widget.value : 'No note recorded.', key: ValueKey(widget.shownKey!),
+              semanticsLabel: '${widget.semanticLabel ?? widget.label}: ${hasNote ? widget.value : 'No note recorded.'}',
+              style: TextStyle(color: hasNote ? null : AppColors.muted)),
+          ),
+        ],
+      ));
+    }
     final action = _expanded ? 'Hide note' : widget.readOnly ? 'View note' : hasNote ? 'Edit note' : 'Add note';
     return Padding(padding: const EdgeInsets.only(bottom: 8), child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -5721,7 +5747,7 @@ class _SanitationInspectionPageState extends State<SanitationInspectionPage> {
       ExpansionTile(title:const Text('Saved inspections'),children:[
         if(_history.isEmpty)const ListTile(title:Text('No saved inspections loaded.')),
         for(final row in _history)ListTile(title:Text('${row.isDraft?'Draft':'Finalized'} #${row.id} — ${row.inspectionDate}'),
-          subtitle:Text(row.isDraft?'Work in progress':sanitationStatusLabel(row.status)),
+          subtitle:Text('${row.isDraft?'Work in progress':sanitationStatusLabel(row.status)}${row.hasNotes?' · Has notes':''}'),
           trailing:TextButton(onPressed:_submitting?null:()=>_resume(row),child:Text(row.isDraft?'Resume Draft #${row.id}':'View #${row.id}'))),
       ]),
       TextButton(onPressed:_submitting?null:_newInspection,child:const Text('Start new inspection')),
@@ -5741,7 +5767,8 @@ class _SanitationInspectionPageState extends State<SanitationInspectionPage> {
           CheckboxListTile(key:_draft==null ? ValueKey('requirement-${_state!.requirements[i].id}') : ValueKey('saved-row-${_checks[i].id}'),title:Text(_checks[i].requirementName),
             value:_checks[i].isComplied,controlAffinity:ListTileControlAffinity.leading,
             onChanged:_readOnly||_submitting||_identityInvalid?null:(value){if(!_checkIdentitySession())return;setState((){_checks[i]=_checks[i].copyWith(isComplied:value);_dirty=true;});}),
-          _InspectionNoteEditor(key:_noteKey(_checkNoteIdentity(i)),label:'Item notes',
+          _InspectionNoteEditor(key:_noteKey(_checkNoteIdentity(i)),label:_readOnly?'Note':'Item notes',
+            shownKey:_readOnly?'inspection-note-text-${_checkNoteIdentity(i)}':null,hideWhenEmpty:true,
             semanticLabel:'${_checks[i].requirementName} (item ${i+1})',value:_checks[i].notes,
             enabled:!_submitting&&!_identityInvalid,readOnly:_readOnly||_submitting||_identityInvalid,
             onChanged:(value){setState((){_checks[i]=_checks[i].copyWith(notes:value);_dirty=true;});}),
@@ -5752,9 +5779,11 @@ class _SanitationInspectionPageState extends State<SanitationInspectionPage> {
       Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         const Text('Inspection Observations',style:TextStyle(fontWeight:FontWeight.bold)),
         _InspectionNoteEditor(key:_noteKey('findings'),label:'General Findings',value:_findings.text,
+          shownKey:_readOnly?'inspection-note-text-findings':null,
           enabled:!_submitting&&!_identityInvalid,readOnly:_readOnly||_submitting||_identityInvalid,
           onChanged:(value)=>setState((){_findings.text=value;_dirty=true;})),
         _InspectionNoteEditor(key:_noteKey('remarks'),label:'Follow-up Instructions',value:_remarks.text,
+          shownKey:_readOnly?'inspection-note-text-remarks':null,
           enabled:!_submitting&&!_identityInvalid,readOnly:_readOnly||_submitting||_identityInvalid,
           onChanged:(value)=>setState((){_remarks.text=value;_dirty=true;})),
       ]))),

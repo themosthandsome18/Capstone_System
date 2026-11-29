@@ -106,8 +106,9 @@ void main() {
     await tester.tap(find.text('View #30'));await tester.pumpAndSettle();
     expect(find.text('Save Draft'),findsNothing);expect(find.text('Submit Inspection'),findsNothing);
     expect(tester.widget<CheckboxListTile>(find.byType(CheckboxListTile).first).onChanged,isNull);
-    await openItemNote(tester);
-    expect(tester.widget<TextField>(find.descendant(of:find.byType(TextFormField).first,matching:find.byType(TextField))).readOnly,isTrue);expect(api.writes,0);
+    // Notes are shown as text on a finalized inspection (no editable field at all).
+    expect(find.byKey(const ValueKey('inspection-note-text-saved-81')),findsOneWidget);
+    expect(find.byType(TextFormField),findsNothing);expect(api.writes,0);
   });
   testWidgets('history shows recorded inspector and no invented due date',(tester)async{
     final api=FakeSanitationApi();api.history.add(SanitationInspectionRecord.fromJson(savedInspection(draft:false)

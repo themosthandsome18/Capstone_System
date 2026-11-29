@@ -196,7 +196,12 @@ Map<String, dynamic> _validateResponse(Object? raw) {
         (item['submitted'] != null && item['submitted'] is! bool)) {
       throw const FormatException();
     }
-    requirements.add({'name': item['name'], 'submitted': item['submitted']});
+    requirements.add({
+      'name': item['name'],
+      'submitted': item['submitted'],
+      // Additive: a note is kept only when it is a string; anything else is dropped.
+      if (item['note'] is String) 'note': item['note'],
+    });
   }
   // Strip extras before invoking the shared, deliberately permissive model.
   return {
