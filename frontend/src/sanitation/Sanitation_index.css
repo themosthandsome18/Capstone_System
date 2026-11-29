@@ -12622,7 +12622,7 @@
 
 .inspection-history-row {
   display: grid;
-  grid-template-columns: 110px 1fr 130px 110px auto;
+  grid-template-columns: 110px 1fr 130px 110px 150px;
   gap: 12px;
   align-items: center;
   width: 100%;
@@ -12694,6 +12694,62 @@
 .inspection-detail-check small {
   grid-column: 1 / -1;
   color: #64748b;
+}
+
+/* Notes keep their exact line breaks and spacing. */
+.inspection-note-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.inspection-detail-note {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 10px;
+  border-left: 3px solid #1e6b45;
+  background: #f4fbf7;
+  border-radius: 4px;
+  color: #334155;
+}
+
+.inspection-detail-note b {
+  font-size: 11px;
+  text-transform: uppercase;
+  color: #1e6b45;
+}
+
+.inspection-history-badges {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.inspection-history-notes {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #dcfce7;
+  color: #166534;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.timeline-inspection-notes {
+  margin: 6px 0;
+  display: grid;
+  gap: 4px;
+  font-size: 12.5px;
+}
+
+.timeline-inspection-notes dt {
+  font-weight: 700;
+  color: #475569;
+}
+
+.timeline-inspection-notes dd {
+  margin: 0 0 2px;
+  color: #334155;
 }
 
 /* Completed inspections on the calendar */

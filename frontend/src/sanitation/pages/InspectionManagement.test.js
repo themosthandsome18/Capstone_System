@@ -1016,3 +1016,70 @@ describe("historical draft checklist preservation", () => {
     }
   });
 });
+
+/* ------------------------------------------------------------------ */
+/* Inspection notes are visible wherever inspections are viewed         */
+/* ------------------------------------------------------------------ */
+
+describe("inspection notes visibility", () => {
+  const FINDINGS = "  Line one\n\tline two  ";
+  const FOLLOW_UP = "Return in 7 days\nBring the permit";
+  const NOTED = {
+    ...HISTORY[1],
+    findings: FINDINGS,
+    remarks: FOLLOW_UP,
+    checklist_items: [
+      { requirement_name: "Pest Control", is_complied: false, notes: "  Rodents near\nthe back door " },
+      { requirement_name: "Waste Disposal", is_complied: true, notes: "" },
+    ],
+  };
+  const SILENT = { ...HISTORY[0], findings: "", remarks: "", checklist_items: [
+    { requirement_name: "Pest Control", is_complied: true, notes: "" }] };
+
+  function withInspections(rows) {
+    const previous = mockCtx.inspections;
+    mockCtx.inspections = rows;
+    return () => { mockCtx.inspections = previous; };
+  }
+
+  test("history rows show a Notes indicator only when the inspection has a note", () => {
+    const restore = withInspections([NOTED, SILENT]);
+    try {
+      const modal = openHistory("Fishball Cart");
+      const [noted, silent] = historyRows(modal);
+      expect(within(noted).getByText("Has notes")).toBeTruthy();
+      expect(within(silent).queryByText("Has notes")).toBeNull();
+    } finally {
+      restore();
+    }
+  });
+
+  test("a requirement note alone also counts as a note", () => {
+    const restore = withInspections([{ ...SILENT, checklist_items: [
+      { requirement_name: "Pest Control", is_complied: true, notes: "Only an item note" }] }]);
+    try {
+      expect(within(historyRows(openHistory("Fishball Cart"))[0]).getByText("Has notes")).toBeTruthy();
+    } finally {
+      restore();
+    }
+  });
+
+  test("the detail labels every note type and keeps its exact text", () => {
+    const restore = withInspections([NOTED]);
+    try {
+      const modal = openHistory("Fishball Cart");
+      fireEvent.click(historyRows(modal)[0]);
+      const detail = document.querySelector(".inspection-detail-modal");
+      expect(within(detail).getByText("General Findings")).toBeTruthy();
+      expect(within(detail).getByText("Follow-up Instructions")).toBeTruthy();
+      const texts = [...detail.querySelectorAll(".inspection-note-text")].map((node) => node.textContent);
+      expect(texts).toEqual([FINDINGS, FOLLOW_UP, "  Rodents near\nthe back door "]);
+      const itemNote = detail.querySelector(".inspection-detail-check .inspection-detail-note");
+      expect(itemNote.textContent).toContain("Note");
+      // An item without a note shows no empty note.
+      expect(detail.querySelectorAll(".inspection-detail-note")).toHaveLength(1);
+    } finally {
+      restore();
+    }
+  });
+});

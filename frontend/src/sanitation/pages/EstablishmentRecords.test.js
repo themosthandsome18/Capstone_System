@@ -1232,3 +1232,37 @@ test("Sitio-only establishment edit preserves saved coordinates and device metad
   expect(id).toBe(501);
   expect(payload).toEqual({ sitio: "Synthetic manual", sitio_reference: null });
 });
+
+/* ================================================================== */
+/* Inspection notes in the Record Timeline                             */
+/* ================================================================== */
+
+describe("Record Timeline inspection notes", () => {
+  test("shows general findings, follow-up instructions and requirement notes, each labelled", () => {
+    const previous = mockCtx.inspections;
+    mockCtx.inspections = [{
+      id: 9001, establishment: 501, inspection_date: "2026-03-04", updated_at: "2026-03-04T08:00:00Z",
+      inspector_name: "Ben Cruz", status_after_inspection: "for_completion",
+      status_after_inspection_label: "For Completion", is_draft: false,
+      findings: "Pests observed", remarks: "Return in 7 days",
+      checklist_items: [
+        { requirement_name: "Pest Control", is_complied: false, notes: "Rodents near the door" },
+        { requirement_name: "Water", is_complied: true, notes: "" },
+      ],
+    }];
+    try {
+      const modal = openView(501);
+      const notes = modal.querySelector(".timeline-inspection-notes");
+      expect(notes).not.toBeNull();
+      expect(notes.textContent).toContain("General Findings");
+      expect(notes.textContent).toContain("Pests observed");
+      expect(notes.textContent).toContain("Follow-up Instructions");
+      expect(notes.textContent).toContain("Return in 7 days");
+      expect(notes.textContent).toContain("Pest Control");
+      expect(notes.textContent).toContain("Rodents near the door");
+      expect(notes.textContent).not.toContain("Water");
+    } finally {
+      mockCtx.inspections = previous;
+    }
+  });
+});

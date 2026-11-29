@@ -1207,7 +1207,8 @@ function EstablishmentDetailModal({
                   <span className="timeline-dot" />
                   <div>
                     <strong>{item.title}</strong>
-                    <p>{item.detail}</p>
+                    <p>{item.screenDetail ?? item.detail}</p>
+                    {item.notes ? <TimelineInspectionNotes notes={item.notes} /> : null}
                     <small>{formatDisplayDate(item.date)}</small>
                   </div>
                 </div>
@@ -1250,6 +1251,30 @@ function isSameBusinessTypeText(displayLabel, realName) {
       .toLowerCase();
 
   return normalize(displayLabel) === normalize(realName);
+}
+
+// Staff-only screen view of an inspection's notes; null when it has none.
+function inspectionTimelineNotes(inspection) {
+  const notes = [];
+  if (inspection.findings) notes.push({ label: "General Findings", text: inspection.findings });
+  if (inspection.remarks) notes.push({ label: "Follow-up Instructions", text: inspection.remarks });
+  (inspection.checklist_items || []).forEach((item) => {
+    if (item.notes) notes.push({ label: item.requirement_name, text: item.notes });
+  });
+  return notes.length ? notes : null;
+}
+
+function TimelineInspectionNotes({ notes }) {
+  return (
+    <dl className="timeline-inspection-notes">
+      {notes.map((note, index) => (
+        <div key={`${note.label}-${index}`}>
+          <dt>{note.label}</dt>
+          <dd className="inspection-note-text">{note.text}</dd>
+        </div>
+      ))}
+    </dl>
+  );
 }
 
 function buildEstablishmentTimeline(
@@ -1303,6 +1328,7 @@ function buildEstablishmentTimeline(
       rows.push({
         id: `inspection-${item.id}`,
         title: item.is_draft ? "Inspection draft saved" : "Inspection conducted",
+        // `detail` is also the printed record's text; it is left as it was.
         detail: [
           item.inspector_name || "Inspector not assigned",
           status || "No status",
@@ -1310,6 +1336,9 @@ function buildEstablishmentTimeline(
         ]
           .filter(Boolean)
           .join(" | "),
+        // On screen only: every note type, labelled, instead of findings-or-remarks.
+        screenDetail: [item.inspector_name || "Inspector not assigned", status || "No status"].join(" | "),
+        notes: inspectionTimelineNotes(item),
         date: item.inspection_date || item.updated_at,
         tone: timelineTone(status),
       });

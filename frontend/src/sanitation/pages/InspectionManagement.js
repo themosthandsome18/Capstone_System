@@ -657,6 +657,13 @@ function InspectionManagement() {
   );
 }
 
+// Any of the three note types: General Findings, Follow-up Instructions (stored as
+// remarks) or a requirement's note. Whitespace-only text still counts as written.
+function hasInspectionNotes(inspection) {
+  return Boolean(inspection.findings || inspection.remarks ||
+    (inspection.checklist_items || []).some((item) => item.notes));
+}
+
 function InspectionHistoryModal({
   establishment,
   inspections,
@@ -700,9 +707,15 @@ function InspectionHistoryModal({
                   {item.is_draft ? "Provisional result (draft)" : inspectionResultLabel(item)}
                 </span>
                 <span>{item.next_due_date || "Not set"}</span>
-                {item.is_draft ? (
-                  <span className="inspection-history-draft">Draft</span>
-                ) : null}
+                {/* One fixed-width cell for the badges, so every row's columns line up. */}
+                <span className="inspection-history-badges">
+                  {item.is_draft ? (
+                    <span className="inspection-history-draft">Draft</span>
+                  ) : null}
+                  {hasInspectionNotes(item) ? (
+                    <span className="inspection-history-notes">Has notes</span>
+                  ) : null}
+                </span>
               </button>
             ))}
           </div>
@@ -752,12 +765,12 @@ function InspectionDetailModal({ inspection, onClose, onResume }) {
             <dd>{inspection.next_due_date || "Not set"}</dd>
           </div>
           <div>
-            <dt>Findings</dt>
-            <dd>{inspection.findings || "No findings recorded."}</dd>
+            <dt>General Findings</dt>
+            <dd>{inspection.findings ? <span className="inspection-note-text">{inspection.findings}</span> : "No findings recorded."}</dd>
           </div>
           <div>
-            <dt>Remarks</dt>
-            <dd>{inspection.remarks || "No remarks recorded."}</dd>
+            <dt>Follow-up Instructions</dt>
+            <dd>{inspection.remarks ? <span className="inspection-note-text">{inspection.remarks}</span> : "No follow-up instructions recorded."}</dd>
           </div>
         </dl>
 
@@ -772,7 +785,12 @@ function InspectionDetailModal({ inspection, onClose, onResume }) {
               >
                 <strong>{item.requirement_name}</strong>
                 <span>{item.is_complied ? "Complied" : "Not complied"}</span>
-                {item.notes ? <small>{item.notes}</small> : null}
+                {item.notes ? (
+                  <small className="inspection-detail-note">
+                    <b>Note</b>
+                    <span className="inspection-note-text">{item.notes}</span>
+                  </small>
+                ) : null}
               </li>
             ))}
           </ul>
