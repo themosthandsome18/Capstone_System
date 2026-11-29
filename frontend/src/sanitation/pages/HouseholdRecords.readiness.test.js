@@ -229,7 +229,8 @@ describe("Household Records readiness with the real provider", () => {
     fireEvent.change(screen.getByLabelText("Male"), { target: { value: "1e2" } });
     fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
     expect(api.updateHouseholdRecord).not.toHaveBeenCalled();
-    expect(screen.getByLabelText("Male")).toHaveValue("1e2");
+    // Native number input: "1e2" is kept as typed (a valid float) and still rejected.
+    expect(screen.getByLabelText("Male").value).toBe("1e2");
     expect(screen.getByLabelText("Male")).toHaveAttribute("aria-invalid", "true");
     expect(screen.getByText(/Enter a whole number from 0 to 2147483647/)).toBeVisible();
   });

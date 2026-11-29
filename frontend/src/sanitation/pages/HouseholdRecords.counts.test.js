@@ -36,6 +36,11 @@ function open(mode, record = stored) {
 const change = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 const save = (mode) => fireEvent.click(screen.getByRole("button", { name: mode === "Edit" ? "Save Changes" : "Save Household" }));
 
+// The members fields are native number inputs: the browser keeps a typed value only when it is a
+// valid floating-point number and reports "" otherwise. Validation (whole numbers 0..2147483647)
+// is unchanged; only what the field reports back differs from a text box.
+const shownAs = (value) => (/^-?\d+(\.\d+)?([eE][-+]?\d+)?$/.test(value) ? value : "");
+const rawValue = (label) => screen.getByLabelText(label).value;
 const invalid = ["-1", "1.9", "1e2", "1oops", "", " ", "1.0", "2147483648", "9007199254740991", "9007199254740992"];
 describe.each(["Add", "Edit"])("%s count validation", (mode) => {
   test.each(invalid)("blocks invalid count %p without transforming it or writing", (value) => {
@@ -46,7 +51,7 @@ describe.each(["Add", "Edit"])("%s count validation", (mode) => {
     save(mode);
     expect(mockCreate).not.toHaveBeenCalled();
     expect(mockUpdate).not.toHaveBeenCalled();
-    expect(screen.getByLabelText(label)).toHaveValue(value);
+    expect(rawValue(label)).toBe(shownAs(value));
     expect(screen.getByLabelText(label)).toHaveAttribute("aria-invalid", "true");
     expect(screen.getByText(/Enter a whole number from 0 to 2147483647/)).toBeInTheDocument();
     expect(screen.getByLabelText("Total")).toHaveTextContent("—");
@@ -73,8 +78,8 @@ describe.each(["Add", "Edit"])("%s count validation", (mode) => {
   test("retains invalid input with feedback, then clears feedback after correction", async () => {
     open(mode); change("Male", "-1"); change("Female", "2.4"); save(mode);
     expect(mockCreate).not.toHaveBeenCalled(); expect(mockUpdate).not.toHaveBeenCalled();
-    expect(screen.getByLabelText("Male")).toHaveValue("-1");
-    expect(screen.getByLabelText("Female")).toHaveValue("2.4");
+    expect(rawValue("Male")).toBe("-1");
+    expect(rawValue("Female")).toBe("2.4");
     change("Male", "2"); change("Female", "3");
     expect(screen.getByLabelText("Male")).toHaveAttribute("aria-invalid", "false");
     expect(screen.getByLabelText("Female")).toHaveAttribute("aria-invalid", "false");

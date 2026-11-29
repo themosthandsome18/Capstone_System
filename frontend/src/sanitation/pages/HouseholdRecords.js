@@ -281,6 +281,8 @@ const EDITABLE_HOUSEHOLD_FIELDS = [
 // The backend stores these as PositiveIntegerField (not PositiveBigIntegerField).
 const MAX_MEMBER_COUNT = 2147483647;
 const MEMBER_COUNT_ERROR = "Enter a whole number from 0 to 2147483647.";
+// The arrows and spinner stop at 99 (same as the staff app); typing keeps the limit above.
+const MEMBER_STEP_MAX = 99;
 
 function parseMemberCount(value) {
   if ((typeof value !== "string" && typeof value !== "number") || !/^[0-9]+$/.test(String(value))) {
@@ -1471,10 +1473,22 @@ function HouseholdForm({ form, updateField, formError, barangays, record, isEdit
         {[["male", "Male", maleCount], ["female", "Female", femaleCount]].map(([key, label, count]) => (
           <div className="hh-form-group" key={key}>
             <label htmlFor={`hh-${key}`}>{label}</label>
-            <input id={`hh-${key}`} type="text" inputMode="numeric" pattern="[0-9]+"
+            {/* Native number input: the browser spinner and ArrowUp/ArrowDown step within
+                0..99. Typed values keep the existing validation (MEMBER_COUNT_ERROR). */}
+            <input id={`hh-${key}`} type="number" min="0" max={MEMBER_STEP_MAX} step="1" inputMode="numeric"
               value={form[`${key}_count`]}
               aria-invalid={count === null}
               aria-describedby={count === null ? `hh-${key}-error` : undefined}
+              // Selecting on focus lets typing replace the 0.
+              onFocus={(e) => e.target.select()}
+              onKeyDown={(e) => {
+                if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+                // Handled here so the step is the same in every browser; never below 0 or past 99.
+                e.preventDefault();
+                if (count === null) return;
+                const next = e.key === "ArrowUp" ? count + 1 : count - 1;
+                if (next >= 0 && next <= MEMBER_STEP_MAX) updateField(`${key}_count`, String(next));
+              }}
               onChange={(e) => updateField(`${key}_count`, e.target.value)} />
             {count === null && <p id={`hh-${key}-error`} className="hh-form-error">{MEMBER_COUNT_ERROR}</p>}
           </div>
@@ -1632,12 +1646,14 @@ function buildWaterGradient(distribution) {
   )`;
 }
 
+// Unknown or missing values are shown as unknown, never guessed (same as the GIS map).
 function formatHouseholdStatus(status) {
   const s = String(status || "").toLowerCase().replace(/[\s-]+/g, "_");
   if (s.includes("completion") || s.includes("compliance")) return "For Compliance";
   if (s.includes("violation") || s.includes("assistance")) return "Needs Assistance";
   if (s.includes("upcoming")) return "Upcoming";
-  return "Good Standing";
+  if (s.includes("good_standing")) return "Good Standing";
+  return "Unknown status";
 }
 
 function statusClass(status = "") {
@@ -1645,7 +1661,8 @@ function statusClass(status = "") {
   if (s.includes("completion") || s.includes("compliance")) return "for-compliance";
   if (s.includes("violation") || s.includes("assistance")) return "needs-assistance";
   if (s.includes("upcoming")) return "upcoming";
-  return "good-standing";
+  if (s.includes("good_standing")) return "good-standing";
+  return "unknown-status";
 }
 
 export default HouseholdRecords;

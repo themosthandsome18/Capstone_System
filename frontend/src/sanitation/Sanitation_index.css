@@ -2466,6 +2466,17 @@
   border: 1px solid #fca5a5;
 }
 
+/* Unknown household status: neutral slate, the same as the GIS map's unknown marker. */
+.status-pill.unknown-status {
+  background: #f1f5f9;
+  color: #475569;
+  border: 1px solid #cbd5e1;
+}
+
+.status-pill.unknown-status::before {
+  background: #64748b;
+}
+
 .status-pill.no-permit,
 .status-pill.no_permit {
   background: #f1f5f9;
@@ -11360,6 +11371,7 @@
   padding: 8px 0;
   font-weight: 700;
 }
+
 
 .hh-form-grid .hh-legacy-value {
   margin: 0 0 8px;
