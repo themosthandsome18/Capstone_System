@@ -161,7 +161,7 @@ class OwnerInspectionResultHTTPTests(Fixture, LiveServerTestCase):
             self.assertEqual(set(body), set(OLD_KEYS) | {'inspection_result'})
             for key, kind in OLD_KEYS.items():
                 self.assertIsInstance(body[key], kind, key)
-            self.assertTrue(all(set(item) == {'name', 'submitted'} for item in body['requirements']))
+            self.assertTrue(all(set(item) == {'name', 'submitted', 'note'} for item in body['requirements']))
             self.assertTrue(all(item['submitted'] in (True, False, None) for item in body['requirements']))
             result = body['inspection_result']
             self.assertTrue(result is None or set(result) == {'code', 'label', 'inspection_date'})

@@ -12190,8 +12190,8 @@ class EstablishmentStatusTests(TestCase):
         self.assertEqual(
             body["requirements"],
             [
-                {"name": "Health Certificate", "submitted": True},
-                {"name": "Water Potability Test", "submitted": False},
+                {"name": "Health Certificate", "submitted": True, "note": None},
+                {"name": "Water Potability Test", "submitted": False, "note": None},
             ],
         )
         self.assertIsNone(body["requirements_note"])
@@ -12200,7 +12200,7 @@ class EstablishmentStatusTests(TestCase):
         self._renewal(submitted=[])
         self._finalized_requirements([("Pest Control Contract", True)])
         body = self._status(permit_size="large")
-        self.assertEqual(body["requirements"], [{"name": "Pest Control Contract", "submitted": True}])
+        self.assertEqual(body["requirements"], [{"name": "Pest Control Contract", "submitted": True, "note": None}])
 
     def test_retired_paperwork_and_inspection_items_are_not_listed(self):
         self._renewal(submitted=["Old Barangay Clearance"])
@@ -12216,8 +12216,8 @@ class EstablishmentStatusTests(TestCase):
         self.assertEqual(
             body["requirements"],
             [
-                {"name": "Health Certificate", "submitted": None},
-                {"name": "Water Potability Test", "submitted": None},
+                {"name": "Health Certificate", "submitted": None, "note": None},
+                {"name": "Water Potability Test", "submitted": None, "note": None},
             ],
         )
         self.assertEqual(body["requirements_note"], "No finalized inspection recorded yet.")

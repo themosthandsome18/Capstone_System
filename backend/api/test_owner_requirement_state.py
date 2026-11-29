@@ -25,6 +25,14 @@ KEYS = {'business_name', 'business_type', 'barangay', 'permit_number', 'permit_s
         'renewal_notice', 'expired_notice', 'suspended_notice', 'requirements', 'requirements_note',
         'inspection_result'}
 NEUTRAL = 'No finalized inspection recorded yet.'
+ITEM_KEYS = {'name', 'submitted', 'note'}
+
+
+def without_requirement_notes(body):
+    """The body with each item's `note` blanked. Owner decision (2026-11-29): requirement
+    notes are public, so only there may the note sentinel appear; every other private
+    value must still be absent."""
+    return {**body, 'requirements': [{**item, 'note': None} for item in body.get('requirements', [])]}
 
 
 class Fixture:
@@ -70,9 +78,10 @@ class Fixture:
         return response.json()
 
     def expected(self):
-        state = build_requirement_state(self.record)
-        return [{'name': item['name'], 'submitted': item['is_complied']
-                 if state['base_inspection_id'] is not None and item['from_base'] else None}
+        state = build_requirement_state(self.record, include_notes=True)
+        observed = state['base_inspection_id'] is not None
+        return [{'name': item['name'], 'submitted': item['is_complied'] if observed and item['from_base'] else None,
+                 'note': item['note'] if observed and item['from_base'] else None}
                 for item in state['requirements']]
 
 
@@ -143,8 +152,8 @@ class OwnerRequirementStateTests(Fixture, TestCase):
         before = self.snapshot()
         body = self.public()
         self.assertEqual(set(body), KEYS)
-        self.assertEqual(set(body['requirements'][0]), {'name', 'submitted'})
-        self.assertNotIn('PRIVATE', json.dumps(body))
+        self.assertEqual(set(body['requirements'][0]), ITEM_KEYS)
+        self.assertNotIn('PRIVATE', json.dumps(without_requirement_notes(body)))
         self.assertEqual(body['permit_status'], 'active')
         self.assertEqual(self.snapshot(), before)
 
@@ -198,8 +207,8 @@ class OwnerRequirementHTTPTests(Fixture, LiveServerTestCase):
         code, body = self.request(body={'code': CODE})
         self.assertEqual(code, 200, body)
         self.assertEqual(set(body), KEYS)
-        self.assertNotIn('PRIVATE', json.dumps(body))
-        self.assertTrue(all(set(item) == {'name', 'submitted'} for item in body['requirements']))
+        self.assertNotIn('PRIVATE', json.dumps(without_requirement_notes(body)))
+        self.assertTrue(all(set(item) == ITEM_KEYS for item in body['requirements']))
         self.assertEqual(self.snapshot(), before)
         return body
 
@@ -209,7 +218,13 @@ class OwnerRequirementHTTPTests(Fixture, LiveServerTestCase):
         self.assertEqual(code, 200)
         expected = [{'name': row['name'], 'submitted': row['is_complied']
                      if shared['base_inspection_id'] is not None else None} for row in shared['requirements']]
-        self.assertEqual(self.lookup()['requirements'], expected)
+        # The staff endpoint carries no notes; compare the shared state, then the notes separately.
+        public = self.lookup()['requirements']
+        self.assertEqual([{'name': item['name'], 'submitted': item['submitted']} for item in public], expected)
+        state = build_requirement_state(self.record, include_notes=True)
+        observed = state['base_inspection_id'] is not None
+        self.assertEqual([item['note'] for item in public],
+                         [row['note'] if observed and row['from_base'] else None for row in state['requirements']])
 
     def test_neutral_draft_and_renewal_then_actual_finalization_and_reload(self):
         permit_before = {k: v for k, v in SanitaryEstablishment.objects.values().get(pk=self.record.pk).items()
@@ -282,7 +297,7 @@ class OwnerRequirementHTTPTests(Fixture, LiveServerTestCase):
         self.assertNotIn('Other type only', json.dumps(body))
         code, body = self.request(body={'code': other_code})
         self.assertEqual(code, 200)
-        self.assertEqual(body['requirements'], [{'name': 'Other type only', 'submitted': None}])
+        self.assertEqual(body['requirements'], [{'name': 'Other type only', 'submitted': None, 'note': None}])
         self.assertNotIn('Requirement A', json.dumps(body))
         with override_settings(TRACKING_CODE_KEY='', DEBUG=False):
             self.assertEqual(self.request(body={'code': CODE})[0], 503)

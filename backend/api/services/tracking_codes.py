@@ -225,16 +225,21 @@ def owner_requirements_checklist(establishment):
     `submitted` is null for anything the current finalized inspection did not
     observe: every item when there is none, and a requirement added or renamed
     after it. Not observed is neutral, not a failed inspection. The result is
-    that same inspection's server-computed status, never the permit. Keep
-    internal IDs, provenance and all private evidence out of this response.
+    that same inspection's server-computed status, never the permit.
+
+    `note` (additive; older apps ignore it) is that inspection's per-requirement
+    note, exact text, or null when not observed or empty. Owner decision: these
+    notes are shown to the owner. General findings, follow-up instructions,
+    inspector, photos, internal IDs and provenance never leave the server here.
     """
     # Local import avoids coupling tracking-code startup checks to serializers.
     from .sanitation import build_requirement_state
 
-    state = build_requirement_state(establishment)
+    state = build_requirement_state(establishment, include_notes=True)
     inspected = state["base_inspection_id"] is not None
     items = [{"name": row["name"],
-              "submitted": row["is_complied"] if inspected and row["from_base"] else None}
+              "submitted": row["is_complied"] if inspected and row["from_base"] else None,
+              "note": row["note"] if inspected and row["from_base"] else None}
              for row in state["requirements"]]
     note = (REQUIREMENTS_NOT_CONFIGURED if state["zero_requirements"] else
             REQUIREMENTS_NOT_INSPECTED if not inspected else None)

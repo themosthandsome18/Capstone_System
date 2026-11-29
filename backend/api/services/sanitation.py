@@ -137,14 +137,17 @@ def with_establishment_rollups(queryset):
     )
 
 
-def build_requirement_state(establishment):
-    """Today's catalogue, ticked from the current inspection. Read-only; carries no notes."""
+def build_requirement_state(establishment, include_notes=False):
+    """Today's catalogue, ticked from the current inspection. Read-only.
+
+    Carries no notes unless ``include_notes`` (only the Establishment Portal asks):
+    then each item also has ``note``, the exact text of the matched row's note, or
+    None when the item was not observed or the note is empty."""
     base = current_inspection(establishment)
     base_rows = []
     if base is not None:
-        base_rows = list(base.checklist_items.order_by("id").values_list(
-            "requirement_name", "is_complied"
-        ))
+        columns = ("requirement_name", "is_complied", "notes") if include_notes else ("requirement_name", "is_complied")
+        base_rows = list(base.checklist_items.order_by("id").values_list(*columns))
 
     catalogue = list(current_requirement_catalogue(establishment))
     matches = match_rows_to_catalogue(
@@ -152,12 +155,15 @@ def build_requirement_state(establishment):
     ).matches
     requirements = []
     for requirement, row in zip(catalogue, matches):
-        requirements.append({
+        item = {
             "requirement_id": requirement.pk,
             "name": requirement.requirement_name,
             "from_base": row is not None,
             "is_complied": row[1] if row else False,
-        })
+        }
+        if include_notes:
+            item["note"] = row[2] if row and row[2] != "" else None
+        requirements.append(item)
 
     return {
         "establishment_id": establishment.pk,

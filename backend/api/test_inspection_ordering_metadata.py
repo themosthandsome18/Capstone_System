@@ -183,7 +183,7 @@ class OrderingMetadataTests(Fixture,TestCase):
         self.assertEqual(set(response.data),PUBLIC_KEYS)
         self.assertEqual(response['Cache-Control'],'no-store')
         self.assertNotIn('finalized_at',json.dumps(response.data))
-        self.assertTrue(all(set(item)=={'name','submitted'} for item in response.data['requirements']))
+        self.assertTrue(all(set(item)=={'name','submitted','note'} for item in response.data['requirements']))
         self.assertEqual(snapshot(),before)
 
 
