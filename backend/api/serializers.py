@@ -97,7 +97,8 @@ class SanitaryStaffSerializer(serializers.ModelSerializer):
     """Staff / Inspector Accounts. Never carries a password or its hash.
 
     ``can_edit`` says whether the requesting account (``actor``/``access`` in the
-    context) may change this account; the views enforce the same rule."""
+    context) may change this account; the views enforce the same rule.
+    ``is_sanitation_head``: office type and member of the "Sanitation head" group."""
     role = serializers.CharField(source="profile.role", read_only=True)
     role_label = serializers.CharField(source="profile.get_role_display", read_only=True)
     full_name = serializers.SerializerMethodField()
@@ -106,6 +107,7 @@ class SanitaryStaffSerializer(serializers.ModelSerializer):
         source="profile.get_sanitation_account_type_display", read_only=True,
     )
     can_edit = serializers.SerializerMethodField()
+    is_sanitation_head = serializers.SerializerMethodField()
 
     class Meta:
         model = User
@@ -123,6 +125,7 @@ class SanitaryStaffSerializer(serializers.ModelSerializer):
             "role_label",
             "sanitation_account_type",
             "sanitation_account_type_label",
+            "is_sanitation_head",
             "can_edit",
         ]
 
@@ -134,7 +137,13 @@ class SanitaryStaffSerializer(serializers.ModelSerializer):
 
         actor = self.context.get("actor")
         access = self.context.get("access")
-        return bool(actor and access and can_manage(access, actor, obj))
+        return bool(actor and access and can_manage(access, actor, obj, self.context.get("head_ids")))
+
+    def get_is_sanitation_head(self, obj):
+        # Office type AND the "Sanitation head" group; the group alone never counts.
+        from api.services.staff_accounts import is_head
+
+        return is_head(obj, self.context.get("head_ids"))
 
 
 class ActivityLogSerializer(serializers.ModelSerializer):

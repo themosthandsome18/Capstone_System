@@ -19,6 +19,7 @@ from api.models import (
     MODULE_SANITATION,
     ROLE_ADMIN,
     ROLE_SANITATION,
+    SANITATION_ACCOUNT_OFFICE,
     SANITATION_ACCOUNT_UNCLASSIFIED,
     SANITATION_FIELD_ACCOUNT_TYPES,
     Barangay,
@@ -53,12 +54,17 @@ from api.services import login_admission
 from api.services.activity import log_activity, shorten_label
 from api.services.staff_accounts import (
     ACCESS_ADMIN,
+    ACCESS_HEAD,
     ACCESS_MANAGER,
     ACCESS_NONE,
     ACCESS_READ_ONLY,
     ACCOUNT_TYPE_LABELS,
+    add_head,
     allowed_account_types,
     can_manage,
+    head_group_member_ids,
+    in_head_group,
+    remove_head,
     staff_access,
 )
 from api.services.establishment_retention import (
@@ -845,14 +851,14 @@ def _no_store(response):
 def _inspector_account_access_required(view):
     """Staff / Inspector Accounts access, by actor (see api.services.staff_accounts).
 
-    Admins and office managers may proceed (managers are further limited to
-    field accounts by the views); an unclassified sanitation account keeps the
+    Admins, heads and office managers may proceed (heads and managers are
+    further limited by the views); an unclassified sanitation account keeps the
     read-only access the role always had; everyone else, including field
     accounts, is refused. Account authority never depends on is_staff."""
     @wraps(view)
     def wrapped(request, *args, **kwargs):
         access = staff_access(request.user)
-        if access in (ACCESS_ADMIN, ACCESS_MANAGER) or (request.method == "GET" and access == ACCESS_READ_ONLY):
+        if access in (ACCESS_ADMIN, ACCESS_HEAD, ACCESS_MANAGER) or (request.method == "GET" and access == ACCESS_READ_ONLY):
             request.staff_access = access
             return _no_store(view(request, *args, **kwargs))
         if request.method == "GET":
@@ -869,10 +875,13 @@ def _inspector_account_access_required(view):
 # edited here, and passwords only through set-password.
 _FORBIDDEN_ACCOUNT_KEYS = ("role", "is_superuser", "is_staff", "profile", "groups", "user_permissions", "resort")
 _ACCOUNT_FIELD_NAMES = {"first_name": "first name", "last_name": "last name", "email": "email"}
+_HEAD_KEY = "is_sanitation_head"
 
 
 def _staff_payload(request, users, many=False):
-    context = {"actor": request.user, "access": request.staff_access}
+    rows = users if many else [users]
+    context = {"actor": request.user, "access": request.staff_access,
+               "head_ids": head_group_member_ids(user.pk for user in rows)}
     return SanitaryStaffSerializer(users, many=many, context=context).data
 
 
@@ -890,6 +899,27 @@ def _validated_account_type(request, value):
     return value, None
 
 
+def _requested_head(request):
+    """(present, value, error) for ``is_sanitation_head``. Only an admin may send it."""
+    if _HEAD_KEY not in request.data:
+        return False, None, None
+    if request.staff_access != ACCESS_ADMIN:
+        return True, None, Response(
+            {"detail": "Only an administrator can make or remove a sanitation head.", "field": _HEAD_KEY},
+            status=status.HTTP_403_FORBIDDEN,
+        )
+    value = request.data[_HEAD_KEY]
+    if not isinstance(value, bool):
+        return True, None, Response(
+            {"detail": "is_sanitation_head must be true or false.", "field": _HEAD_KEY},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    return True, value, None
+
+
+_HEAD_NEEDS_OFFICE = "Only an active Sanitation Office account can be a sanitation head."
+
+
 def _password_errors(password, user):
     try:
         validate_password(password, user=user)
@@ -898,23 +928,51 @@ def _password_errors(password, user):
     return ""
 
 
+def _not_manageable(request):
+    if request.staff_access == ACCESS_HEAD:
+        detail = "You can only manage office and field accounts, never a sanitation head or your own account."
+    else:
+        detail = "You can only manage field accounts other than your own."
+    return Response({"detail": detail}, status=status.HTTP_403_FORBIDDEN)
+
+
 def _managed_staff_or_error(request, user_id):
     """The sanitation account at ``user_id`` if this actor may manage it.
 
-    Accounts outside the sanitation role are out of scope (404). An office
-    manager may manage only field accounts, never office or unclassified
-    accounts and never their own (403)."""
+    Accounts outside the sanitation role are out of scope (404). Heads and
+    office managers may manage only the accounts ``can_manage`` allows (403)."""
     staff_user = get_object_or_404(
         User.objects.select_related("profile"),
         pk=user_id,
         profile__role=ROLE_SANITATION,
     )
-    if request.staff_access == ACCESS_MANAGER and not can_manage(request.staff_access, request.user, staff_user):
-        return staff_user, Response(
-            {"detail": "You can only manage field accounts other than your own."},
+    if request.staff_access in (ACCESS_HEAD, ACCESS_MANAGER) and not can_manage(request.staff_access, request.user, staff_user):
+        return staff_user, _not_manageable(request)
+    return staff_user, None
+
+
+def _locked_authority(request, target_id=None):
+    """Inside a transaction: lock the actor's (and the target's) user rows, in id
+    order, then re-decide on the CURRENT state. A demotion, reclassification or
+    deactivation committed before this lock wins: the request is refused and
+    nothing is written. Admin demotions take the same lock on the head's row."""
+    ids = sorted({request.user.pk, *([target_id] if target_id else [])})
+    list(User.objects.select_for_update().filter(pk__in=ids).order_by("pk").values_list("pk", flat=True))
+    actor = User.objects.get(pk=request.user.pk)
+    access = staff_access(actor) if actor.is_active else ACCESS_NONE
+    if access != request.staff_access:
+        return None, Response(
+            {"detail": "Your account access changed. Reload the page and try again.", "code": "access_changed"},
             status=status.HTTP_403_FORBIDDEN,
         )
-    return staff_user, None
+    if target_id is None:
+        return None, None
+    target = User.objects.select_related("profile").filter(pk=target_id, profile__role=ROLE_SANITATION).first()
+    if target is None:
+        raise Http404
+    if access != ACCESS_ADMIN and not can_manage(access, actor, target):
+        return None, _not_manageable(request)
+    return target, None
 
 
 @api_view(["GET"])
@@ -925,7 +983,9 @@ def sanitation_staff_access(request):
     types = allowed_account_types(request.staff_access)
     return Response({
         "access": request.staff_access,
-        "can_create": request.staff_access in (ACCESS_ADMIN, ACCESS_MANAGER),
+        "can_create": request.staff_access in (ACCESS_ADMIN, ACCESS_HEAD, ACCESS_MANAGER),
+        "is_head": request.staff_access == ACCESS_HEAD,
+        "can_assign_head": request.staff_access == ACCESS_ADMIN,
         "account_types": [{"value": value, "label": ACCOUNT_TYPE_LABELS[value]} for value in types],
     })
 
@@ -936,7 +996,10 @@ def sanitation_staff_list(request):
         staff_users = User.objects.filter(profile__role=ROLE_SANITATION)
         if request.staff_access == ACCESS_MANAGER:
             staff_users = staff_users.filter(profile__sanitation_account_type__in=SANITATION_FIELD_ACCOUNT_TYPES)
-        staff_users = staff_users.select_related("profile").order_by("-date_joined")
+        elif request.staff_access == ACCESS_HEAD:
+            staff_users = staff_users.filter(profile__sanitation_account_type__in=(
+                SANITATION_ACCOUNT_OFFICE, *SANITATION_FIELD_ACCOUNT_TYPES))
+        staff_users = list(staff_users.select_related("profile").order_by("-date_joined"))
         return Response(_staff_payload(request, staff_users, many=True))
 
     # POST: Create a new Sanitary Inspector
@@ -945,6 +1008,9 @@ def sanitation_staff_list(request):
             {"detail": "Role and privileges cannot be set here."},
             status=status.HTTP_400_BAD_REQUEST,
         )
+    head_present, make_head, head_error = _requested_head(request)
+    if head_error:
+        return head_error
 
     first_name = (request.data.get("first_name") or "").strip()
     last_name = (request.data.get("last_name") or "").strip()
@@ -973,12 +1039,14 @@ def sanitation_staff_list(request):
             status=status.HTTP_400_BAD_REQUEST,
         )
 
-    # Office managers create field accounts only, so a type is required for them.
+    # Heads and office managers must choose a type (heads: office or field; managers: field).
     account_type = SANITATION_ACCOUNT_UNCLASSIFIED
-    if "sanitation_account_type" in request.data or request.staff_access == ACCESS_MANAGER:
+    if "sanitation_account_type" in request.data or request.staff_access in (ACCESS_HEAD, ACCESS_MANAGER):
         account_type, error = _validated_account_type(request, request.data.get("sanitation_account_type"))
         if error:
             return error
+    if make_head and account_type != SANITATION_ACCOUNT_OFFICE:
+        return Response({"detail": _HEAD_NEEDS_OFFICE, "field": _HEAD_KEY}, status=status.HTTP_400_BAD_REQUEST)
 
     if User.objects.filter(username__iexact=username).exists():
         return Response(
@@ -1007,13 +1075,20 @@ def sanitation_staff_list(request):
             status=status.HTTP_400_BAD_REQUEST,
         )
     new_user.set_password(password)
-    new_user.save()
 
-    UserProfile.objects.update_or_create(
-        user=new_user,
-        defaults={"role": ROLE_SANITATION, "sanitation_account_type": account_type},
-    )
+    with transaction.atomic():
+        _unused, authority_error = _locked_authority(request)
+        if authority_error:
+            return authority_error
+        new_user.save()
+        UserProfile.objects.update_or_create(
+            user=new_user,
+            defaults={"role": ROLE_SANITATION, "sanitation_account_type": account_type},
+        )
+        if make_head:
+            add_head(new_user)
 
+    # Audit entries are written after the save, outside its transaction, as before.
     log_activity(
         request,
         MODULE_SANITATION,
@@ -1022,9 +1097,20 @@ def sanitation_staff_list(request):
         label=shorten_label(_account_label(new_user)),
         record_id=new_user.pk,
     )
+    if make_head:
+        log_activity(request, MODULE_SANITATION, ACTION_UPDATE, new_user,
+                     label=shorten_label(f"Made {_account_label(new_user)} a sanitation head"),
+                     record_id=new_user.pk)
 
     new_user = User.objects.select_related("profile").get(pk=new_user.pk)
     return Response(_staff_payload(request, new_user), status=status.HTTP_201_CREATED)
+
+
+def _requested_active(request):
+    raw_active = request.data["is_active"]
+    if isinstance(raw_active, str):
+        return raw_active.strip().lower() in ("true", "1", "t", "yes")
+    return bool(raw_active)
 
 
 @api_view(["GET", "PATCH", "PUT"])
@@ -1047,6 +1133,9 @@ def sanitation_staff_detail(request, user_id):
             {"detail": "Username, role and privileges cannot be changed here."},
             status=status.HTTP_400_BAD_REQUEST,
         )
+    head_present, want_head, head_error = _requested_head(request)
+    if head_error:
+        return head_error
 
     new_type = None
     if "sanitation_account_type" in request.data:
@@ -1055,56 +1144,69 @@ def sanitation_staff_detail(request, user_id):
             return type_error
 
     # Prevent deactivating own account
-    if "is_active" in request.data:
-        raw_active = request.data["is_active"]
-        if isinstance(raw_active, str):
-            target_active = raw_active.strip().lower() in ("true", "1", "t", "yes")
-        else:
-            target_active = bool(raw_active)
-
-        if not target_active and staff_user.pk == request.user.pk:
-            return Response(
-                {"detail": "You cannot deactivate your own active account."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-        staff_user.is_active = target_active
-
-    before = {field: getattr(staff_user, field) for field in _ACCOUNT_FIELD_NAMES}
-
-    if "first_name" in request.data:
-        first_name = str(request.data["first_name"]).strip()
-        if first_name:
-            staff_user.first_name = first_name
-
-    if "last_name" in request.data:
-        last_name = str(request.data["last_name"]).strip()
-        if last_name:
-            staff_user.last_name = last_name
-
-    if "email" in request.data:
-        email = str(request.data["email"]).strip()
-        if email and User.objects.filter(email__iexact=email).exclude(pk=staff_user.pk).exists():
-            return Response(
-                {"detail": f"Email address '{email}' is already in use.", "field": "email"},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-        staff_user.email = email
-
-    changed = [label for field, label in _ACCOUNT_FIELD_NAMES.items() if getattr(staff_user, field) != before[field]]
-    profile = staff_user.profile
-    type_changed = new_type is not None and new_type != profile.sanitation_account_type
+    if "is_active" in request.data and not _requested_active(request) and staff_user.pk == request.user.pk:
+        return Response(
+            {"detail": "You cannot deactivate your own active account."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
 
     with transaction.atomic():
+        staff_user, authority_error = _locked_authority(request, staff_user.pk)
+        if authority_error:
+            return authority_error
+
+        if "is_active" in request.data:
+            staff_user.is_active = _requested_active(request)
+
+        before = {field: getattr(staff_user, field) for field in _ACCOUNT_FIELD_NAMES}
+
+        if "first_name" in request.data:
+            first_name = str(request.data["first_name"]).strip()
+            if first_name:
+                staff_user.first_name = first_name
+
+        if "last_name" in request.data:
+            last_name = str(request.data["last_name"]).strip()
+            if last_name:
+                staff_user.last_name = last_name
+
+        if "email" in request.data:
+            email = str(request.data["email"]).strip()
+            if email and User.objects.filter(email__iexact=email).exclude(pk=staff_user.pk).exists():
+                return Response(
+                    {"detail": f"Email address '{email}' is already in use.", "field": "email"},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            staff_user.email = email
+
+        changed = [label for field, label in _ACCOUNT_FIELD_NAMES.items() if getattr(staff_user, field) != before[field]]
+        profile = staff_user.profile
+        type_changed = new_type is not None and new_type != profile.sanitation_account_type
+        final_type = new_type if new_type is not None else profile.sanitation_account_type
+
+        # Head = office AND the group. Leaving office or being deactivated ends it in
+        # this same transaction; a stale membership on a non-head is dropped too.
+        was_member = in_head_group(staff_user.pk)
+        was_head = was_member and profile.sanitation_account_type == SANITATION_ACCOUNT_OFFICE
+        head_after = want_head if head_present else was_head
+        if head_present and want_head and (final_type != SANITATION_ACCOUNT_OFFICE or not staff_user.is_active):
+            return Response({"detail": _HEAD_NEEDS_OFFICE, "field": _HEAD_KEY}, status=status.HTTP_400_BAD_REQUEST)
+        head_after = bool(head_after and final_type == SANITATION_ACCOUNT_OFFICE and staff_user.is_active)
+
         staff_user.save()
         if type_changed:
             profile.sanitation_account_type = new_type
             profile.save(update_fields=["sanitation_account_type"])
+        if was_member and not head_after:
+            remove_head(staff_user)
+        elif head_after and not was_member:
+            add_head(staff_user)
 
     # Field edits name the fields that changed (never their values); a pure
     # activation change keeps its long-standing label.
     if changed:
         label = f"Updated {_account_label(staff_user)}: {', '.join(changed)}"
-    elif type_changed and "is_active" not in request.data:
+    elif (type_changed or head_present) and "is_active" not in request.data:
         label = None
     else:
         label = f"{_account_label(staff_user)} - {'Activated' if staff_user.is_active else 'Deactivated'}"
@@ -1117,7 +1219,14 @@ def sanitation_staff_detail(request, user_id):
             label=shorten_label(f"Classified {_account_label(staff_user)} as {ACCOUNT_TYPE_LABELS[new_type]}"),
             record_id=staff_user.pk,
         )
+    if was_head != head_after:
+        words = "a sanitation head" if head_after else "as sanitation head"
+        verb = "Made" if head_after else "Removed"
+        log_activity(request, MODULE_SANITATION, ACTION_UPDATE, staff_user,
+                     label=shorten_label(f"{verb} {_account_label(staff_user)} {words}"),
+                     record_id=staff_user.pk)
 
+    staff_user = User.objects.select_related("profile").get(pk=staff_user.pk)
     return Response(_staff_payload(request, staff_user))
 
 
@@ -1129,7 +1238,8 @@ def sanitation_staff_set_password(request, user_id):
     The actor re-enters their own password. Django's configured validators run
     against the target. Saving the new password revokes the target's token
     (SEC-NEW-4), so they must sign in again on web and phone. No password is
-    ever returned or logged."""
+    ever returned or logged. Authority is checked again under the row locks
+    just before the write."""
     staff_user, error = _managed_staff_or_error(request, user_id)
     if error:
         return error
@@ -1177,12 +1287,17 @@ def sanitation_staff_set_password(request, user_id):
             {"detail": "The two new passwords do not match.", "field": "confirm_password"},
             status=status.HTTP_400_BAD_REQUEST,
         )
-    password_error = _password_errors(values["new_password"], staff_user)
-    if password_error:
-        return Response({"detail": password_error, "field": "new_password"}, status=status.HTTP_400_BAD_REQUEST)
 
-    staff_user.set_password(values["new_password"])
-    staff_user.save()
+    with transaction.atomic():
+        staff_user, authority_error = _locked_authority(request, staff_user.pk)
+        if authority_error:
+            return authority_error
+        password_error = _password_errors(values["new_password"], staff_user)
+        if password_error:
+            return Response({"detail": password_error, "field": "new_password"}, status=status.HTTP_400_BAD_REQUEST)
+
+        staff_user.set_password(values["new_password"])
+        staff_user.save()
 
     log_activity(
         request, MODULE_SANITATION, ACTION_UPDATE, staff_user,
