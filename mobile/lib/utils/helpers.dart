@@ -372,21 +372,77 @@ String sanitationStatusLabel(String value) {
 
 String permitStatusLabel(String value) => sanitationStatusLabel(value);
 
+// Household status: the stored server value, shown exactly as the web shows it
+// (HouseholdRecords.js labels, Sanitation_index.css .status-pill colours and the
+// SanitaryGISMap.js household colours). The app never recomputes it.
 String householdStatusLabel(String value) {
   switch (value) {
     case 'good_standing':
       return 'Good Standing';
     case 'for_completion':
-      return 'For Completion';
+      return 'For Compliance';
     case 'violation':
-      return 'Violation';
+      return 'Needs Assistance';
     default:
-      return 'Unknown';
+      return 'Unknown status';
   }
 }
 
-Color householdStatusColor(String value) =>
-    sanitationStatusColor(householdComplianceStatus(value));
+/// Status-pill text colour (web `.status-pill`).
+Color householdStatusColor(String value) {
+  switch (value) {
+    case 'good_standing':
+      return const Color(0xFF08683F);
+    case 'for_completion':
+      return const Color(0xFFC2410C);
+    case 'violation':
+      return const Color(0xFFC92A2A);
+    default:
+      return const Color(0xFF475569);
+  }
+}
+
+/// Status-pill background (web `.status-pill`).
+Color householdStatusBackground(String value) {
+  switch (value) {
+    case 'good_standing':
+      return const Color(0xFFBFE2D1);
+    case 'for_completion':
+      return const Color(0xFFFFD3AD);
+    case 'violation':
+      return const Color(0xFFFFC1C1);
+    default:
+      return const Color(0xFFF1F5F9);
+  }
+}
+
+/// Status-pill border (web `.status-pill`).
+Color householdStatusBorder(String value) {
+  switch (value) {
+    case 'good_standing':
+      return const Color(0xFF86EFAC);
+    case 'for_completion':
+      return const Color(0xFFFCD34D);
+    case 'violation':
+      return const Color(0xFFFCA5A5);
+    default:
+      return const Color(0xFFCBD5E1);
+  }
+}
+
+/// Map pin and legend colour (web GIS household markers).
+Color householdMapStatusColor(String value) {
+  switch (value) {
+    case 'good_standing':
+      return const Color(0xFF16A34A);
+    case 'for_completion':
+      return const Color(0xFFF59E0B);
+    case 'violation':
+      return const Color(0xFFDC2626);
+    default:
+      return const Color(0xFF64748B);
+  }
+}
 
 Color sanitationStatusColor(String value) {
   switch (value) {

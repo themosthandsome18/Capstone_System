@@ -64,13 +64,13 @@ class _StripedPainter extends CustomPainter {
       begin: Alignment.topLeft,
       end: Alignment.bottomRight,
       stops: [0.0, redEnd, redEnd, yellowEnd, yellowEnd, 1.0],
-      colors: const [
-        Color(0xFFEF4444), // red
-        Color(0xFFEF4444),
-        Color(0xFFEAB308), // yellow
-        Color(0xFFEAB308),
-        Color(0xFF22C55E), // green
-        Color(0xFF22C55E),
+      colors: [
+        householdStripeColors[0], // needs assistance
+        householdStripeColors[0],
+        householdStripeColors[1], // for compliance
+        householdStripeColors[1],
+        householdStripeColors[2], // good standing
+        householdStripeColors[2],
       ],
     );
 
@@ -89,3 +89,7 @@ class _StripedPainter extends CustomPainter {
            greenPct != oldDelegate.greenPct;
   }
 }
+
+/// Barangay stripe colours, the web GIS barangay fills: needs assistance, for
+/// compliance, good standing.
+const householdStripeColors = [Color(0xFFEF4444), Color(0xFFF59E0B), Color(0xFF22C55E)];

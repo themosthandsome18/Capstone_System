@@ -288,13 +288,13 @@ void main() {
       await http.runWithClient(
         () async {
           await pumpEdit(tester, storedHousehold());
-          await tester.tap(find.byTooltip('Increase Male'));
+          await tester.tap(find.byKey(const ValueKey('household-member-plus-male')));
           await tester.pump();
           expect(
             find.byKey(const ValueKey('household-total-8')),
             findsOneWidget,
           );
-          await tester.tap(find.byTooltip('Increase Female'));
+          await tester.tap(find.byKey(const ValueKey('household-member-plus-female')));
           await tester.pump();
           expect(find.text('Total'), findsOneWidget);
           expect(

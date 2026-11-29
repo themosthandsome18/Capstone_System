@@ -79,29 +79,19 @@ class HouseholdMembersPanel extends StatelessWidget {
                         Wrap(
                           alignment: WrapAlignment.center,
                           children: [
-                            IconButton(
-                              tooltip: 'Decrease ${item.label}',
-                              constraints: const BoxConstraints(
-                                minWidth: 36,
-                                minHeight: 48,
-                              ),
-                              padding: EdgeInsets.zero,
-                              onPressed: item.value > 0
-                                  ? () => item.onChanged(item.value - 1)
-                                  : null,
-                              icon: const Icon(Icons.remove),
-                            ),
-                            IconButton(
-                              tooltip: 'Increase ${item.label}',
-                              constraints: const BoxConstraints(
-                                minWidth: 36,
-                                minHeight: 48,
-                              ),
-                              padding: EdgeInsets.zero,
+                            _MemberStepButton(
+                              kind: 'plus',
+                              who: item.label.toLowerCase(),
                               onPressed: item.value < 99
                                   ? () => item.onChanged(item.value + 1)
                                   : null,
-                              icon: const Icon(Icons.add),
+                            ),
+                            _MemberStepButton(
+                              kind: 'minus',
+                              who: item.label.toLowerCase(),
+                              onPressed: item.value > 0
+                                  ? () => item.onChanged(item.value - 1)
+                                  : null,
                             ),
                           ],
                         ),
@@ -123,6 +113,46 @@ class HouseholdMembersPanel extends StatelessWidget {
               ],
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A Household Members "+" or "−" (owner design "B: soft tint"): a 40 px circle in
+/// a 48 x 48 touch target; grey and inactive when it cannot change the count.
+class _MemberStepButton extends StatelessWidget {
+  const _MemberStepButton({required this.kind, required this.who, required this.onPressed});
+  final String kind, who;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final plus = kind == 'plus';
+    final enabled = onPressed != null;
+    final fill = !enabled ? const Color(0xFFF1EFE8) : plus ? const Color(0xFFEAF3DE) : const Color(0xFFFCEBEB);
+    final iconColor = !enabled ? const Color(0xFFB4B2A9) : plus ? const Color(0xFF3B6D11) : const Color(0xFFA32D2D);
+    return Semantics(
+      key: ValueKey('household-member-$kind-$who'),
+      button: true,
+      enabled: enabled,
+      label: '${plus ? 'Increase' : 'Decrease'} $who',
+      excludeSemantics: true,
+      child: InkResponse(
+        onTap: onPressed,
+        radius: 24,
+        child: SizedBox(
+          width: 48,
+          height: 48,
+          child: Center(
+            child: Container(
+              key: ValueKey('household-member-$kind-$who-circle'),
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(color: fill, shape: BoxShape.circle),
+              child: Icon(plus ? Icons.add : Icons.remove, color: iconColor, size: 22),
+            ),
+          ),
         ),
       ),
     );
@@ -3884,7 +3914,7 @@ class _SanitationMapPageState extends State<SanitationMapPage> {
                                         ? null
                                         : () => widget.onEditHousehold!(item),
                                     child: MapPin(
-                                      color: sanitationStatusColor(item.status),
+                                      color: householdMapStatusColor(item.status),
                                     ),
                                   ),
                                 ),
@@ -3943,7 +3973,7 @@ class _SanitationMapPageState extends State<SanitationMapPage> {
                 children: [
                   if (_showHouseholds) ...[
                     for (final status in ['good_standing', 'for_completion', 'violation'])
-                      _buildLegendItem(sanitationStatusColor(status), householdStatusLabel(status)),
+                      _buildLegendItem(householdMapStatusColor(status), householdStatusLabel(status)),
                   ] else ...[
                     for (final entry in sanitationEstablishmentMapStatuses.entries)
                       _buildLegendItem(entry.value.color, entry.value.label, key: ValueKey('establishment-map-legend-${entry.key}')),
@@ -3972,6 +4002,7 @@ class _SanitationMapPageState extends State<SanitationMapPage> {
                     subtitle: '${item.householdCode} - ${item.barangay}\n${item.locationDetails.description}',
                     trailing: householdStatusLabel(item.status),
                     statusColor: householdStatusColor(item.status),
+                    statusBackground: householdStatusBackground(item.status), statusBorder: householdStatusBorder(item.status),
                   ),
                 ),
               )
@@ -4072,6 +4103,7 @@ class SanitationHouseholdsPage extends StatelessWidget {
                 ].join(' - '),
                 trailing: householdStatusLabel(item.status),
                 statusColor: householdStatusColor(item.status),
+                statusBackground: householdStatusBackground(item.status), statusBorder: householdStatusBorder(item.status),
               ),
             ),
           ),
@@ -5137,6 +5169,8 @@ class SimpleInfoCard extends StatelessWidget {
     required this.subtitle,
     required this.trailing,
     this.statusColor,
+    this.statusBackground,
+    this.statusBorder,
   });
 
   final IconData icon;
@@ -5144,6 +5178,10 @@ class SimpleInfoCard extends StatelessWidget {
   final String subtitle;
   final String trailing;
   final Color? statusColor;
+  /// Exact chip background; without it a light tint of [statusColor].
+  final Color? statusBackground;
+  /// Optional 1 px chip border (the web status pill has one).
+  final Color? statusBorder;
 
   @override
   Widget build(BuildContext context) {
@@ -5162,7 +5200,8 @@ class SimpleInfoCard extends StatelessWidget {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
               decoration: BoxDecoration(
-                color: statusColor!.withValues(alpha: 0.12),
+                color: statusBackground ?? statusColor!.withValues(alpha: 0.12),
+                border: statusBorder == null ? null : Border.all(color: statusBorder!),
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Text(trailing, style: TextStyle(color: statusColor, fontWeight: FontWeight.w700)),

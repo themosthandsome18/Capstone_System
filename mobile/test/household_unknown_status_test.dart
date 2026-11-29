@@ -17,16 +17,18 @@ void main() {
       final receipt = MobileHouseholdSurveyReceipt.fromResponse(data, head: 'Synthetic', barangay: 'Alitap', waterSource: 'Other', toiletType: 'none');
       expect(item.status, expected);
       expect(receipt.status, expected);
-      expect(householdStatusLabel(item.status), expected.isEmpty ? 'Unknown' : {'good_standing':'Good Standing','violation':'Violation','for_completion':'For Completion'}[expected]);
+      expect(householdStatusLabel(item.status), expected.isEmpty ? 'Unknown status' : {'good_standing':'Good Standing','violation':'Needs Assistance','for_completion':'For Compliance'}[expected]);
     });
     testWidgets('household list renders $value with truthful label and colour', (tester) async {
       await tester.pumpWidget(MaterialApp(home: Scaffold(body: SanitationHouseholdsPage(
         householdRecords: [HouseholdSanitationItem.fromJson({'household_head':'Synthetic',...payload(value)})],
         onOpenHouseholdSurvey: () {}, onRefresh: () async {}, refreshing: false))));
       final card = tester.widget<SimpleInfoCard>(find.byType(SimpleInfoCard));
-      expect(card.trailing, expected.isEmpty ? 'Unknown' : {'good_standing':'Good Standing','violation':'Violation','for_completion':'For Completion'}[expected]);
-      expect(card.statusColor, expected.isEmpty ? AppColors.muted : sanitationStatusColor(expected));
-      expect(find.text(expected.isEmpty ? 'Unknown' : householdStatusLabel(expected)), findsOneWidget);
+      expect(card.trailing, expected.isEmpty ? 'Unknown status' : {'good_standing':'Good Standing','violation':'Needs Assistance','for_completion':'For Compliance'}[expected]);
+      // Same colours as the web status pill; unknown values get the neutral slate, never a guess.
+      expect(card.statusColor, expected.isEmpty ? const Color(0xFF475569) : householdStatusColor(expected));
+      expect(card.statusBackground, householdStatusBackground(expected));
+      expect(find.text(expected.isEmpty ? 'Unknown status' : householdStatusLabel(expected)), findsOneWidget);
     });
   }
 }
