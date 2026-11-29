@@ -20,7 +20,10 @@ from django.utils import timezone
 
 from api.models import (
     PERMIT_STATUS_SUSPENDED,
+    SANITARY_INSPECTION_RESULT_CHOICES,
+    SANITARY_STATUS_VIOLATION,
     SanitaryEstablishment,
+    SanitaryInspection,
 )
 
 logger = logging.getLogger(__name__)
@@ -41,6 +44,11 @@ NOT_CONFIGURED_MESSAGE = (
 RENEWAL_NOTICE_DAYS = 60
 REQUIREMENTS_NOT_INSPECTED = "No finalized inspection recorded yet."
 REQUIREMENTS_NOT_CONFIGURED = "No requirements set yet"
+# Owner-facing labels of an inspection result. Stored "violation" reads "Non-Compliant".
+INSPECTION_RESULT_LABELS = {
+    **dict(SANITARY_INSPECTION_RESULT_CHOICES),
+    SANITARY_STATUS_VIOLATION: "Non-Compliant",
+}
 
 
 ENCRYPTION_NOT_CONFIGURED_MESSAGE = (
@@ -182,7 +190,7 @@ def owner_status_payload(establishment, today):
             "Please renew at the Sanitary Office."
         )
 
-    requirements, requirements_note = owner_requirements_checklist(establishment)
+    requirements, requirements_note, inspection_result = owner_requirements_checklist(establishment)
 
     return {
         "business_name": establishment.business_name,
@@ -207,25 +215,37 @@ def owner_status_payload(establishment, today):
         ),
         "requirements": requirements,
         "requirements_note": requirements_note,
+        "inspection_result": inspection_result,
     }
 
 
 def owner_requirements_checklist(establishment):
     """Public projection only: legacy `submitted` now means inspected compliance.
 
-    No finalized inspection is neutral, not a failed inspection. Keep internal
-    IDs, provenance and all private evidence out of this public response.
+    `submitted` is null for anything the current finalized inspection did not
+    observe: every item when there is none, and a requirement added or renamed
+    after it. Not observed is neutral, not a failed inspection. The result is
+    that same inspection's server-computed status, never the permit. Keep
+    internal IDs, provenance and all private evidence out of this response.
     """
     # Local import avoids coupling tracking-code startup checks to serializers.
     from .sanitation import build_requirement_state
 
     state = build_requirement_state(establishment)
     inspected = state["base_inspection_id"] is not None
-    items = [{"name": row["name"], "submitted": row["is_complied"] if inspected else None}
+    items = [{"name": row["name"],
+              "submitted": row["is_complied"] if inspected and row["from_base"] else None}
              for row in state["requirements"]]
     note = (REQUIREMENTS_NOT_CONFIGURED if state["zero_requirements"] else
             REQUIREMENTS_NOT_INSPECTED if not inspected else None)
-    return items, note
+    result = None
+    if inspected:
+        # The same inspection the checklist came from (finalized rows are immutable).
+        status, day = SanitaryInspection.objects.filter(pk=state["base_inspection_id"]).values_list(
+            "status_after_inspection", "inspection_date").get()
+        result = {"code": status, "label": INSPECTION_RESULT_LABELS.get(status, status),
+                  "inspection_date": day.isoformat()}
+    return items, note, result
 
 
 def issue_tracking_code(establishment_id, user, require_encryption=False):

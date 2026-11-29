@@ -22,7 +22,8 @@ CODE = 'MBN-7KQ4-XP2M'
 PUBLIC = '/api/mobile/sanitation/establishment-status/'
 KEYS = {'business_name', 'business_type', 'barangay', 'permit_number', 'permit_status',
         'permit_status_label', 'permit_expiry_date', 'days_left', 'is_expired',
-        'renewal_notice', 'expired_notice', 'suspended_notice', 'requirements', 'requirements_note'}
+        'renewal_notice', 'expired_notice', 'suspended_notice', 'requirements', 'requirements_note',
+        'inspection_result'}
 NEUTRAL = 'No finalized inspection recorded yet.'
 
 
@@ -71,7 +72,7 @@ class Fixture:
     def expected(self):
         state = build_requirement_state(self.record)
         return [{'name': item['name'], 'submitted': item['is_complied']
-                 if state['base_inspection_id'] is not None else None}
+                 if state['base_inspection_id'] is not None and item['from_base'] else None}
                 for item in state['requirements']]
 
 
@@ -134,7 +135,7 @@ class OwnerRequirementStateTests(Fixture, TestCase):
             names=[' Requirement A ', 'Requirement A', 'requirement a', 'Two spaces', 'Requirement B', 'Retired'])
         self.renewal(['Retired paperwork'])
         self.assertEqual(self.public()['requirements'], self.expected())
-        self.assertEqual([r['submitted'] for r in self.public()['requirements']], [True, True, False, True, False])
+        self.assertEqual([r['submitted'] for r in self.public()['requirements']], [True, True, False, True, None])
 
     def test_public_fields_only_and_lookup_never_mutates_records(self):
         self.inspection()

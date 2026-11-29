@@ -11868,6 +11868,7 @@ class EstablishmentStatusTests(TestCase):
         "suspended_notice",
         "requirements",
         "requirements_note",
+        "inspection_result",
     }
     NOT_FOUND = "Tracking code not found. Check the code on your Owner's Slip."
 
