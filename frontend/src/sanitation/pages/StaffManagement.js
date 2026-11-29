@@ -131,6 +131,43 @@ function formatDisplayDate(dateString) {
   }
 }
 
+// "Sanitation head" is not a stored type: it is an office account the admin marked
+// as head. Only admins get it in the dropdown; it is sent as office + is_sanitation_head.
+const HEAD_CHOICE = "head";
+const HEAD_OPTION = { value: HEAD_CHOICE, label: "Sanitation head" };
+
+function typeChoice(staff) {
+  return staff.is_sanitation_head ? HEAD_CHOICE : staff.sanitation_account_type || "";
+}
+
+function choiceValues(choice) {
+  return choice === HEAD_CHOICE ? { type: "office", head: true } : { type: choice, head: false };
+}
+
+function accountBadge(staff) {
+  if (staff.is_sanitation_head) return { kind: "head", label: "Sanitation head", background: "#ede9fe", color: "#6d28d9" };
+  if (staff.sanitation_account_type === "office") return { kind: "office", label: staff.sanitation_account_type_label || "Sanitation Office", background: "#dbeafe", color: "#1d4ed8" };
+  if (staff.sanitation_account_type) return { kind: "field", label: staff.sanitation_account_type_label || staff.sanitation_account_type, background: "#ccfbf1", color: "#0f766e" };
+  return { kind: "unclassified", label: "Unclassified", background: "#f1f5f9", color: "#475569" };
+}
+
+function AccountBadge({ staff }) {
+  const badge = accountBadge(staff);
+  return (
+    <span
+      data-testid={`account-badge-${staff.id}`}
+      data-kind={badge.kind}
+      title={badge.label}
+      // One line: a label that still does not fit is cut with an ellipsis; the title shows it in full.
+      style={{ display: "inline-block", maxWidth: "180px", boxSizing: "border-box", marginTop: "3px", padding: "2px 8px",
+        borderRadius: "10px", fontSize: "11px", fontWeight: "700", whiteSpace: "nowrap", overflow: "hidden",
+        textOverflow: "ellipsis", verticalAlign: "top", background: badge.background, color: badge.color }}
+    >
+      {badge.label}
+    </span>
+  );
+}
+
 const initialForm = {
   first_name: "",
   last_name: "",
@@ -181,8 +218,18 @@ export default function StaffManagement() {
   useEffect(() => () => clearTimeout(passwordPauseTimer.current), []);
 
   const canCreate = Boolean(access?.can_create);
-  const accountTypes = useMemo(() => access?.account_types || [], [access]);
+  const canAssignHead = Boolean(access?.can_assign_head);
+  // Admins also get "Sanitation head", right after Sanitation Office.
+  const accountTypes = useMemo(() => {
+    const types = access?.account_types || [];
+    if (!access?.can_assign_head) return types;
+    const officeAt = types.findIndex((type) => type.value === "office");
+    return officeAt < 0 ? [...types, HEAD_OPTION] : [...types.slice(0, officeAt + 1), HEAD_OPTION, ...types.slice(officeAt + 1)];
+  }, [access]);
   const isManager = access?.access === "manager";
+  const isHead = access?.access === "head";
+  // Heads and office managers must choose a type when creating an account.
+  const mustChooseType = isManager || isHead;
 
   async function loadStaff() {
     setLoading(true);
@@ -214,7 +261,7 @@ export default function StaffManagement() {
       first_name: staffMember.first_name || "",
       last_name: staffMember.last_name || "",
       email: staffMember.email || "",
-      sanitation_account_type: staffMember.sanitation_account_type || "",
+      sanitation_account_type: typeChoice(staffMember),
     });
     setEditError("");
   }
@@ -234,8 +281,13 @@ export default function StaffManagement() {
     for (const field of ["first_name", "last_name", "email"]) {
       if (editForm[field].trim() !== (editTarget[field] || "")) changes[field] = editForm[field].trim();
     }
-    if (editForm.sanitation_account_type !== (editTarget.sanitation_account_type || "")) {
-      changes.sanitation_account_type = editForm.sanitation_account_type;
+    const chosen = choiceValues(editForm.sanitation_account_type);
+    if (chosen.type !== (editTarget.sanitation_account_type || "")) {
+      changes.sanitation_account_type = chosen.type;
+    }
+    // Only an admin may make or remove a head; nobody else ever sends the flag.
+    if (canAssignHead && chosen.head !== Boolean(editTarget.is_sanitation_head)) {
+      changes.is_sanitation_head = chosen.head;
     }
     if (Object.keys(changes).length === 0) {
       closeEdit();
@@ -391,7 +443,7 @@ export default function StaffManagement() {
       return;
     }
     // Password strength is checked by the server's configured validators.
-    if (isManager && !form.sanitation_account_type) {
+    if (mustChooseType && !form.sanitation_account_type) {
       setFormError("Choose the account type for this account.");
       return;
     }
@@ -400,13 +452,15 @@ export default function StaffManagement() {
     setFormError("");
 
     try {
+      const chosen = choiceValues(form.sanitation_account_type);
       await createSanitaryStaff({
         first_name: firstName,
         last_name: lastName,
         username,
         email,
         password,
-        sanitation_account_type: form.sanitation_account_type,
+        sanitation_account_type: chosen.type,
+        ...(canAssignHead && chosen.head ? { is_sanitation_head: true } : {}),
       });
 
       setSuccessNotice(`Inspector account @${username} created successfully.`);
@@ -842,7 +896,7 @@ export default function StaffManagement() {
                           >
                             {initials}
                           </div>
-                          <div>
+                          <div style={{ minWidth: 0 }}>
                             <button
                               type="button"
                               aria-label={`Open account ${accountName(staff)}`}
@@ -859,11 +913,7 @@ export default function StaffManagement() {
                                 {accountName(staff)}
                               </strong>
                             </button>
-                            <span style={{ fontSize: "12px", color: "#64748b" }}>
-                              {staff.sanitation_account_type_label && staff.sanitation_account_type
-                                ? staff.sanitation_account_type_label
-                                : "Sanitary Inspector"}
-                            </span>
+                            <AccountBadge staff={staff} />
                           </div>
                         </div>
                       </td>
@@ -1173,7 +1223,7 @@ export default function StaffManagement() {
               {/* Account type: managers create field accounts only */}
               <div style={{ marginBottom: "14px" }}>
                 <label htmlFor="staff-create-type" style={labelStyle}>
-                  Account type {isManager ? <span style={{ color: "#dc2626" }}>*</span> : null}
+                  Account type {mustChooseType ? <span style={{ color: "#dc2626" }}>*</span> : null}
                 </label>
                 <select
                   id="staff-create-type"
@@ -1182,6 +1232,7 @@ export default function StaffManagement() {
                   style={inputStyle}
                 >
                   {isManager ? <option value="">Choose a field account type</option> : null}
+                  {isHead ? <option value="">Choose an account type</option> : null}
                   {accountTypes.map((type) => (
                     <option key={type.value || "unclassified"} value={type.value}>{type.label}</option>
                   ))}
@@ -1401,7 +1452,7 @@ export default function StaffManagement() {
               <dt style={{ fontWeight: "700", color: "#475569" }}>Name</dt><dd style={{ margin: 0 }}>{accountName(detailTarget)}</dd>
               <dt style={{ fontWeight: "700", color: "#475569" }}>Username</dt><dd style={{ margin: 0 }}>@{detailTarget.username}</dd>
               <dt style={{ fontWeight: "700", color: "#475569" }}>Email</dt><dd style={{ margin: 0 }}>{detailTarget.email || "No email recorded"}</dd>
-              <dt style={{ fontWeight: "700", color: "#475569" }}>Account type</dt><dd style={{ margin: 0 }}>{detailTarget.sanitation_account_type_label || "Unclassified"}</dd>
+              <dt style={{ fontWeight: "700", color: "#475569" }}>Account type</dt><dd style={{ margin: 0 }}>{accountBadge(detailTarget).label}</dd>
               <dt style={{ fontWeight: "700", color: "#475569" }}>Status</dt><dd style={{ margin: 0 }}>{detailTarget.is_active ? "Active" : "Inactive"}</dd>
               <dt style={{ fontWeight: "700", color: "#475569" }}>Date joined</dt><dd style={{ margin: 0 }}>{formatDisplayDate(detailTarget.date_joined)}</dd>
               <dt style={{ fontWeight: "700", color: "#475569" }}>Last login</dt><dd style={{ margin: 0 }}>{detailTarget.last_login ? formatDisplayDate(detailTarget.last_login) : "Never"}</dd>
