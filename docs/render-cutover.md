@@ -48,6 +48,15 @@ Use only designated authorized existing accounts for separately approved accepta
 Open forwards the normal app; it does not change authorization, tokens or throttles.
 The gate protects HTTP only: stop all separate cleanup/ORM/import/SQL writers.
 
+## Application environment variables (names and meaning only)
+
+- `PORTAL_REQUIREMENT_NOTES_FROM`: an ISO 8601 datetime WITH a timezone (for example the
+  release moment). The Establishment Portal shows a requirement's inspection note only when
+  the current finalized inspection was finalized at or after this moment; inspections without
+  a recorded finalization time never qualify. Unset, empty or invalid: the portal shows no
+  notes at all (fail-safe; the value is never logged). Staff web and the staff app always show
+  all notes. No migration; changing it needs no cutover, only the normal environment update.
+
 ## Exact migration guard and limits
 
 Baseline0078 must be recorded. Pending operations must be exactly a forward suffix

@@ -5,6 +5,7 @@ Note types: per-requirement ``notes`` (checklist row), ``findings`` ("General Fi
 and ``remarks`` ("Follow-up Instructions"). Real loopback HTTP; synthetic data only.
 """
 import json
+from datetime import timedelta, timezone as dt_timezone
 from urllib.error import HTTPError
 from urllib.request import ProxyHandler, Request, build_opener
 
@@ -24,10 +25,11 @@ REMARKS = ' Follow-up: return in 7 days\r\nBring the permit.  '
 NOTE_A = '  Note for A\n  second line  '
 NOTE_B = ''
 OLD_ITEM_KEYS = {'name', 'submitted'}
+# Portal notes show only for inspections finalized at or after this moment (owner decision).
+LONG_AGO = '2000-01-01T00:00:00+08:00'
 
 
-@override_settings(USE_SEED_DATA=False, TRACKING_CODE_KEY=KEY)
-class InspectionNotesHTTPTests(Fixture, LiveServerTestCase):
+class NotesHTTP(Fixture):
     host = '127.0.0.1'
 
     def setUp(self):
@@ -87,6 +89,10 @@ class InspectionNotesHTTPTests(Fixture, LiveServerTestCase):
         self.assertEqual(status_code, 200, body)
         return body
 
+
+
+@override_settings(USE_SEED_DATA=False, TRACKING_CODE_KEY=KEY, PORTAL_REQUIREMENT_NOTES_FROM=LONG_AGO)
+class InspectionNotesHTTPTests(NotesHTTP, LiveServerTestCase):
     # -- web <-> mobile --------------------------------------------------------------------------
 
     def test_web_entry_reaches_the_staff_mobile_reads_exactly(self):
@@ -155,4 +161,79 @@ class InspectionNotesHTTPTests(Fixture, LiveServerTestCase):
             # Additive only: the old keys keep their names and types.
             self.assertEqual(set(item), OLD_ITEM_KEYS | {'note'})
             self.assertIsInstance(item['name'], str)
+            self.assertIn(item['submitted'], (True, False, None))
+
+
+@override_settings(USE_SEED_DATA=False, TRACKING_CODE_KEY=KEY)
+class PortalNotesCutoffHTTPTests(NotesHTTP, LiveServerTestCase):
+    """PORTAL_REQUIREMENT_NOTES_FROM: notes reach the portal only for inspections finalized at or
+    after it. Unset, empty or invalid hides every note. Staff reads are never affected."""
+
+    def notes(self):
+        return [item['note'] for item in self.portal()['requirements']]
+
+    def finalized(self, **kwargs):
+        _draft, final = self.draft_then_finalize(WEB, **kwargs)
+        return SanitaryInspection.objects.get(pk=final['id'])
+
+    def staff_sees_everything(self, pk):
+        status_code, row = self.request(f'{WEB}{pk}/', method='GET')
+        self.assertEqual(status_code, 200)
+        self.assert_exact(row)
+
+    def test_unset_hides_every_note_but_staff_still_see_them(self):
+        inspection = self.finalized()
+        self.assertEqual(self.notes(), [None, None])
+        self.staff_sees_everything(inspection.pk)
+
+    def test_empty_or_invalid_hides_every_note(self):
+        inspection = self.finalized()
+        for value in ('', '   ', 'not-a-date', '2026-13-40T00:00:00+08:00',
+                      '2026-11-29T10:00:00',  # no timezone: refused, not guessed
+                      '2026-11-29'):
+            with self.subTest(value=value), self.settings(PORTAL_REQUIREMENT_NOTES_FROM=value):
+                self.assertEqual(self.notes(), [None, None])
+        self.staff_sees_everything(inspection.pk)
+
+    def test_an_invalid_value_is_logged_without_the_value(self):
+        self.finalized()
+        secret_like = 'SENTINEL-not-a-date-2026'
+        with self.settings(PORTAL_REQUIREMENT_NOTES_FROM=secret_like),                 self.assertLogs('api.services.tracking_codes', 'WARNING') as logs:
+            self.assertEqual(self.notes(), [None, None])
+        self.assertTrue(logs.output)
+        self.assertFalse(any(secret_like in line for line in logs.output))
+
+    def test_finalized_before_the_cutoff_shows_no_note(self):
+        inspection = self.finalized()
+        later = (inspection.finalized_at + timedelta(seconds=1)).isoformat()
+        with self.settings(PORTAL_REQUIREMENT_NOTES_FROM=later):
+            self.assertEqual(self.notes(), [None, None])
+        self.staff_sees_everything(inspection.pk)
+
+    def test_finalized_at_or_after_the_cutoff_shows_the_note(self):
+        inspection = self.finalized()
+        for cutoff in (inspection.finalized_at, inspection.finalized_at - timedelta(days=1)):
+            with self.subTest(cutoff=cutoff), self.settings(PORTAL_REQUIREMENT_NOTES_FROM=cutoff.isoformat()):
+                self.assertEqual(self.notes(), [NOTE_A, None])
+        # Another timezone notation of the same moment counts the same.
+        utc = inspection.finalized_at.astimezone(dt_timezone.utc).isoformat().replace('+00:00', 'Z')
+        with self.settings(PORTAL_REQUIREMENT_NOTES_FROM=utc):
+            self.assertEqual(self.notes(), [NOTE_A, None])
+
+    def test_legacy_inspection_without_finalized_at_shows_no_note(self):
+        inspection = self.finalized()
+        SanitaryInspection.objects.filter(pk=inspection.pk).update(finalized_at=None)
+        with self.settings(PORTAL_REQUIREMENT_NOTES_FROM=LONG_AGO):
+            self.assertEqual(self.notes(), [None, None])
+        self.staff_sees_everything(inspection.pk)
+
+    def test_findings_and_follow_up_never_reach_the_portal_and_shape_is_unchanged(self):
+        self.finalized()
+        with self.settings(PORTAL_REQUIREMENT_NOTES_FROM=LONG_AGO):
+            body = self.portal()
+        text = json.dumps(body)
+        for private in ('General finding', 'Follow-up: return', 'Bring the permit', 'Nora'):
+            self.assertNotIn(private, text)
+        for item in body['requirements']:
+            self.assertEqual(set(item), OLD_ITEM_KEYS | {'note'})
             self.assertIn(item['submitted'], (True, False, None))

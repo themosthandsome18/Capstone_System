@@ -12,6 +12,7 @@ import hmac
 import logging
 import re
 import secrets
+from datetime import datetime
 
 from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 from django.conf import settings
@@ -219,6 +220,27 @@ def owner_status_payload(establishment, today):
     }
 
 
+def portal_requirement_notes_from():
+    """The moment from which requirement notes may reach the portal, or None.
+
+    Read from the PORTAL_REQUIREMENT_NOTES_FROM setting: an ISO 8601 datetime WITH a
+    timezone. Unset, empty, unreadable or without a timezone gives None, and the
+    portal then shows no note at all (fail-safe). The value itself is never logged.
+    """
+    raw = getattr(settings, "PORTAL_REQUIREMENT_NOTES_FROM", "")
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    try:
+        moment = datetime.fromisoformat(raw.strip())
+    except ValueError:
+        moment = None
+    if moment is None or moment.tzinfo is None or moment.utcoffset() is None:
+        logger.warning("PORTAL_REQUIREMENT_NOTES_FROM is not an ISO 8601 datetime with a timezone; "
+                       "requirement notes are hidden from the portal.")
+        return None
+    return moment
+
+
 def owner_requirements_checklist(establishment):
     """Public projection only: legacy `submitted` now means inspected compliance.
 
@@ -229,7 +251,9 @@ def owner_requirements_checklist(establishment):
 
     `note` (additive; older apps ignore it) is that inspection's per-requirement
     note, exact text, or null when not observed or empty. Owner decision: these
-    notes are shown to the owner. General findings, follow-up instructions,
+    notes are shown to the owner, but only for an inspection finalized at or after
+    PORTAL_REQUIREMENT_NOTES_FROM (legacy rows without finalized_at never qualify;
+    unset or invalid setting: no notes). Staff endpoints are unaffected. General findings, follow-up instructions,
     inspector, photos, internal IDs and provenance never leave the server here.
     """
     # Local import avoids coupling tracking-code startup checks to serializers.
@@ -237,17 +261,21 @@ def owner_requirements_checklist(establishment):
 
     state = build_requirement_state(establishment, include_notes=True)
     inspected = state["base_inspection_id"] is not None
+    finalized_at = None
+    if inspected:
+        status, day, finalized_at = SanitaryInspection.objects.filter(pk=state["base_inspection_id"]).values_list(
+            "status_after_inspection", "inspection_date", "finalized_at").get()
+    notes_from = portal_requirement_notes_from()
+    show_notes = notes_from is not None and finalized_at is not None and finalized_at >= notes_from
     items = [{"name": row["name"],
               "submitted": row["is_complied"] if inspected and row["from_base"] else None,
-              "note": row["note"] if inspected and row["from_base"] else None}
+              "note": row["note"] if show_notes and row["from_base"] else None}
              for row in state["requirements"]]
     note = (REQUIREMENTS_NOT_CONFIGURED if state["zero_requirements"] else
             REQUIREMENTS_NOT_INSPECTED if not inspected else None)
     result = None
     if inspected:
         # The same inspection the checklist came from (finalized rows are immutable).
-        status, day = SanitaryInspection.objects.filter(pk=state["base_inspection_id"]).values_list(
-            "status_after_inspection", "inspection_date").get()
         result = {"code": status, "label": INSPECTION_RESULT_LABELS.get(status, status),
                   "inspection_date": day.isoformat()}
     return items, note, result

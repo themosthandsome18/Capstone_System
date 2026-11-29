@@ -78,10 +78,12 @@ class Fixture:
         return response.json()
 
     def expected(self):
-        state = build_requirement_state(self.record, include_notes=True)
+        state = build_requirement_state(self.record)
         observed = state['base_inspection_id'] is not None
+        # PORTAL_REQUIREMENT_NOTES_FROM is unset here, so the portal shows no notes
+        # (the cutoff rules are covered in api.test_inspection_notes_visibility).
         return [{'name': item['name'], 'submitted': item['is_complied'] if observed and item['from_base'] else None,
-                 'note': item['note'] if observed and item['from_base'] else None}
+                 'note': None}
                 for item in state['requirements']]
 
 
@@ -221,10 +223,8 @@ class OwnerRequirementHTTPTests(Fixture, LiveServerTestCase):
         # The staff endpoint carries no notes; compare the shared state, then the notes separately.
         public = self.lookup()['requirements']
         self.assertEqual([{'name': item['name'], 'submitted': item['submitted']} for item in public], expected)
-        state = build_requirement_state(self.record, include_notes=True)
-        observed = state['base_inspection_id'] is not None
-        self.assertEqual([item['note'] for item in public],
-                         [row['note'] if observed and row['from_base'] else None for row in state['requirements']])
+        # PORTAL_REQUIREMENT_NOTES_FROM is unset here: no note reaches the portal.
+        self.assertTrue(all(item['note'] is None for item in public))
 
     def test_neutral_draft_and_renewal_then_actual_finalization_and_reload(self):
         permit_before = {k: v for k, v in SanitaryEstablishment.objects.values().get(pk=self.record.pk).items()

@@ -75,6 +75,11 @@ TRACKING_CODE_KEY = config("TRACKING_CODE_KEY", default="").strip()
 # portal lookup (which uses the hash) keeps working.
 TRACKING_CODE_ENCRYPTION_KEY = config("TRACKING_CODE_ENCRYPTION_KEY", default="").strip()
 
+# Establishment Portal: per-requirement inspection notes are shown to owners only for
+# inspections finalized at or after this moment (ISO 8601 datetime WITH a timezone).
+# Unset, empty or invalid: the portal shows no notes. Staff views always show all notes.
+PORTAL_REQUIREMENT_NOTES_FROM = config("PORTAL_REQUIREMENT_NOTES_FROM", default="").strip()
+
 DEBUG = bool_config("DEBUG", default=False)
 
 USE_SEED_DATA = bool_config("USE_SEED_DATA", default=False)

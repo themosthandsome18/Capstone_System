@@ -32,6 +32,17 @@ must never get permissions; sanitation accounts hold no auth/admin permissions (
 (SQLite+admin: `backend.settings_inspection_write_safety_test --unit`; PostgreSQL race: `backend.settings_owner_throttle_test
 api.test_sanitation_head.HeadDemotionRacePostgresTests`).
 
+## Inspection notes visibility (2026-11-29)
+
+Three note types: per-requirement `SanitaryInspectionChecklistItem.notes`, `SanitaryInspection.findings` ("General
+Findings") and `SanitaryInspection.remarks` ("Follow-up Instructions"). Staff web and the staff app show all three wherever
+inspections are viewed. The Establishment Portal (`POST /api/mobile/sanitation/establishment-status/`) carries only the
+per-requirement note, as an additive `note` on each checklist item (exact text or null), and only when the current
+finalized inspection's `finalized_at` is not null and is at or after the environment variable
+`PORTAL_REQUIREMENT_NOTES_FROM` (ISO 8601 datetime with timezone). Unset, empty or invalid: every portal note is null
+(nothing sensitive logged). Findings and follow-up instructions never reach the portal. The staff requirement-state
+endpoint carries no notes. Tests: `api.test_inspection_notes_visibility` (isolated checklist runner, real HTTP).
+
 # Running the tests
 
 ## Backend (from `backend/`)
