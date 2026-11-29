@@ -162,3 +162,19 @@ through ADB only when necessary. Source/tests, static native checks and a succes
 build do not constitute physical-device acceptance. Do not mark the release fully
 accepted until the owner confirms the results. Never create/finalize production
 inspection records for test purposes.
+
+## Release 1.2.6+16: Establishment Portal checklist and result (2026-11-29)
+
+Source cd7be1e (Flutter portal; backend a033cd6 adds `inspection_result`). Same procedure as 1.2.5+15: fresh
+committed export, validated lock snapshot, `flutter pub get --offline --enforce-lockfile`, then
+`flutter build apk --release --no-pub --flavor sanitation -t lib/main_sanitation.dart --build-name=1.2.6
+--build-number=16 --dart-define=APP_MODULE=sanitation --dart-define=API_BASE_URL=https://capstone-backend-stzr.onrender.com/api`.
+
+- Lock SHA-256 and 122 resolved package paths unchanged; 11 generated plugins; 11 compiled registry calls.
+- APK: package `com.mauban.sanitation`, versionName 1.2.6, versionCode 16, 81,669,720 bytes,
+  SHA-256 `abd88746883904ef579c46ac5d8ce915425c42e692188fcf6fcc08fbcf8d2db2`, certificate SHA-256
+  `98214ff2f499cbb6bd5f18938e6a50dac789a26143dd3ca39011e8e44c01c86b` (existing debug signer, unchanged).
+- Native verifier PASS; verifier regressions 8/8; defective 1.2.2+12 and 1.2.3+13 still rejected.
+- Saved as `Sanitation App.apk` in `Capstone_Release_Backups/portal-1.2.6+16-cd7be1e-abd88746` with its receipt.
+- Owner installs through Google Drive; no agent ADB installation. Physical-device acceptance is PENDING.
+  Deploy backend a033cd6 for the result card to appear (without it the card is hidden).

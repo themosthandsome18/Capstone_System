@@ -2498,3 +2498,9 @@ Browser screenshots/receipt and isolated build evidence: Windows Temp capstone-b
 - Tests: new `sanitation_owner_portal_result_test.dart` (21) and `sanitation_owner_result_parsing_test.dart` (2). RED: 13 of 16 widget tests failed and the parsing file did not compile; the code-field test then failed at 2x (height 52, then 6 px scrolled out of view) while the 1.0x control passed. GREEN: affected portal suites 171/171; `flutter analyze` on changed files: no issues. Existing test edits: "Not Complied" -> "Not complied" in `sanitation_owner_portal_test.dart` (3 lines) and `sanitation_public_owner_view_test.dart` (1 line).
 - Full Flutter suite: 2055 passed, only the 3 known baseline failures (`sanitation_preview_test` production web staff sign-in; two in `sanitation_requirements_verification_ui_test`), reproduced on an unchanged HEAD export.
 - Screenshots (real Roboto, outside the repo): Windows Temp scratchpad `flutter_shots/` (For Completion mixed, Good Standing, Non-Compliant, never inspected, 360 px, 2x text at 360 px).
+
+## Sanitation APK 1.2.6+16 built (2026-11-29)
+
+- From cd7be1e by the documented procedure (see docs/mobile-release-plan.md "Release 1.2.6+16"). APK: `com.mauban.sanitation`, 1.2.6 / 16 (read from the APK), 81,669,720 bytes, SHA-256 `abd88746883904ef579c46ac5d8ce915425c42e692188fcf6fcc08fbcf8d2db2`, existing debug certificate `98214ff2…c86b`. Lock and 122 package paths unchanged, 11 generated plugins and 11 compiled registry calls, native verifier PASS, 8/8 verifier tests.
+- Saved in `C:\Users\THINKPAD T480S\Capstone_Release_Backups\portal-1.2.6+16-cd7be1e-abd88746\Sanitation App.apk` with RELEASE-REVIEW.md and verification-receipt.json.
+- Not installed (owner installs via Google Drive), no ADB, no Render deployment. Owner physical-device acceptance pending; the result card needs backend a033cd6 deployed.
