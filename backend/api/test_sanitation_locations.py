@@ -194,7 +194,7 @@ class SanitationLocationHTTPTests(LiveServerTestCase):
             for changes in ({"sitio_reference": self.other_sitio.pk},
                             {"sitio_reference": self.inactive.pk},
                             {"sitio_reference": self.sitio.pk, "sitio": "Wrong text"},
-                            {"barangay": self.other_barangay.name}, {"sitio_reference": 999999}):
+                            {"sitio_reference": 999999}):
                 with self.subTest(path=path, changes=changes):
                     before = self.snapshot()
                     code, _ = self.request(detail, changes, method="PATCH")

@@ -93,6 +93,12 @@ class SanitationLocationSerializer(serializers.ModelSerializer):
         barangay = attrs.get("barangay", getattr(instance, "barangay", ""))
         old_text = getattr(instance, "sitio", "")
         old_reference = getattr(instance, "sitio_reference_id", None)
+        if (instance is not None and barangay != getattr(instance, "barangay", "")
+                and "sitio" not in attrs and "sitio_reference" not in attrs):
+            # Sitio is no longer asked (finding #5). The stored Sitio belongs to the old
+            # Barangay, so a Barangay change that does not provide one clears it (text and
+            # list link). A request that does send a Sitio is validated as before.
+            return {"sitio_reference": None, "sitio": "", "sitio_source": "unknown"}
         if "sitio_reference" in attrs and attrs["sitio_reference"] is not None:
             references = Sitio.objects.select_related("barangay")
             if lock:
