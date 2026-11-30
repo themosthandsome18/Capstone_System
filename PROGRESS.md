@@ -2635,4 +2635,9 @@ Browser screenshots/receipt and isolated build evidence: Windows Temp capstone-b
 
 - `SanitaryGISMap.js`: both tile layers (street `lyrs=m`, satellite `lyrs=y`) now use `https://mt0.google.com/vt/...` (same host and parameters), so the HTTPS site loads them without mixed content. Closes the W1 follow-up above.
 - Test: `archive.pages.test.js` "GIS map tiles are requested over https (street and satellite)": RED on the http URLs, GREEN after. GIS suites (archive pages, SanitaryGISMap, layout) 164/164; production build PASS (existing GIS warning).
-- Follow-up (Tourism, not changed): `src/tourism/components/maps/MaubanDestinationMap.js` (lines 19, 24) and `src/tourism/pages/DestinationManagement.js` (line 1307) still use `http://mt0.google.com/vt/...`.
+- Follow-up (Tourism; DONE 2026-12-01, see below): `src/tourism/components/maps/MaubanDestinationMap.js` (lines 19, 24) and `src/tourism/pages/DestinationManagement.js` (line 1307) still use `http://mt0.google.com/vt/...`.
+
+## Tourism map tiles over https (2026-12-01; owner-approved, Tourism module)
+
+- `MaubanDestinationMap.js` (street and satellite layers) and the Destination Management mini-map (`DestinationManagement.js`) now request `https://mt0.google.com/vt/...` (same host and parameters). Nothing else in Tourism changed. No http tile URL remains in the production build.
+- Tests: `MaubanDestinationMap.test.js` layer assertions now expect https (adjusted); new `DestinationManagement.tileHttps.test.js` (2, source-level: the mini-map only renders deep inside a resort's detail flow). RED 3 failing on http, GREEN after. Tourism suites: 1993/1995; the 2 failures are the known flaky `BookingManagement.instant` under full-suite load (that file passes alone 15/15 both with and without this change, and it does not use the map components). Production build PASS (existing GIS warning).

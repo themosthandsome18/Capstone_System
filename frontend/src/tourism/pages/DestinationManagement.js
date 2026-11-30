@@ -1304,7 +1304,7 @@ function DestinationManagement({ initialTab }) {
                       style={{ height: "190px", width: "100%" }}
                     >
                       <TileLayer
-                        url="http://mt0.google.com/vt/lyrs=m&hl=en&x={x}&y={y}&z={z}"
+                        url="https://mt0.google.com/vt/lyrs=m&hl=en&x={x}&y={y}&z={z}"
                         attribution='&copy; <a href="https://maps.google.com">Google Maps</a>'
                       />
                       <Marker

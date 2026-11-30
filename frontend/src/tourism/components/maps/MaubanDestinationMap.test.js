@@ -176,11 +176,11 @@ describe("pressing a pin", () => {
 describe("nothing else about the map changed", () => {
   it("the tile is the same Google street tile, and the satellite one on the satellite layer", () => {
     const { unmount } = renderMap();
-    expect(screen.getByTestId("tile").dataset.url).toBe("http://mt0.google.com/vt/lyrs=m&hl=en&x={x}&y={y}&z={z}");
+    expect(screen.getByTestId("tile").dataset.url).toBe("https://mt0.google.com/vt/lyrs=m&hl=en&x={x}&y={y}&z={z}");
     unmount();
 
     renderMap({ mapLayer: "satellite" });
-    expect(screen.getByTestId("tile").dataset.url).toBe("http://mt0.google.com/vt/lyrs=y&hl=en&x={x}&y={y}&z={z}");
+    expect(screen.getByTestId("tile").dataset.url).toBe("https://mt0.google.com/vt/lyrs=y&hl=en&x={x}&y={y}&z={z}");
   });
 
   it("no name is written on the map: the pin's drawing has no text, and the popup shows the name only when pressed", () => {
