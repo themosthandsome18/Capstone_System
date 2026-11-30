@@ -1,8 +1,9 @@
 import math
 
 from rest_framework import serializers
+from rest_framework.exceptions import APIException
 from django.contrib.auth.models import User
-from django.db import transaction
+from django.db import router, transaction
 from django.utils import timezone
 
 from .services.requirements import (
@@ -1494,8 +1495,21 @@ class SanitaryInspectionCreateSerializer(serializers.ModelSerializer):
 # ============================================================
 
 
+class HouseholdRemarksChanged(APIException):
+    """A remarks edit was made on stale data: someone else changed the remarks first."""
+
+    status_code = 409
+    default_code = "remarks_changed"
+
+
 class HouseholdSanitationRecordSerializer(SanitationLocationSerializer):
     # No serializer defaults: omitted fields must survive full and partial updates.
+    # Optional precondition for a remarks edit: the remarks the client last saw. When it no
+    # longer matches the stored text the update is refused (409 remarks_changed) and nothing
+    # is written. Older clients never send it and keep the previous behaviour.
+    expected_remarks = serializers.CharField(
+        write_only=True, required=False, allow_blank=True, allow_null=False, trim_whitespace=False,
+    )
     house_number = serializers.CharField(
         max_length=120, required=False, allow_blank=True, allow_null=False,
     )
@@ -1560,10 +1574,37 @@ class HouseholdSanitationRecordSerializer(SanitationLocationSerializer):
             "risk_score",
             "risk_level",
             "remarks",
+            "expected_remarks",
             "last_survey_date",
             "created_at",
             "updated_at",
         ]
+
+    def validate_expected_remarks(self, value):
+        if not isinstance(self.initial_data.get("expected_remarks"), str):
+            raise serializers.ValidationError("Send the remarks as text.")
+        return value
+
+    def create(self, validated_data):
+        # A new household has no earlier remarks to protect.
+        validated_data.pop("expected_remarks", None)
+        return super().create(validated_data)
+
+    def update(self, instance, validated_data):
+        if "expected_remarks" not in validated_data:
+            return super().update(instance, validated_data)
+        expected = validated_data.pop("expected_remarks")
+        using = instance._state.db or router.db_for_write(type(instance), instance=instance)
+        with transaction.atomic(using=using):
+            current = type(instance).objects.using(using).select_for_update().get(pk=instance.pk)
+            if current.remarks != expected:
+                raise HouseholdRemarksChanged({
+                    "code": "remarks_changed",
+                    "detail": "The remarks were changed by someone else after you opened this household. "
+                              "Review the latest remarks before saving again.",
+                    "remarks": current.remarks,
+                })
+            return super().update(current, validated_data)
 
     def validate(self, attrs):
         attrs = super().validate(attrs)

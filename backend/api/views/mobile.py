@@ -1451,6 +1451,8 @@ def serialize_mobile_household_record(record):
         "latitude": record.latitude,
         "longitude": record.longitude,
         "last_survey_date": date_to_iso(record.last_survey_date),
+        # Staff-only (authenticated staff bootstrap), exact text; older apps ignore the key.
+        "remarks": record.remarks,
     }
 
 

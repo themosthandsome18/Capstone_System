@@ -85,6 +85,7 @@ class HouseholdSepticReadbackTests(TestCase):
                     "sitio_reference": None,
                     "sitio_source": "unknown",
                     "last_survey_date": "2026-09-30",
+                    "remarks": "Preserve existing notes",
                 })
         self.assertEqual(list(HouseholdSanitationRecord.objects.order_by("pk").values()), before)
 
