@@ -921,6 +921,7 @@ class HouseholdSanitationItem {
     this.locationDetails = const SanitationLocationDetails(),
     this.sitioReference,
     this.sitioSource = 'unknown',
+    this.remarks = '',
   });
 
   final String householdCode;
@@ -941,6 +942,10 @@ class HouseholdSanitationItem {
   final SanitationLocationDetails locationDetails;
   final int? sitioReference;
   final String sitioSource;
+
+  /// Remarks entered on the web, exact text, for READ-ONLY display. Deliberately kept out
+  /// of [surveyValues]: the staff app never sends remarks (client decision 2026-09-28).
+  final String remarks;
   static const surveyFields = [
     'id',
     'household_code',
@@ -1046,6 +1051,7 @@ class HouseholdSanitationItem {
       locationDetails: SanitationLocationDetails.fromJson(json),
       sitioReference: json['sitio_reference'] is int ? json['sitio_reference'] as int : null,
       sitioSource: '${json['sitio_source'] ?? 'unknown'}',
+      remarks: json['remarks'] is String ? json['remarks'] as String : '',
     );
   }
 }

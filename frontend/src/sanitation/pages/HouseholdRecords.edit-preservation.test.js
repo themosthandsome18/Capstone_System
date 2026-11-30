@@ -187,6 +187,7 @@ test("remarks-only edit interaction sends only the changed remarks", async () =>
   await waitFor(() =>
     expect(mockUpdateHousehold).toHaveBeenCalledWith(11, {
       remarks: "Intentional W1 note",
+      expected_remarks: "Keep existing note",
     })
   );
   expect(mockCreateHousehold).not.toHaveBeenCalled();

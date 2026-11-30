@@ -71,6 +71,11 @@ function toTitleCase(str) {
   return str.replace(/\b\w/g, (char) => char.toUpperCase());
 }
 
+function escapeHtml(value = "") {
+  const entities = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;" };
+  return String(value ?? "").replace(/[&<>"']/g, (character) => entities[character]);
+}
+
 export function printHouseholdProfile(record) {
   if (!record) return;
 
@@ -160,7 +165,7 @@ export function printHouseholdProfile(record) {
 
         <div class="section">
           <h3>Sanitary Inspector Survey & Assessment Remarks</h3>
-          <p>${record.remarks || "Standard residential sanitation survey profile recorded under DOH and LGU Mauban Zero Open Defecation guidelines."}</p>
+          <p style="white-space: pre-wrap;">${record.remarks ? escapeHtml(record.remarks) : "Standard residential sanitation survey profile recorded under DOH and LGU Mauban Zero Open Defecation guidelines."}</p>
         </div>
 
         <div class="signatures">
@@ -805,6 +810,11 @@ function HouseholdRecords() {
       closeModals();
       return;
     }
+    if (Object.prototype.hasOwnProperty.call(payload, "remarks")) {
+      // The server refuses the edit (409 remarks_changed) if the remarks were changed
+      // elsewhere (for example in the staff app) after this form was opened.
+      payload.expected_remarks = editSnapshot.remarks ?? "";
+    }
     setSaving(true);
     setFormError("");
     try {
@@ -813,6 +823,18 @@ function HouseholdRecords() {
       closeModals();
     } catch (err) {
       if (!requestCurrent()) return;
+      if (err?.status === 409 && err?.details?.code === "remarks_changed") {
+        // Nothing was saved. Keep the form open with everything typed, say what happened
+        // and show the latest remarks; refresh the list so reopening shows them.
+        const latest = typeof err.details.remarks === "string" ? err.details.remarks : "";
+        setFormError(
+          "Not saved: someone else changed the remarks after you opened this household. "
+          + `Latest remarks: "${latest || "(empty)"}". Everything you typed is still in this form; `
+          + "copy what you need, then close and reopen the household to edit the latest remarks."
+        );
+        reloadHouseholds();
+        return;
+      }
       setFormError(err?.message || "Failed to update household record.");
     } finally {
       if (requestCurrent()) setSaving(false);
@@ -1304,7 +1326,7 @@ function HouseholdRecords() {
                 <HHDetailItem label="Water Source" value={viewRecord.water_source || "—"} />
                 <HHDetailItem label="Waste Disposal" value={viewRecord.waste_disposal_label} />
                 <HHDetailItem label="Last Survey Date" value={viewRecord.last_survey_date || "—"} />
-                <HHDetailItem label="Remarks" value={viewRecord.remarks || "—"} fullWidth />
+                <HHDetailItem label="Remarks" value={viewRecord.remarks || "—"} fullWidth preserveWhitespace />
               </div>
             </div>
           </div>
@@ -1587,11 +1609,11 @@ function HouseholdChoices({ label, name, value, options, onChange }) {
   );
 }
 
-function HHDetailItem({ label, value, fullWidth }) {
+function HHDetailItem({ label, value, fullWidth, preserveWhitespace }) {
   return (
     <div className={`hh-detail-item${fullWidth ? " hh-full" : ""}`}>
       <span className="hh-detail-label">{label}</span>
-      <span className="hh-detail-value">{value}</span>
+      <span className="hh-detail-value" style={preserveWhitespace ? { whiteSpace: "pre-wrap" } : undefined}>{value}</span>
     </div>
   );
 }

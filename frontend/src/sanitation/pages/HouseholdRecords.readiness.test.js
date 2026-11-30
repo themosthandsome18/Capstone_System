@@ -219,7 +219,7 @@ describe("Household Records readiness with the real provider", () => {
     await ready(); fireEvent.click(within(page()).getByTitle("Edit Household Record"));
     fireEvent.change(screen.getByPlaceholderText("Additional notes..."), { target: { value: " 1 " } });
     fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
-    await waitFor(() => expect(api.updateHouseholdRecord).toHaveBeenCalledWith(11, { remarks: " 1 " }));
+    await waitFor(() => expect(api.updateHouseholdRecord).toHaveBeenCalledWith(11, { remarks: " 1 ", expected_remarks: "001" }));
     expect(STORED.address).toBe("001"); expect(STORED.water_source).toBe("  Deep Well, Private pump  ");
     expect(api.createHouseholdRecord).not.toHaveBeenCalled();
   });
@@ -241,7 +241,7 @@ describe("Household Records readiness with the real provider", () => {
     api.fetchHouseholdBootstrap.mockResolvedValueOnce(snapshot([{ ...STORED, address: "New authoritative address" }]));
     await act(async () => { await context.reloadHouseholds(); });
     fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
-    await waitFor(() => expect(api.updateHouseholdRecord).toHaveBeenCalledWith(11, { remarks: " 1 " }));
+    await waitFor(() => expect(api.updateHouseholdRecord).toHaveBeenCalledWith(11, { remarks: " 1 ", expected_remarks: "001" }));
     expect(api.updateHouseholdRecord.mock.calls[0][1]).not.toHaveProperty("address");
   });
 
@@ -285,6 +285,6 @@ describe("Household Records readiness with the real provider", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Save Changes" })).toBeEnabled());
     expect(screen.getByPlaceholderText("Additional notes...")).toHaveValue(" 1 ");
     fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
-    await waitFor(() => expect(api.updateHouseholdRecord).toHaveBeenCalledWith(11, { remarks: " 1 " }));
+    await waitFor(() => expect(api.updateHouseholdRecord).toHaveBeenCalledWith(11, { remarks: " 1 ", expected_remarks: "001" }));
   });
 });

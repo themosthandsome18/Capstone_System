@@ -130,5 +130,5 @@ test("unrelated legacy text edit preserves maximum counts and raw legacy values"
   open("Edit", { ...stored, male_count: 2147483647, female_count: 2147483647, total_members: 4294967294 });
   fireEvent.change(screen.getByPlaceholderText("Additional notes..."), { target: { value: "1" } });
   save("Edit");
-  await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith(11, { remarks: "1" }));
+  await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith(11, { remarks: "1", expected_remarks: "001" }));
 });

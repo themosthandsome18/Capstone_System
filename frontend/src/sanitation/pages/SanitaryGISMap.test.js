@@ -212,7 +212,7 @@ test("unmapped household remains visible and editable in Household Records", asy
   fireEvent.change(screen.getByPlaceholderText("Additional notes..."), { target: { value: "Updated notes" } });
   fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
   await waitFor(() => expect(screen.queryByRole("button", { name: "Save Changes" })).not.toBeInTheDocument());
-  expect(mockUpdate).toHaveBeenCalledWith(11, { remarks: "Updated notes" });
+  expect(mockUpdate).toHaveBeenCalledWith(11, { remarks: "Updated notes", expected_remarks: "Original notes" });
 });
 
 const statuses = [

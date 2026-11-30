@@ -176,6 +176,38 @@ class HouseholdLocationAdapter {
 
 enum _PendingPhotoUpload { none, uploading, done, failed }
 
+/// Household remarks entered on the web, READ-ONLY in the staff app (client decision
+/// 2026-09-28: no Remarks input on the phone). Exact text and line breaks; nothing when empty.
+class HouseholdRemarksView extends StatelessWidget {
+  const HouseholdRemarksView({super.key, required this.remarks});
+  final String remarks;
+
+  @override
+  Widget build(BuildContext context) {
+    if (remarks.trim().isEmpty) return const SizedBox.shrink();
+    return Container(
+      key: const ValueKey('household-remarks-readonly'),
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Remarks (from the web, read-only)',
+              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+          const SizedBox(height: 6),
+          Text(remarks, key: const ValueKey('household-remarks-text'), softWrap: true),
+        ],
+      ),
+    );
+  }
+}
+
 class HouseholdSurveyPage extends StatefulWidget {
   const HouseholdSurveyPage({
     super.key,
@@ -748,6 +780,7 @@ class _HouseholdSurveyPageState extends State<HouseholdSurveyPage> {
           ),
           if (widget.household?.surveyValues?['id'] case final int id when id > 0)
             _photoPanel(id),
+          if (widget.household != null) HouseholdRemarksView(remarks: widget.household!.remarks),
           if (widget.household?.surveyValues?['id'] case final int id when id > 0)
             FilledButton.icon(onPressed: _openLocationRepair,
               icon: const Icon(Icons.location_on_outlined), label: const Text('Repair Location and Sitio')),
@@ -765,6 +798,7 @@ class _HouseholdSurveyPageState extends State<HouseholdSurveyPage> {
       children: [
         if (widget.household?.surveyValues?['id'] case final int id when id > 0)
           _photoPanel(id),
+        if (widget.household != null) HouseholdRemarksView(remarks: widget.household!.remarks),
         AppTextField(
           controller: _head,
           label: 'Household head',
