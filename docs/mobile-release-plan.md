@@ -178,3 +178,23 @@ committed export, validated lock snapshot, `flutter pub get --offline --enforce-
 - Saved as `Sanitation App.apk` in `Capstone_Release_Backups/portal-1.2.6+16-cd7be1e-abd88746` with its receipt.
 - Owner installs through Google Drive; no agent ADB installation. Physical-device acceptance is PENDING.
   Deploy backend a033cd6 for the result card to appear (without it the card is hidden).
+
+## Release 1.2.7+17: groupmate findings #1-#6 (2026-11-30)
+
+Source d99748f (pushed). Same procedure as 1.2.6+16: fresh committed export, validated lock snapshot,
+`flutter pub get --offline --enforce-lockfile`, then `flutter build apk --release --no-pub --flavor sanitation
+-t lib/main_sanitation.dart --build-name=1.2.7 --build-number=17 --dart-define=APP_MODULE=sanitation
+--dart-define=API_BASE_URL=https://capstone-backend-stzr.onrender.com/api`.
+
+- Contains: inspection notes visible (9703bec), household status/members buttons (b4802d5), Community Report
+  layout (ee9f50f), read-only household remarks (6fd325c), Sitio removed (d99748f). Confirmed by compiled
+  strings in arm64-v8a, armeabi-v7a and x86_64 libapp.so (none present in 1.2.6+16).
+- Lock SHA-256 and 122 resolved package paths unchanged; 272 exported committed files verified after the build;
+  registrant identical to 1.2.6+16 (11 plugins); 11 compiled registry calls.
+- APK: package `com.mauban.sanitation`, versionName 1.2.7, versionCode 17, 81,669,724 bytes,
+  SHA-256 `15fd5abeec617015c973faa9a8bd031f46f90358f44d03f81de6ea021a675ce0`, certificate SHA-256
+  `98214ff2f499cbb6bd5f18938e6a50dac789a26143dd3ca39011e8e44c01c86b` (existing debug signer, unchanged).
+- Native verifier PASS; verifier regressions 8/8; defective 1.2.2+12 and 1.2.3+13 still rejected.
+- Saved as `Sanitation App.apk` in `Capstone_Release_Backups/groupmates-1.2.7+17-d99748f-15fd5abe` with its receipt.
+- Owner installs through Google Drive; no agent ADB installation. Physical-device acceptance is PENDING.
+  Read-only remarks appear once backend 3659acd is deployed (no Render deployment done by the agent).
