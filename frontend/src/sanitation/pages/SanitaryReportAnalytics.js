@@ -1,3 +1,4 @@
+import { currentEstablishments } from "../utils/establishmentArchive";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArcElement,
@@ -91,7 +92,7 @@ const sanitationTitleMap = {
 function SanitaryReportAnalytics() {
   const {
     reportData,
-    establishments,
+    establishments: allEstablishments,
     businessTypes,
     barangays,
     loading,
@@ -103,6 +104,9 @@ function SanitaryReportAnalytics() {
     inspections,
     getCoreListSource,
   } = useSanitationData();
+  // Archived establishments stay viewable in Establishment Records and reports, but are
+  // left out of this page's current lists and counts (as the server does).
+  const establishments = useMemo(() => currentEstablishments(allEstablishments), [allEstablishments]);
   // The individual report follows these lists only when they came from the
   // same list endpoints it loads from (see EstablishmentHistoryReport).
   const liveLists = useMemo(() => (getCoreListSource ? { establishments, inspections, getCoreListSource } : undefined),

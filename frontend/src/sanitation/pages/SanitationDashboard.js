@@ -1,3 +1,4 @@
+import { currentEstablishments } from "../utils/establishmentArchive";
 import { complianceLabel } from "../utils/complianceLabel";
 import {
   FiAlertTriangle,
@@ -9,11 +10,15 @@ import {
   FiFileText,
   FiFlag,
 } from "react-icons/fi";
+import { useMemo } from "react";
 import { Link } from "react-router-dom";
 import { useSanitationData } from "../context/SanitationDataContext";
 
 function SanitationDashboard() {
-  const { dashboardData, establishments, loading, error } = useSanitationData();
+  const { dashboardData, establishments: allEstablishments, loading, error } = useSanitationData();
+  // Archived establishments stay viewable in Establishment Records and reports, but are
+  // left out of this page's current lists and counts (as the server does).
+  const establishments = useMemo(() => currentEstablishments(allEstablishments), [allEstablishments]);
 
   const summary = dashboardData?.summary || buildLocalSummary(establishments);
   const distribution =

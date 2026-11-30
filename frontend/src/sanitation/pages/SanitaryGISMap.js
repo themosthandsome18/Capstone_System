@@ -13,6 +13,7 @@ import { FiLayers, FiMapPin, FiRefreshCw } from "react-icons/fi";
 import { useSanitationData } from "../context/SanitationDataContext";
 import useSanitationAutoRefresh from "../context/useSanitationAutoRefresh";
 import { fetchHouseholdRecords } from "../services/sanitationApi";
+import { isArchived } from "../utils/establishmentArchive";
 import maubanBarangaysGeoJSON from "../assets/mauban_barangays.json";
 import "leaflet/dist/leaflet.css";
 import L from "leaflet";
@@ -203,7 +204,8 @@ function getPinColor(item, mapMode) {
     return "#64748b"; // Unknown household status
   }
 
-  // Establishments
+  // Establishments. An archived (closed) establishment is grey, whatever its last status.
+  if (isArchived(item)) return "#9ca3af";
   const status = item.compliance_status || "";
   // Never inspected has no finding, so it gets a neutral slate marker.
   if (status === "not_yet_inspected") return "#64748b"; // Slate
@@ -269,6 +271,8 @@ function SanitaryGISMap() {
   const [mapMode, setMapMode] = useState(location.state?.mode || "establishments");
   const [mapLayer, setMapLayer] = useState("street");
   const [statusFilter, setStatusFilter] = useState("all");
+  // Archived establishments are hidden unless this optional layer is on.
+  const [showArchived, setShowArchived] = useState(false);
   const [barangayFilter, setBarangayFilter] = useState("All Barangays");
   const [selectedItemId, setSelectedItemId] = useState(location.state?.reportId || null);
   const [resetKey, setResetKey] = useState(0);
@@ -349,7 +353,7 @@ function SanitaryGISMap() {
 
   // Source items mapped with position
   const sourceItems = useMemo(() => {
-    let source = establishments;
+    let source = showArchived ? establishments : establishments.filter((item) => !isArchived(item));
     if (isHouseholdMode) source = householdGis.rows;
     if (isCommunityMode) {
       source = complaintData?.rows || [];
@@ -360,7 +364,7 @@ function SanitaryGISMap() {
       position: isHouseholdMode ? getHouseholdMapPosition(item)
         : isCommunityMode ? getComplaintMapPosition(item) : getMapPosition(item),
     }));
-  }, [establishments, householdGis.rows, complaintData, isHouseholdMode, isCommunityMode]);
+  }, [establishments, showArchived, householdGis.rows, complaintData, isHouseholdMode, isCommunityMode]);
 
   // Guaranteed all Mauban barangays in selector
   const barangays = useMemo(() => {
@@ -675,6 +679,17 @@ function SanitaryGISMap() {
           Community Reports
         </button>
       </div>
+
+      {!isHouseholdMode && !isCommunityMode ? (
+        <label className="gis-show-archived">
+          <input
+            type="checkbox"
+            checked={showArchived}
+            onChange={(event) => setShowArchived(event.target.checked)}
+          />
+          Show archived establishments (grey)
+        </label>
+      ) : null}
 
       {isHouseholdMode && householdGis.loading ? <p role="status">Loading household GIS records...</p> : null}
       {isHouseholdMode && householdGis.error ? (

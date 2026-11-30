@@ -749,7 +749,8 @@ function TourismResorts() {
                   </td>
                   <td>
                     {linked
-                      ? <span className="tourism-sanitation-linked">Linked: {linked.business_name}</span>
+                      ? <span className="tourism-sanitation-linked">Linked: {linked.business_name}
+                        {linked.is_archived ? <span className="establishment-archived-badge">Archived</span> : null}</span>
                       : <span className="tourism-sanitation-unlinked">Not linked</span>}
                   </td>
                   <td>

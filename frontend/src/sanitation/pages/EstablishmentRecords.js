@@ -15,14 +15,23 @@ import {
   FiRefreshCw,
   FiRotateCcw,
   FiSearch,
-  FiTrash2,
   FiX,
 } from "react-icons/fi";
 import { datedCsvFilename, exportCsv } from "../../shared/csvExport";
 import { useAuth } from "../../auth/AuthContext";
 import FrontPhoto from "../components/FrontPhoto";
 import { useSanitationData } from "../context/SanitationDataContext";
-import { fetchOwnerTrackingCode, resetOwnerTrackingCode } from "../services/sanitationApi";
+import { fetchOwnerTrackingCode, fetchSanitaryStaffAccess, resetOwnerTrackingCode } from "../services/sanitationApi";
+import RowActionsMenu from "../components/RowActionsMenu";
+import ArchiveEstablishmentDialog from "../components/ArchiveEstablishmentDialog";
+import {
+  ARCHIVE_VIEWS,
+  ARCHIVED_READ_ONLY_MESSAGE,
+  archivedLine,
+  canArchiveWith,
+  isArchived,
+  matchesArchiveView,
+} from "../utils/establishmentArchive";
 import {
   ownerSlipStatusText,
   printPreparingHtml,
@@ -122,9 +131,28 @@ function EstablishmentRecords() {
     error,
     createEstablishment,
     updateEstablishment,
-    deleteEstablishment,
+    archiveEstablishment,
+    restoreEstablishment,
     refreshEstablishments,
   } = useSanitationData();
+  // Archive instead of delete: Active (default) / Archived / All.
+  const [archiveView, setArchiveView] = useState("active");
+  const [archiveTarget, setArchiveTarget] = useState(null);
+  const [archiveBusy, setArchiveBusy] = useState(false);
+  const [archiveError, setArchiveError] = useState("");
+  const [archiveMessage, setArchiveMessage] = useState("");
+  // Only admin, the Sanitation head and Office accounts may archive or restore.
+  const [staffAccess, setStaffAccess] = useState(null);
+  useEffect(() => {
+    let live = true;
+    // Any failure (403 for field accounts, network) means: no Archive / Restore offered.
+    Promise.resolve()
+      .then(() => fetchSanitaryStaffAccess())
+      .then((access) => { if (live) setStaffAccess(access); })
+      .catch(() => { if (live) setStaffAccess(null); });
+    return () => { live = false; };
+  }, []);
+  const canArchive = canArchiveWith(staffAccess);
   const { role } = useAuth();
   // Private tracking codes (printed for the owner) are for sanitation staff only.
   const canIssueOwnerSlips = role === "admin" || role === "sanitation";
@@ -241,6 +269,7 @@ function EstablishmentRecords() {
         permitFilter === "all" || item.permit_status === permitFilter;
 
       return (
+        matchesArchiveView(item, archiveView) &&
         matchesSearch &&
         matchesStatus &&
         matchesBarangay &&
@@ -249,6 +278,7 @@ function EstablishmentRecords() {
       );
     });
   }, [
+    archiveView,
     barangayFilter,
     businessTypeFilter,
     establishments,
@@ -256,6 +286,10 @@ function EstablishmentRecords() {
     search,
     statusFilter,
   ]);
+  const viewCount = useMemo(
+    () => establishments.filter((item) => matchesArchiveView(item, archiveView)).length,
+    [archiveView, establishments]
+  );
 
   function updateField(field, value) {
     setForm((current) => nextEstablishmentForm(current, field, value));
@@ -269,6 +303,11 @@ function EstablishmentRecords() {
   }
 
   function openEditModal(establishment, options = {}) {
+    if (isArchived(establishment)) {
+      // Archived records are read-only (the server refuses the edit too).
+      setArchiveMessage(ARCHIVED_READ_ONLY_MESSAGE);
+      return;
+    }
     const { forceEnablePermit = false } = options;
     setEditingEstablishment(establishment);
 
@@ -510,22 +549,34 @@ function EstablishmentRecords() {
     }
   }
 
-  async function handleDelete(establishment) {
-    const confirmed = window.confirm(
-      `Delete ${establishment.business_name}? This action cannot be undone.`
-    );
+  function openArchiveDialog(establishment) {
+    setArchiveError("");
+    setArchiveMessage("");
+    setArchiveTarget(establishment);
+  }
 
-    if (!confirmed) {
-      return;
-    }
-
+  async function confirmArchive(reason) {
+    if (!archiveTarget || archiveBusy) return;
+    setArchiveBusy(true);
+    setArchiveError("");
     try {
-      await deleteEstablishment(establishment.id);
-      if (selectedEstablishment?.id === establishment.id) {
-        setSelectedEstablishment(null);
-      }
+      await archiveEstablishment(archiveTarget.id, reason);
+      setArchiveMessage(`${archiveTarget.business_name} was archived. Nothing was deleted; find it under Archived.`);
+      setArchiveTarget(null);
     } catch (requestError) {
-      alert(getErrorMessage(requestError));
+      setArchiveError(getErrorMessage(requestError));
+    } finally {
+      setArchiveBusy(false);
+    }
+  }
+
+  async function handleRestore(establishment) {
+    setArchiveMessage("");
+    try {
+      await restoreEstablishment(establishment.id);
+      setArchiveMessage(`${establishment.business_name} was restored and is active again.`);
+    } catch (requestError) {
+      setArchiveMessage(getErrorMessage(requestError));
     }
   }
 
@@ -544,6 +595,7 @@ function EstablishmentRecords() {
       "Compliance Status",
       "Remarks",
       "Underlying Business Type",
+      "Record Status",
     ];
     const rows = filteredEstablishments.map((item) => [
       item.id,
@@ -559,6 +611,7 @@ function EstablishmentRecords() {
       complianceLabel(item.compliance_status, item.compliance_status_label),
       item.remarks,
       item.business_type_name,
+      isArchived(item) ? "Archived" : "Active",
     ]);
 
     exportCsv(datedCsvFilename("sanitary-establishments"), headers, rows);
@@ -632,6 +685,9 @@ function EstablishmentRecords() {
       ) : null}
 
       {error ? <p className="sanitation-error-text">{error}</p> : null}
+      {archiveMessage ? (
+        <p className="establishment-archive-message" role="status">{archiveMessage}</p>
+      ) : null}
       {printMessage && !selectedEstablishment ? (
         <p className="sanitation-error-text" role="alert">
           {printMessage}
@@ -639,6 +695,19 @@ function EstablishmentRecords() {
       ) : null}
 
       <section className="establishment-table-card establishment-records-table">
+        <div className="establishment-archive-views" role="group" aria-label="Show establishments">
+          {ARCHIVE_VIEWS.map((view) => (
+            <button
+              key={view.value}
+              type="button"
+              className={archiveView === view.value ? "is-active" : undefined}
+              aria-pressed={archiveView === view.value}
+              onClick={() => setArchiveView(view.value)}
+            >
+              {view.label}
+            </button>
+          ))}
+        </div>
         <div className="establishment-tools">
           <div className="establishment-search">
             <FiSearch />
@@ -716,10 +785,16 @@ function EstablishmentRecords() {
             <tbody>
               {filteredEstablishments.length ? (
                 filteredEstablishments.map((item) => (
-                  <tr key={item.id}>
+                  <tr key={item.id} className={isArchived(item) ? "is-archived" : undefined}>
                     <td>{item.id}</td>
                     <td>
                       <strong>{item.business_name}</strong>
+                      {isArchived(item) ? (
+                        <>
+                          <span className="establishment-archived-badge">Archived</span>
+                          <small className="establishment-archived-line">{archivedLine(item)}</small>
+                        </>
+                      ) : null}
                     </td>
                     <td>{item.owner_name}</td>
                     {/* Client-facing category; the record keeps its real business type id. */}
@@ -745,23 +820,34 @@ function EstablishmentRecords() {
                           <FiEye />
                         </button>
 
-                        <button
-                          type="button"
-                          className="establishment-icon-btn edit"
-                          title="Edit establishment"
-                          onClick={() => openEditModal(item)}
-                        >
-                          <FiEdit2 />
-                        </button>
-
-                        <button
-                          type="button"
-                          className="establishment-icon-btn delete"
-                          title="Delete establishment"
-                          onClick={() => handleDelete(item)}
-                        >
-                          <FiTrash2 />
-                        </button>
+                        {isArchived(item) ? (
+                          canArchive ? (
+                            <button
+                              type="button"
+                              className="establishment-restore-btn"
+                              onClick={() => handleRestore(item)}
+                            >
+                              <FiRotateCcw aria-hidden="true" /> Restore
+                            </button>
+                          ) : null
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              className="establishment-icon-btn edit"
+                              title="Edit establishment"
+                              onClick={() => openEditModal(item)}
+                            >
+                              <FiEdit2 />
+                            </button>
+                            {canArchive ? (
+                              <RowActionsMenu
+                                label={`More actions for ${item.business_name}`}
+                                items={[{ label: "Archive", danger: true, onSelect: () => openArchiveDialog(item) }]}
+                              />
+                            ) : null}
+                          </>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -769,7 +855,7 @@ function EstablishmentRecords() {
               ) : (
                 <tr>
                   <td colSpan="7" className="establishment-empty">
-                    No establishment records found.
+                    {archiveView === "archived" ? "No archived establishments." : "No establishment records found."}
                   </td>
                 </tr>
               )}
@@ -779,8 +865,8 @@ function EstablishmentRecords() {
 
         <div className="establishment-pagination">
           <p>
-            Showing {filteredEstablishments.length} of {establishments.length}{" "}
-            Establishments
+            Showing {filteredEstablishments.length} of {viewCount}{" "}
+            {archiveView === "archived" ? "Archived Establishments" : archiveView === "all" ? "Establishments (all)" : "Establishments"}
           </p>
 
           <div>
@@ -793,6 +879,16 @@ function EstablishmentRecords() {
           </div>
         </div>
       </section>
+
+      {archiveTarget ? (
+        <ArchiveEstablishmentDialog
+          establishment={archiveTarget}
+          busy={archiveBusy}
+          error={archiveError}
+          onCancel={() => { if (!archiveBusy) setArchiveTarget(null); }}
+          onConfirm={confirmArchive}
+        />
+      ) : null}
 
       {showModal ? (
         <RegisterEstablishmentModal
@@ -958,6 +1054,7 @@ function EstablishmentDetailModal({
   printMessage = "",
 }) {
   const displayLabel = businessTypeDisplayLabel(establishment.business_type_name);
+  const archived = isArchived(establishment);
   const hasCoordinates =
     optionalNumber(establishment.latitude) !== null &&
     optionalNumber(establishment.longitude) !== null;
@@ -1025,19 +1122,33 @@ function EstablishmentDetailModal({
               <button
                 type="button"
                 className="establishment-danger-btn establishment-reset-code-btn"
-                disabled={codeBusy}
+                disabled={codeBusy || archived}
+                title={archived ? ARCHIVED_READ_ONLY_MESSAGE : undefined}
                 onClick={onResetCode}
               >
                 <FiRefreshCw /> Reset tracking code
               </button>
             ) : null}
-            <button type="button" className="add-establishment-btn" onClick={() => onEdit(false)}>
+            <button
+              type="button"
+              className="add-establishment-btn"
+              disabled={archived}
+              title={archived ? ARCHIVED_READ_ONLY_MESSAGE : undefined}
+              onClick={() => onEdit(false)}
+            >
               <FiEdit2 /> Edit
             </button>
           </div>
         </div>
 
-        <FrontPhoto key={establishment.id} kind="establishment" recordId={establishment.id} />
+        {archived ? (
+          <div className="establishment-archived-banner" role="note">
+            <strong>{archivedLine(establishment)}</strong>
+            <p>{ARCHIVED_READ_ONLY_MESSAGE}</p>
+          </div>
+        ) : null}
+
+        <FrontPhoto key={establishment.id} kind="establishment" recordId={establishment.id} readOnly={archived} />
         <h3 className="establishment-detail-section-title">Establishment Details</h3>
         <div className="establishment-detail-grid">
           <InfoTile label="Establishment ID" value={String(establishment.id)} />
@@ -1170,6 +1281,7 @@ function EstablishmentDetailModal({
                 <button
                   type="button"
                   className="qr-issue-btn"
+                  disabled={archived}
                   onClick={() => onEdit(true)}
                 >
                   + Issue & Generate Permit Now

@@ -1,3 +1,4 @@
+import { currentEstablishments } from "../utils/establishmentArchive";
 import { useEffect, useMemo, useState } from "react";
 import {
   FiAlertTriangle,
@@ -60,7 +61,7 @@ const initialForm = {
 function PermitRenewal() {
   const {
     businessTypes,
-    establishments,
+    establishments: allEstablishments,
     renewalData,
     loading,
     error,
@@ -68,6 +69,9 @@ function PermitRenewal() {
     createRenewal,
     updateRenewal,
   } = useSanitationData();
+  // Archived establishments stay viewable in Establishment Records and reports, but are
+  // left out of this page's current lists and counts (as the server does).
+  const establishments = useMemo(() => currentEstablishments(allEstablishments), [allEstablishments]);
 
   const rows = useMemo(() => renewalData?.rows || [], [renewalData]);
   const summary = renewalData?.summary || {};
@@ -107,6 +111,8 @@ function PermitRenewal() {
     const keyword = filters.search.trim().toLowerCase();
 
     return rows.filter((row) => {
+      // Renewals of an archived establishment are frozen; their history is in its report.
+      if (row.establishment_is_archived) return false;
       const searchText = [
         row.renewal_id,
         row.permit_number,

@@ -115,3 +115,15 @@
 
 /* Preserve the approved heading hierarchy when Tailwind preflight is active. */
 .establishment-history-report h2,.ehr-profile-header h3,.ehr-section-title h3,.ehr-panel h4,.ehr-inspection h4,.ehr-inspection h5,.ehr-viewer-panel > h3 { font-weight:700; }
+
+/* Archived establishment (0087): history stays viewable. */
+.ehr-archived-banner {
+  background: #f3f4f6;
+  border: 1px solid #d1d5db;
+  border-left: 5px solid #6b7280;
+  border-radius: 10px;
+  margin: 10px 0;
+  padding: 10px 14px;
+}
+.ehr-archived-banner strong { color: #111827; }
+.ehr-archived-banner p { color: #4b5563; margin: 6px 0 0; }

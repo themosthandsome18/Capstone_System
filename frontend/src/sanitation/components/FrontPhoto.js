@@ -4,7 +4,7 @@ import { AUTH_TOKEN_KEY, getStoredAuthToken } from "../../shared/apiClient";
 import { fetchFrontPhoto, uploadFrontPhoto, validatePhotoFile } from "../services/frontPhotoApi";
 import "./FrontPhoto.css";
 
-export default function FrontPhoto({ kind, recordId, snapshot }) {
+export default function FrontPhoto({ kind, recordId, snapshot, readOnly = false }) {
   const title = kind === "household" ? "Household" : "Establishment";
   const [photo, setPhoto] = useState({ status: "loading", url: null });
   const [selection, setSelection] = useState(null);
@@ -133,17 +133,18 @@ export default function FrontPhoto({ kind, recordId, snapshot }) {
     </>}
     {selection && <div className="front-photo-selection"><p>Selected photo — not saved yet</p><div className="front-photo-frame"><img alt={`${title} selected preview`} src={selection.url}
       onError={() => { revoke(selection.url); setSelection(null); setError("Choose a complete, valid JPEG or PNG."); }} /></div></div>}
-    <p className="front-photo-hint">JPEG or PNG, up to 5 MiB. Selecting a file does not save it.</p>
+    {readOnly ? <p className="front-photo-hint">This record is archived: the photo can be viewed but not changed.</p>
+      : <p className="front-photo-hint">JPEG or PNG, up to 5 MiB. Selecting a file does not save it.</p>}
     {selection && photo.url && <p>Replace the saved photo with this preview?</p>}
     <div className="front-photo-actions">
-      {selection && <button type="button" className={locked ? secondaryClass : primaryClass} onClick={save} disabled={busy || locked || photo.status === "loading"}>
+      {!readOnly && selection && <button type="button" className={locked ? secondaryClass : primaryClass} onClick={save} disabled={busy || locked || photo.status === "loading"}>
         {busy ? "Uploading photo…" : photo.url ? "Replace photo" : "Save photo"}</button>}
-      <label className={`front-photo-pick ${secondaryClass}${pickDisabled ? " is-disabled" : ""}`}>
+      {!readOnly && <label className={`front-photo-pick ${secondaryClass}${pickDisabled ? " is-disabled" : ""}`}>
         <FiUpload aria-hidden="true" focusable="false" />
         <span>{pickVerb}<span className="front-photo-visually-hidden"> {kind} front</span> photo</span>
         <input className="front-photo-visually-hidden" ref={input} type="file" accept="image/jpeg,image/png" onChange={pick}
           disabled={busy || locked || photo.status === "loading"} />
-      </label>
+      </label>}
       <button type="button" className={locked ? primaryClass : secondaryClass} disabled={busy || photo.status === "loading"} onClick={() => setReload(value => value + 1)}>
         {photo.status === "error" ? "Retry photo" : "Reload photo"}</button>
     </div>

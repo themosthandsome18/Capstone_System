@@ -4,6 +4,7 @@ import { FiChevronLeft, FiChevronRight, FiFileText, FiPrinter, FiRefreshCw } fro
 import { fetchSanitationEstablishments, fetchSanitationInspections, fetchSanitationRenewals } from "../services/sanitationApi";
 import { buildEstablishmentReport, recordId, recordedDate, recordedText, recordedTimestamp, validateReportResponses } from "./establishmentReportData";
 import { getStoredAuthToken } from "../../shared/apiClient";
+import { ARCHIVED_READ_ONLY_MESSAGE, archivedLine, isArchived } from "../utils/establishmentArchive";
 import "./EstablishmentHistoryReport.css";
 
 const SCOPE_NOTE = "Recorded inspections and current renewal records, not a complete immutable compliance audit. Deleted records and earlier versions are not available here.";
@@ -199,6 +200,9 @@ function ReportBody({ report, retrievedAt, selectedInspectionId, onSelectInspect
       <h3>{recordedText(row.business_name)}</h3>
       <p>{recordedText(row.business_type_name)} &middot; {recordedText(row.barangay)}</p></div>
       <span className="ehr-record-tag">Recorded information</span></header>
+    {isArchived(row) && <div className="ehr-archived-banner" role="note">
+      <strong>{archivedLine(row)}</strong>
+      <p>{ARCHIVED_READ_ONLY_MESSAGE} Its history below is complete.</p></div>}
     <p className="ehr-metadata">Data retrieved: {retrievedAt}</p>
     {mode === "screen" && <div className="ehr-screen-viewer">
       <div className="ehr-section-title"><h3>Inspection history</h3><span className="ehr-record-tag">{inspections.length} finalized &middot; {renewals.length} renewals</span></div>

@@ -1,3 +1,4 @@
+import { currentEstablishments } from "../utils/establishmentArchive";
 import { complianceLabel } from "../utils/complianceLabel";
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -55,8 +56,11 @@ const statusCards = [
 
 function SubmissionTracking() {
   const navigate = useNavigate();
-  const { establishments, businessTypes, submissionData, loading, error } =
+  const { establishments: allEstablishments, businessTypes, submissionData, loading, error } =
     useSanitationData();
+  // Archived establishments stay viewable in Establishment Records and reports, but are
+  // left out of this page's current lists and counts (as the server does).
+  const establishments = useMemo(() => currentEstablishments(allEstablishments), [allEstablishments]);
 
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("all");

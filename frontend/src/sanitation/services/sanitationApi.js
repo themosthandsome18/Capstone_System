@@ -126,6 +126,17 @@ export function deleteSanitationEstablishment(id) {
 }
 
 
+// Archive instead of delete: nothing is deleted. The answer is the updated establishment.
+export function archiveSanitationEstablishment(id, reason = "") {
+  return save(sanitationPath(`/establishments/${encodeURIComponent(id)}/archive/`), "POST", { reason });
+}
+
+
+export function unarchiveSanitationEstablishment(id) {
+  return save(sanitationPath(`/establishments/${encodeURIComponent(id)}/unarchive/`), "POST", {});
+}
+
+
 /**
  * The establishment's permanent private tracking code, for printing only
  * (SAN-25a). 409 `no_reprintable_code` when it has none yet. The caller must

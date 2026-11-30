@@ -1,3 +1,4 @@
+import { currentEstablishments } from "../utils/establishmentArchive";
 import { useEffect, useId, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -34,7 +35,7 @@ const statusOptions = [
 function InspectionManagement() {
   const navigate = useNavigate();
   const {
-    establishments,
+    establishments: allEstablishments,
     inspections,
     businessTypes,
     loading,
@@ -43,6 +44,9 @@ function InspectionManagement() {
     updateInspection,
     refreshAfterInspectionSave,
   } = useSanitationData();
+  // Archived establishments stay viewable in Establishment Records and reports, but are
+  // left out of this page's current lists and counts (as the server does).
+  const establishments = useMemo(() => currentEstablishments(allEstablishments), [allEstablishments]);
 
   const [view, setView] = useState("list");
   const [showForm, setShowForm] = useState(false);

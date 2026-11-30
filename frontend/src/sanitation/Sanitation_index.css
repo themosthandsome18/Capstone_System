@@ -12791,3 +12791,15 @@
 .status-pill.not-yet-inspected::before {
   background: #64748b;
 }
+
+/* GIS: optional layer for archived establishments (0087). */
+.gis-show-archived {
+  align-items: center;
+  color: #334155;
+  display: inline-flex;
+  font-size: 14px;
+  font-weight: 700;
+  gap: 8px;
+  margin: 4px 0 10px;
+}
+.gis-show-archived input { height: 18px; width: 18px; }

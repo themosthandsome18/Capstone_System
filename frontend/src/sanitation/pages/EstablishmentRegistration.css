@@ -64,3 +64,86 @@
   .establishment-records-page .establishment-search { min-width: 0; box-sizing: border-box; }
   .establishment-records-page .establishment-tools select { width: 100%; min-width: 0; }
 }
+
+/* Archive instead of delete (0087): view filter, archived rows, banner and dialog. */
+.establishment-archive-views {
+  display: inline-flex;
+  gap: 0;
+  margin: 14px 18px 0;
+  border: 1px solid #b7cfc3;
+  border-radius: 10px;
+  overflow: hidden;
+}
+.establishment-archive-views button {
+  background: #ffffff;
+  border: 0;
+  border-right: 1px solid #b7cfc3;
+  color: #2f4f40;
+  cursor: pointer;
+  font-weight: 800;
+  font-size: 13px;
+  min-height: 36px;
+  padding: 0 16px;
+}
+.establishment-archive-views button:last-child { border-right: 0; }
+.establishment-archive-views button.is-active { background: #0f6b42; color: #ffffff; }
+.establishment-archive-views button:focus-visible { outline: 3px solid #86c9a6; outline-offset: -3px; }
+.establishment-records-table tr.is-archived td { background: #f6f7f8; color: #4b5563; }
+.establishment-archived-badge {
+  background: #e5e7eb;
+  border-radius: 999px;
+  color: #374151;
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 800;
+  margin-left: 8px;
+  padding: 2px 8px;
+  vertical-align: middle;
+}
+.establishment-archived-line { color: #6b7280; display: block; font-size: 12px; margin-top: 4px; }
+.establishment-restore-btn {
+  align-items: center;
+  background: #ffffff;
+  border: 1px solid #0f6b42;
+  border-radius: 8px;
+  color: #0f6b42;
+  cursor: pointer;
+  display: inline-flex;
+  font-size: 13px;
+  font-weight: 800;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 10px;
+}
+.establishment-archived-banner {
+  background: #f3f4f6;
+  border: 1px solid #d1d5db;
+  border-left: 5px solid #6b7280;
+  border-radius: 10px;
+  margin: 0 0 16px;
+  padding: 12px 14px;
+}
+.establishment-archived-banner strong { color: #111827; display: block; }
+.establishment-archived-banner p { color: #4b5563; margin: 6px 0 0; }
+.establishment-archive-message {
+  background: #eef7f2;
+  border: 1px solid #b7dcc6;
+  border-radius: 8px;
+  color: #14532d;
+  font-weight: 700;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+}
+.establishment-archive-dialog { max-width: 520px; }
+.establishment-archive-dialog h3 { color: #111827; font-size: 20px; font-weight: 800; margin: 0 0 10px; }
+.establishment-archive-dialog p { color: #374151; line-height: 1.5; }
+.establishment-archive-reason { display: flex; flex-direction: column; gap: 6px; margin: 12px 0; font-weight: 700; }
+.establishment-archive-reason textarea {
+  border: 1px solid #a9c8b9;
+  border-radius: 8px;
+  font: inherit;
+  padding: 8px 10px;
+  resize: vertical;
+}
+.add-establishment-btn:disabled,
+.establishment-danger-btn:disabled { cursor: not-allowed; opacity: 0.5; }

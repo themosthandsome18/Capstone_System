@@ -18,6 +18,8 @@ import {
   fetchSanitationReports,
   fetchSanitationSubmissions,
   updateSanitationEstablishment,
+  archiveSanitationEstablishment,
+  unarchiveSanitationEstablishment,
   updateSanitationInspection,
   updateSanitationComplaint,
   updateSanitationRenewal,
@@ -514,6 +516,26 @@ export function SanitationDataProvider({ children }) {
     return updated;
   }
 
+  // Archive / restore: the answer replaces the row at once, the rest follows from one quiet reload.
+  async function setEstablishmentArchived(id, archived, reason = "") {
+    const updated = archived
+      ? await archiveSanitationEstablishment(id, reason)
+      : await unarchiveSanitationEstablishment(id);
+    markLocalWrite();
+    markListSource(["establishments"], "local");
+    setState((current) => ({
+      ...current,
+      establishments: current.establishments.map((item) =>
+        item.id === id ? { ...item, ...updated } : item
+      ),
+    }));
+    await loadSanitationData({ includeHouseholds: false, background: true });
+    return updated;
+  }
+
+  const archiveEstablishment = (id, reason) => setEstablishmentArchived(id, true, reason);
+  const restoreEstablishment = (id) => setEstablishmentArchived(id, false);
+
   async function deleteEstablishment(id) {
     setActionLoading(true);
     try {
@@ -721,6 +743,8 @@ export function SanitationDataProvider({ children }) {
 
     createEstablishment,
     updateEstablishment,
+    archiveEstablishment,
+    restoreEstablishment,
     deleteEstablishment,
 
     createInspection,

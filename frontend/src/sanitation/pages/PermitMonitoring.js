@@ -1,3 +1,4 @@
+import { currentEstablishments } from "../utils/establishmentArchive";
 import { complianceLabel } from "../utils/complianceLabel";
 import { useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -64,9 +65,12 @@ const SEVERITY_CONFIG = {
 
 function PermitMonitoring() {
   const navigate = useNavigate();
-  const { establishments, inspections, permitData, loading, error,
+  const { establishments: allEstablishments, inspections, permitData, loading, error,
     refreshEstablishments, refreshPermitData } =
     useSanitationData();
+  // Archived establishments stay viewable in Establishment Records and reports, but are
+  // left out of this page's current lists and counts (as the server does).
+  const establishments = useMemo(() => currentEstablishments(allEstablishments), [allEstablishments]);
   const { role } = useAuth();
   const canIssue = role === "admin" || role === "sanitation";
   const issuingRef = useRef(false);
