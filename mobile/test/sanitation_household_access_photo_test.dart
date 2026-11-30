@@ -193,12 +193,11 @@ void main() {
         expect(find.byType(HouseholdSurveyPage), findsOneWidget);
         expect(find.byType(HouseholdFrontPhotoPanel), findsOneWidget);
         expect(savedPhoto(), findsOneWidget);
+        // No Sitio choices are loaded any more (finding #5).
         expect(server.requests.map((request) => request.url.path), unorderedEquals([
-          '/api/households/records/71/front-photo/', '/api/sanitation/sitios/',
+          '/api/households/records/71/front-photo/',
         ]));
         expect(server.requests.every((request) => request.method == 'GET'), isTrue);
-        expect(server.requests.singleWhere((request) => request.url.path.endsWith('/sitios/'))
-            .url.queryParameters, {'barangay_id': '1'});
       }, () => server.client);
     });
 

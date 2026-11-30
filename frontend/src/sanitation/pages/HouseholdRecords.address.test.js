@@ -24,38 +24,35 @@ function edit(record = stored) {
  mockRecords = [{ ...record }]; render(<HouseholdRecords />);
  fireEvent.click(screen.getByTitle("Edit Household Record"));
 }
-const change = (label, value) => {
- if (label === "Sitio") {
-  fireEvent.change(screen.getByLabelText("Sitio"), { target: { value: "manual" } });
-  fireEvent.change(screen.getByLabelText("Manual Sitio"), { target: { value } });
- } else fireEvent.change(screen.getByLabelText(label), { target: { value } });
-};
+// Sitio is no longer an input (finding #5); HouseholdRecords.no-sitio.test.js covers it.
+const change = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 const save = () => fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
 test("creation sends separate text fields and barangay without a fabricated combined address", async () => {
  render(<HouseholdRecords />); fireEvent.click(screen.getByRole("button", { name: "Add Household" }));
  fireEvent.change(screen.getByPlaceholderText("Last name"), { target: { value: "Reyes" } });
- change("House Number", "01-b"); change("Barangay *", "Abo-abo"); change("Sitio", "lower sitio");
+ change("House Number", "01-b"); change("Barangay *", "Abo-abo");
  fireEvent.click(screen.getByRole("radio", { name: "Other", exact: true }));
  fireEvent.click(screen.getByRole("radio", { name: "Level 2", exact: true }));
  fireEvent.click(screen.getByRole("button", { name: "Save Household" }));
  await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
- expect(mockCreate.mock.calls[0][0]).toEqual(expect.objectContaining({ house_number: "01-b", sitio: "lower sitio", barangay: "Abo-abo", address: "" }));
+ expect(mockCreate.mock.calls[0][0]).toEqual(expect.objectContaining({ house_number: "01-b", barangay: "Abo-abo", address: "" }));
+ expect(mockCreate.mock.calls[0][0]).not.toHaveProperty("sitio");
 });
 test("details display all address information", () => {
  render(<HouseholdRecords />); fireEvent.click(screen.getByTitle("View Household Details"));
  for (const value of ["House Number", "01-A", "Sitio", "lower sitio"]) expect(screen.getByText(value)).toBeInTheDocument();
  expect(screen.getByText(stored.address, { normalizer: (text) => text })).toBeInTheDocument();
 });
-test.each([["House Number", "house_number", "B-9"], ["Sitio", "sitio", "new sitio"],
+test.each([["House Number", "house_number", "B-9"],
  ["Barangay *", "barangay", "Alitap"], ["Existing combined address", "address", "  exact CASE / new  "]])(
  "editing %s sends only the changed field", async (label, key, value) => {
  edit(); change(label, value); save();
- await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith(31, { [key]: value, ...(key === "sitio" ? { sitio_reference: null } : {}), ...(key === "barangay" ? { sitio: "", sitio_reference: null } : {}) }));
+ await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith(31, { [key]: value }));
 });
-test.each([["House Number", "house_number"], ["Sitio", "sitio"]])(
+test.each([["House Number", "house_number"]])(
  "clearing %s sends only an explicit empty string", async (label, key) => {
  edit(); change(label, ""); save();
- await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith(31, { [key]: "", ...(key === "sitio" ? { sitio_reference: null } : {}) }));
+ await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith(31, { [key]: "" }));
 });
 test.each([stored, { ...stored, house_number: undefined, sitio: undefined }])(
  "no-op preserves exact historical address and sends no request", (record) => {
@@ -65,8 +62,7 @@ test.each([stored, { ...stored, house_number: undefined, sitio: undefined }])(
 test("older payloads do not fabricate components and controls limit length", () => {
  const { house_number, sitio, ...legacy } = stored;
  edit(legacy);
- change("Sitio", "");
- for (const label of ["House Number", "Manual Sitio"]) {
+ for (const label of ["House Number"]) {
  expect(screen.getByLabelText(label)).toHaveValue("");
  expect(screen.getByLabelText(label)).toHaveAttribute("maxlength", "120");
  expect(screen.getByLabelText(label)).not.toBeRequired();

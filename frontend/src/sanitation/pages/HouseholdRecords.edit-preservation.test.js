@@ -217,8 +217,6 @@ test("new household interaction preserves POST payload behavior", async () => {
       barangay: "Abo-abo",
       address: "",
       house_number: "",
-      sitio: "",
-      sitio_reference: null,
       male_count: 0,
       female_count: 0,
       toilet_type: "none",
@@ -242,13 +240,11 @@ test("explicitly replacing a legacy custom source sends only the approved replac
   await waitFor(() => expect(mockUpdateHousehold).toHaveBeenCalledWith(11, { water_source: "Deep well" }));
 });
 
-test("manual Sitio-only edit preserves household location metadata and legacy hydration", async () => {
+test("household edit has no Sitio input and never sends the stored Sitio (finding #5)", async () => {
   render(<HouseholdRecords />);
   fireEvent.click(screen.getByTitle("Edit Household Record"));
-  expect(screen.getByRole("option", { name: /Saved Sitio:.*Exact legacy Sitio/ })).toBeTruthy();
-  fireEvent.change(screen.getByLabelText("Sitio"), { target: { value: "manual" } });
-  fireEvent.change(screen.getByLabelText("Manual Sitio"), { target: { value: "Synthetic manual" } });
+  expect(screen.queryByLabelText("Sitio")).toBeNull();
+  fireEvent.click(screen.getByRole("radio", { name: "Deep well", exact: true }));
   fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
-  await waitFor(() => expect(mockUpdateHousehold).toHaveBeenCalledWith(11,
-    { sitio: "Synthetic manual", sitio_reference: null }));
+  await waitFor(() => expect(mockUpdateHousehold).toHaveBeenCalledWith(11, { water_source: "Deep well" }));
 });

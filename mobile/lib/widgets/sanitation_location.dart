@@ -339,6 +339,7 @@ class SanitationSitioField extends StatelessWidget {
 
 /// A narrow PATCH editor also repairs legacy households that the full survey
 /// cannot represent safely. It never resubmits survey/inspection/photo fields.
+/// Sitio is no longer asked (finding #5) and never sent; the server clears it on a Barangay change.
 class SavedSanitationLocationPage extends StatefulWidget {
   const SavedSanitationLocationPage({
     super.key,
@@ -367,7 +368,7 @@ class _SavedSanitationLocationPageState
   String? _token;
   final int _revision = staffSessionRevision.value;
   bool _sessionInvalid = false;
-  SanitationSitioSelection? _sitio;
+  String? _barangay;
   SanitationLocationDetails _details = const SanitationLocationDetails();
   Map<String, dynamic>? _record;
   String? _error;
@@ -402,7 +403,7 @@ class _SavedSanitationLocationPageState
         _latitude.clear();
         _longitude.clear();
         _details = const SanitationLocationDetails();
-        _sitio?.invalidate();
+        _barangay = null;
         _confirmed = false;
         _changed = false;
         _saved = false;
@@ -438,19 +439,10 @@ class _SavedSanitationLocationPageState
       _details = SanitationLocationDetails.fromJson(record);
       _latitude.text = record['latitude']?.toString() ?? '';
       _longitude.text = record['longitude']?.toString() ?? '';
-      _sitio?.dispose();
-      _sitio = SanitationSitioSelection(
-        api: widget.api,
-        barangays: widget.barangays,
-        barangay: '${record['barangay'] ?? ''}',
-        text: '${record['sitio'] ?? ''}',
-        reference: record['sitio_reference'] as int?,
-        source: '${record['sitio_source'] ?? 'unknown'}',
-      );
+      _barangay = '${record['barangay'] ?? ''}';
       _confirmed =
           sanitationCoordinatePair(_latitude.text, _longitude.text) != null;
       _changed = false;
-      unawaited(_sitio!.load(_token!));
     } catch (error) {
       if (mounted) _error = conciseError(error);
     } finally {
@@ -498,11 +490,6 @@ class _SavedSanitationLocationPageState
 
   Future<void> _save() async {
     if (_saving || _locating || !_sessionValid || _record == null) return;
-    final site = _sitio!;
-    if (site.validationError != null) {
-      setState(() => _error = site.validationError);
-      return;
-    }
     if (_changed &&
         (!_confirmed ||
             sanitationCoordinatePair(_latitude.text, _longitude.text) ==
@@ -513,8 +500,7 @@ class _SavedSanitationLocationPageState
       return;
     }
     final changes = <String, dynamic>{
-      ...site.changes,
-      if (site.barangay != _record!['barangay']) 'barangay': site.barangay,
+      if (_barangay != _record!['barangay']) 'barangay': _barangay,
       if (_changed) ...{
         'latitude': double.parse(_latitude.text),
         'longitude': double.parse(_longitude.text),
@@ -536,7 +522,7 @@ class _SavedSanitationLocationPageState
       _saved = true;
       await _load();
       if (mounted && _sessionValid && _error == null) {
-        showAppMessage(context, 'Location and Sitio saved.');
+        showAppMessage(context, 'Location saved.');
       }
     } catch (error) {
       if (mounted && _sessionValid) {
@@ -553,7 +539,6 @@ class _SavedSanitationLocationPageState
     staffSessionRevision.removeListener(_sessionChanged);
     _latitude.dispose();
     _longitude.dispose();
-    _sitio?.dispose();
     super.dispose();
   }
 
@@ -574,7 +559,7 @@ class _SavedSanitationLocationPageState
         Text(_error!, key: const ValueKey('location-editor-error')),
       if (_record == null && !_loading && _sessionValid)
         TextButton(onPressed: _load, child: const Text('Retry loading record')),
-      if (_record != null && _sitio != null)
+      if (_record != null && _barangay != null)
         AbsorbPointer(
           absorbing: _saving || !_sessionValid,
           child: Column(
@@ -586,19 +571,21 @@ class _SavedSanitationLocationPageState
               Text('${_record!['address'] ?? ''}'),
               DropdownTile<String>(
                 label: 'Barangay',
-                value: _sitio!.barangay,
+                value: _barangay!,
                 items: {
                   ...widget.barangays.map((item) => item.name),
-                  _sitio!.barangay,
+                  _barangay!,
                 }.toList(),
                 itemLabel: (name) => name,
-                onChanged: (name) =>
-                    setState(() => _sitio!.changeBarangay(name, _token!)),
+                onChanged: (name) => setState(() => _barangay = name),
               ),
-              SanitationSitioField(
-                selection: _sitio!,
-                onRetry: () => _sitio!.load(_token!),
-              ),
+              // A Sitio saved earlier stays on the record and is shown read-only.
+              if ('${_record!['sitio'] ?? ''}'.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Text('Sitio: ${_record!['sitio']}',
+                      key: const ValueKey('location-saved-sitio')),
+                ),
               LocationCapturePanel(
                 latitude: _latitude.text,
                 longitude: _longitude.text,
@@ -640,7 +627,7 @@ class _SavedSanitationLocationPageState
                 onConfirm: () => setState(() => _confirmed = true),
               ),
               SubmitButton(
-                label: 'Save Location and Sitio',
+                label: 'Save Location',
                 loading: _saving,
                 onPressed: _save,
               ),

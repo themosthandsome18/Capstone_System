@@ -163,8 +163,6 @@ test("create sends exactly the Register New payload with no permit unless typed"
     permit_expiry_date: null,
     compliance_status: "not_yet_inspected",
     permit_status: "no_permit",
-    sitio_reference: null,
-    sitio: "",
   });
   expect(linkTourismResort).not.toHaveBeenCalled();
 });

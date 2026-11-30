@@ -437,12 +437,12 @@ void main() {
             find.textContaining('Reported accuracy 10.0 m'),
             findsOneWidget,
           );
-          await tester.tap(find.text('Save Location and Sitio'));
+          await tester.tap(find.text('Save Location'));
           await tester.pump();
           expect(writes, isEmpty);
           await tester.tap(find.text('Confirm Pin'));
           await tester.pump();
-          await tester.tap(find.text('Save Location and Sitio'));
+          await tester.tap(find.text('Save Location'));
           await tester.pump(const Duration(milliseconds: 100));
           expect(writes, hasLength(1));
           final body = jsonDecode(writes.single.body) as Map;
@@ -456,12 +456,12 @@ void main() {
           expect(find.textContaining('Synthetic failure'), findsOneWidget);
           expect(saved['latitude'], isNull);
           fail = false;
-          await tester.tap(find.text('Save Location and Sitio'));
+          await tester.tap(find.text('Save Location'));
           await tester.pump(const Duration(milliseconds: 100));
           expect(writes, hasLength(2));
           expect(saved['address'], 'Preserve complete address');
           expect(saved['sitio'], 'Legacy exact text');
-          expect(find.text('Location and Sitio saved.'), findsOneWidget);
+          expect(find.text('Location saved.'), findsOneWidget);
           await tester.pumpWidget(const SizedBox());
         }, () => client);
         client.close();

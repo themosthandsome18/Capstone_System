@@ -270,7 +270,8 @@ class _HouseholdSurveyPageState extends State<HouseholdSurveyPage> {
   SanitationLocationDetails _locationDetails = const SanitationLocationDetails();
   bool _locationEdited = false;
   int _locationGeneration = 0;
-  late final SanitationSitioSelection _sitioSelection;
+  // Sitio is no longer asked (finding #5) and never sent: an edit keeps the stored Sitio;
+  // a Barangay change makes the server clear it (it belongs to the old Barangay).
   bool _consentConfirmed = false;
   String? _editIncompatibility;
   late final Future<void> _sessionReady;
@@ -299,7 +300,6 @@ class _HouseholdSurveyPageState extends State<HouseholdSurveyPage> {
     _sessionPrefs = await SharedPreferences.getInstance();
     if (!mounted || _sessionInvalid) return;
     _sessionToken = _sessionPrefs!.getString(staffAuthTokenKey);
-    if (mounted && _sessionToken != null) unawaited(_sitioSelection.load(_sessionToken!));
   }
 
   bool _checkHouseholdSession() {
@@ -323,9 +323,6 @@ class _HouseholdSurveyPageState extends State<HouseholdSurveyPage> {
     staffSessionRevision.addListener(_onStaffSessionChanged);
     _sessionReady = _captureHouseholdSession();
     _barangay = widget.household?.barangay ?? widget.barangays.firstOrNull?.name ?? '';
-    _sitioSelection = SanitationSitioSelection(api: widget.api, barangays: widget.barangays,
-      barangay: _barangay, text: widget.household?.sitio ?? '',
-      reference: widget.household?.sitioReference, source: widget.household?.sitioSource ?? 'unknown');
     _locationDetails = widget.household?.locationDetails ?? const SanitationLocationDetails();
     if (widget.household != null) {
       _editIncompatibility = widget.household!.editIncompatibility;
@@ -394,7 +391,6 @@ class _HouseholdSurveyPageState extends State<HouseholdSurveyPage> {
       _houseNumber.clear();
       _latitude.clear();
       _longitude.clear();
-      _sitioSelection.invalidate();
       _locationDetails = const SanitationLocationDetails();
       _locationConfirmed = false;
       _locationEdited = false;
@@ -421,7 +417,6 @@ class _HouseholdSurveyPageState extends State<HouseholdSurveyPage> {
     _head.dispose();
     _address.dispose();
     _houseNumber.dispose();
-    _sitioSelection.dispose();
     _latitude.dispose();
     _longitude.dispose();
     super.dispose();
@@ -783,7 +778,7 @@ class _HouseholdSurveyPageState extends State<HouseholdSurveyPage> {
           if (widget.household != null) HouseholdRemarksView(remarks: widget.household!.remarks),
           if (widget.household?.surveyValues?['id'] case final int id when id > 0)
             FilledButton.icon(onPressed: _openLocationRepair,
-              icon: const Icon(Icons.location_on_outlined), label: const Text('Repair Location and Sitio')),
+              icon: const Icon(Icons.location_on_outlined), label: const Text('Repair Location')),
         ],
       );
     }
@@ -814,13 +809,15 @@ class _HouseholdSurveyPageState extends State<HouseholdSurveyPage> {
           value: _barangay,
           items: widget.barangays.map((item) => item.name).toList(),
           itemLabel: (item) => item,
-          onChanged: (item) => setState(() {
-            _barangay = item;
-            _sitioSelection.changeBarangay(item, _sessionToken ?? '');
-          }),
+          onChanged: (item) => setState(() => _barangay = item),
         ),
-        SanitationSitioField(selection: _sitioSelection,
-          onRetry: () => _sitioSelection.load(_sessionToken ?? '')),
+        // A Sitio saved earlier stays on the record and is shown read-only.
+        if (widget.household?.sitio.isNotEmpty ?? false)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Text('Sitio: ${widget.household!.sitio}',
+                key: const ValueKey('household-saved-sitio')),
+          ),
         AppTextField(
           controller: _address,
           label: widget.household == null ? 'Address' : 'Existing combined address',
@@ -937,10 +934,6 @@ class _HouseholdSurveyPageState extends State<HouseholdSurveyPage> {
     await _sessionReady;
     if (!mounted || _submitting || _locating || !_checkHouseholdSession()) return;
     if (_editIncompatibility != null) return;
-    if (_sitioSelection.validationError != null) {
-      showAppMessage(context, _sitioSelection.validationError!);
-      return;
-    }
     if (_head.text.trim().isEmpty) {
       showAppMessage(context, 'Household head is required.');
       return;
@@ -950,7 +943,7 @@ class _HouseholdSurveyPageState extends State<HouseholdSurveyPage> {
       return;
     }
     if (_houseNumber.text.length > 120) {
-      showAppMessage(context, 'House Number and Sitio must each be 120 characters or fewer.');
+      showAppMessage(context, 'House Number must be 120 characters or fewer.');
       return;
     }
     if (_male + _female <= 0) {
@@ -998,7 +991,6 @@ class _HouseholdSurveyPageState extends State<HouseholdSurveyPage> {
             : _address.text.trim(),
         houseNumber: stored == null || stored.containsKey('house_number') || _houseNumberEdited
             ? _houseNumber.text : null,
-        sitioChanges: _sitioSelection.changes,
         locationCapture: _locationEdited ? _locationDetails.capture : null,
         maleCount: _male,
         femaleCount: _female,

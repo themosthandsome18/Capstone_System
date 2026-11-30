@@ -1,5 +1,8 @@
 import RecordedLocation from "../components/RecordedLocation";
-import SitioField, { applySitioPayload, useRecordSession } from "../components/SitioField";
+// Sitio is no longer asked (finding #5). The forms carry no Sitio, so no request sends one: an
+// edit keeps the stored Sitio and a Barangay change makes the server clear it. A stored Sitio
+// is still shown read-only where it was shown before.
+import { applySitioPayload, useRecordSession } from "../components/SitioField";
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -133,7 +136,7 @@ export function printHouseholdProfile(record) {
           </div>
           <div class="box">
             <span>House Number</span><strong>${record.house_number || "Not recorded"}</strong>
-            <span>Sitio</span><strong>${record.sitio || "Not recorded"}</strong>
+            ${record.sitio ? `<span>Sitio</span><strong>${escapeHtml(record.sitio)}</strong>` : ""}
             <span>Barangay & Existing combined address</span>
             <strong>Brgy. ${record.barangay} ${record.address ? "• " + record.address : ""}</strong>
           </div>
@@ -250,7 +253,6 @@ const emptyForm = {
   barangay: "",
   address: "",
   house_number: "",
-  sitio: "",
   male_count: 0,
   female_count: 0,
   toilet_type: "none",
@@ -624,9 +626,6 @@ function HouseholdRecords() {
       barangay: record.barangay || "",
       address: record.address || "",
       house_number: record.house_number ?? "",
-      sitio: record.sitio ?? "",
-      sitio_reference: record.sitio_reference ?? null,
-      sitio_source: record.sitio_source ?? "unknown",
       male_count: record.male_count ?? 0,
       female_count: record.female_count ?? 0,
       toilet_type: record.toilet_type || "none",
@@ -658,10 +657,6 @@ function HouseholdRecords() {
 
   function updateField(field, value) {
     setForm((prev) => {
-      if (field === "sitioSelection") return { ...prev, ...value };
-      if (field === "barangay" && value !== prev.barangay) return { ...prev, barangay: value,
-        sitio: "", sitio_reference: null, _sitioMode: "", _sitioChanged: true,
-        _sitioBarangay: value, _sitioValid: true };
       if (field === "toilet_type" && (
         !isSepticApplicable(value) ||
         (value !== prev.toilet_type && prev.septic_tank_type === "septic_tank")
@@ -675,9 +670,6 @@ function HouseholdRecords() {
   async function handleSaveAdd() {
     const requestCurrent = sessionCurrent.checkpoint();
     if (saving || !requestCurrent()) return;
-    if (form._sitioChanged && (!form._sitioValid || form._sitioBarangay !== form.barangay)) {
-      setFormError("Choose a Sitio belonging to the selected Barangay, or use manual entry."); return;
-    }
     if (!householdReady) {
       setFormError("Household data is unverified. Retry loading before saving; your draft is retained.");
       return;
@@ -741,9 +733,6 @@ function HouseholdRecords() {
   async function handleSaveEdit() {
     const requestCurrent = sessionCurrent.checkpoint();
     if (saving || !requestCurrent()) return;
-    if (form._sitioChanged && (!form._sitioValid || form._sitioBarangay !== form.barangay)) {
-      setFormError("Choose a Sitio belonging to the selected Barangay, or use manual entry."); return;
-    }
     if (!householdReady) {
       setFormError("Household data is unverified. Retry loading before saving; your draft is retained.");
       return;
@@ -1316,7 +1305,7 @@ function HouseholdRecords() {
                 <HHDetailItem label="Household Code" value={viewRecord.household_code} />
                 <HHDetailItem label="Barangay" value={viewRecord.barangay} />
                 <HHDetailItem label="House Number" value={viewRecord.house_number || "Not recorded"} />
-                <HHDetailItem label="Sitio" value={viewRecord.sitio || "Not recorded"} />
+                {viewRecord.sitio && <HHDetailItem label="Sitio" value={viewRecord.sitio} />}
                 {viewRecord.address && <HHDetailItem label="Existing combined address" value={viewRecord.address} />}
                 <HHDetailItem label="Male Members" value={viewRecord.male_count} />
                 <HHDetailItem label="Female Members" value={viewRecord.female_count} />
@@ -1479,7 +1468,6 @@ function HouseholdForm({ form, updateField, formError, barangays, record, isEdit
       </div>
 
       <RecordedLocation record={record} />
-      <SitioField form={form} onChange={updateField} barangays={barangays} />
       <div className="hh-form-group">
         <label htmlFor="hh-combined-address">{isEditing ? "Existing combined address" : "Combined address (optional)"}</label>
         <input id="hh-combined-address"

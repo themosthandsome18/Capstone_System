@@ -16,13 +16,6 @@ Map<String, dynamic> addressed() => {
   'sitio': 'lower sitio',
 };
 
-Future<void> enterSitio(WidgetTester tester, String value) async {
-  final selection = tester.widget<SanitationSitioField>(find.byType(SanitationSitioField)).selection;
-  selection.select('manual');
-  await tester.pump();
-  await tester.enterText(find.widgetWithText(TextFormField, 'Manual Sitio'), value);
-}
-
 void main() {
   setUp(
     () => SharedPreferences.setMockInitialValues({
@@ -94,7 +87,6 @@ void main() {
             .value;
         await tester.enterText(field('Household head'), 'Local household');
         await tester.enterText(field('House Number'), '01-b');
-        await enterSitio(tester, 'new sitio');
         await tester.enterText(field('Latitude'), '14.19');
         await tester.enterText(field('Longitude'), '121.73');
         await tester.tap(find.widgetWithText(ChoiceChip, 'Bottomless'));
@@ -112,7 +104,8 @@ void main() {
         );
         final body = jsonDecode(requests.single.body) as Map<String, dynamic>;
         expect(body['house_number'], '01-b');
-        expect(body['sitio'], 'new sitio');
+        // Sitio is no longer asked (finding #5).
+        expect(body.containsKey('sitio'), isFalse);
         expect(body['barangay'], barangay);
         expect(body['address'], '');
       }, () => client);
@@ -127,7 +120,7 @@ void main() {
         tester.widget<AppTextField>(field('House Number')).controller.text,
         '',
       );
-      expect(tester.widget<SanitationSitioField>(find.byType(SanitationSitioField)).selection.text, '');
+      expect(find.byType(SanitationSitioField), findsNothing);
       expect(
         tester
             .widget<AppTextField>(field('Existing combined address'))
@@ -138,9 +131,10 @@ void main() {
     },
   );
 
+  // Sitio is no longer an input (finding #5); test/sanitation_no_sitio_input_test.dart
+  // covers that an edit keeps the stored Sitio.
   for (final entry in {
     'House Number': 'house_number',
-    'Sitio': 'sitio',
   }.entries) {
     for (final value in ['new value', '']) {
       testWidgets(
@@ -159,11 +153,7 @@ void main() {
           addTearDown(client.close);
           await http.runWithClient(() async {
             await pumpEdit(tester, stored);
-            if (entry.key == 'Sitio') {
-              await enterSitio(tester, value);
-            } else {
-              await tester.enterText(field(entry.key), value);
-            }
+            await tester.enterText(field(entry.key), value);
             await submitEdit(tester);
           }, () => client);
           expect(requests.single.method, 'PATCH');

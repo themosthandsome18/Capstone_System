@@ -274,9 +274,7 @@ export function sitioSelectionError(form) {
 // The next form state for one field change (the former updateField branches).
 export function nextEstablishmentForm(current, field, value) {
   if (field === "sitioSelection") { return { ...current, ...value }; }
-  if (field === "barangay") { return current.barangay === value ? current : ({ ...current,
-    barangay: value, sitio: "", sitio_reference: null, _sitioMode: "", _sitioChanged: true,
-    _sitioBarangay: value, _sitioValid: true }); }
+  // Sitio is no longer asked (finding #5): a Barangay change sends no Sitio; the server clears it.
   return {
     ...current,
     [field]: value,

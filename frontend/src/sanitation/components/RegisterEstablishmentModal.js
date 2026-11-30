@@ -3,7 +3,6 @@ import React, { useEffect, useRef } from "react";
 import { FiAlertTriangle, FiX } from "react-icons/fi";
 import LocationPicker from "../../shared/LocationPicker";
 import RecordedLocation from "./RecordedLocation";
-import SitioField from "./SitioField";
 import {
   CLIENT_BUSINESS_TYPE_CATEGORIES,
   businessTypeDisplayLabel,
@@ -193,7 +192,6 @@ export default function RegisterEstablishmentModal({
           </div>
 
           <RecordedLocation record={editingEstablishment} />
-          <SitioField form={form} onChange={onChange} barangays={barangays} />
           <label className="modal-field full">
             <span>Complete Address</span>
             <input

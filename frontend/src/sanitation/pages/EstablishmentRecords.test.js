@@ -573,7 +573,7 @@ describe("Register New Establishment", () => {
       permit_expiry_date: null,
       compliance_status: "not_yet_inspected",
       permit_status: "no_permit",
-      sitio: "", sitio_reference: null, location_capture: { method: "manual" },
+      location_capture: { method: "manual" },
     });
     expect(mockCtx.updateEstablishment).not.toHaveBeenCalled();
   });
@@ -690,7 +690,6 @@ describe("Edit Establishment preserves existing data", () => {
       owner_name: "Maria Dela Cruz",
       address: "14 Rizal St",
       barangay: "Polo",
-      sitio: "", sitio_reference: null,
     });
   });
 
@@ -1223,14 +1222,13 @@ describe("registration presentation and local feedback", () => {
   });
 });
 
-test("Sitio-only establishment edit preserves saved coordinates and device metadata", async () => {
+test("establishment edit has no Sitio input and never sends the stored Sitio (finding #5)", async () => {
   const form = openEditForm(501);
-  expect(within(form).getByRole("option", { name: /Saved Sitio: Exact legacy Sitio/ })).toBeTruthy();
-  fireEvent.change(within(form).getByLabelText("Sitio"), { target: { value: "manual" } });
-  fireEvent.change(within(form).getByLabelText("Manual Sitio"), { target: { value: "Synthetic manual" } });
+  expect(within(form).queryByLabelText("Sitio")).toBeNull();
+  setField(form, "Business Name", "existing bakery and cafe");
   const [id, payload] = await submittedEdit(form);
   expect(id).toBe(501);
-  expect(payload).toEqual({ sitio: "Synthetic manual", sitio_reference: null });
+  expect(payload).toEqual({ business_name: "Existing Bakery And Cafe" });
 });
 
 /* ================================================================== */
