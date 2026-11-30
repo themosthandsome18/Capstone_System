@@ -1083,3 +1083,43 @@ describe("inspection notes visibility", () => {
     }
   });
 });
+
+/* ------------------------------------------------------------------ */
+/* Finding #3: one quiet refresh after submitting a new inspection      */
+/* ------------------------------------------------------------------ */
+
+describe("submit refreshes quietly, once", () => {
+  async function submitNew() {
+    const modal = await openInspection("Aqua Station");
+    fireEvent.click(within(modal).getByText("Submit Inspection"));
+    await waitFor(() => expect(mockCtx.updateInspection).toHaveBeenCalledTimes(1));
+    return modal;
+  }
+
+  test("the draft created on the way to finalizing does not start its own reload", async () => {
+    mockCtx.refreshAfterInspectionSave = jest.fn();
+    await submitNew();
+    expect(mockCtx.createInspection).toHaveBeenCalledTimes(1);
+    expect(mockCtx.createInspection.mock.calls[0][1]).toEqual({ refresh: false });
+    // The finalize request refreshes by itself; no extra reload from the form.
+    await waitFor(() => expect(screen.queryByText(/Inspection finalized/)).toBeTruthy());
+    expect(mockCtx.refreshAfterInspectionSave).not.toHaveBeenCalled();
+  });
+
+  test("Save Draft keeps its own refresh", async () => {
+    mockCtx.refreshAfterInspectionSave = jest.fn();
+    const modal = await openInspection("Aqua Station");
+    fireEvent.click(within(modal).getByText("Save Draft"));
+    await waitFor(() => expect(mockCtx.createInspection).toHaveBeenCalledTimes(1));
+    expect(mockCtx.createInspection.mock.calls[0][1]).toEqual({ refresh: true });
+  });
+
+  test("if finalizing fails after the draft was created, the lists are still refreshed and the form keeps its values", async () => {
+    mockCtx.refreshAfterInspectionSave = jest.fn();
+    mockCtx.updateInspection.mockRejectedValueOnce({ status: 409, details: { code: "inspection_state_changed" } });
+    const modal = await submitNew();
+    await waitFor(() => expect(within(modal).getByRole("alert").textContent).toContain("Another inspection was finalized"));
+    expect(mockCtx.refreshAfterInspectionSave).toHaveBeenCalledTimes(1);
+    expect(document.querySelector(".inspection-modal")).not.toBe(null);
+  });
+});

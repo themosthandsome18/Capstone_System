@@ -525,24 +525,48 @@ export function SanitationDataProvider({ children }) {
     }
   }
 
-  async function createInspection(payload) {
+  // The saved inspection is shown at once (local, newer than any read in flight);
+  // establishment compliance, dashboard and reports follow from one quiet reload.
+  function showSavedInspection(saved) {
+    markLocalWrite();
+    if (!saved || saved.id == null) return;
+    markListSource(["inspections"], "local");
+    setState((current) => ({
+      ...current,
+      inspections: current.inspections.some((item) => item.id === saved.id)
+        ? current.inspections.map((item) => (item.id === saved.id ? saved : item))
+        : [saved, ...current.inspections],
+    }));
+  }
+
+  // Quiet reload after an inspection save. Not awaited: the overlay covers only
+  // the save. The ticket rules keep an older response from overwriting newer data;
+  // a failure shows "Inspection saved, but related data could not be refreshed".
+  const refreshAfterInspectionSave = useCallback(() => {
+    loadSanitationData({ includeHouseholds: false, background: true, savedRecordLabel: "Inspection" })
+      .catch(() => {});
+  }, [loadSanitationData]);
+
+  // `refresh: false` when another save follows at once (the form's draft before
+  // finalizing), so two full reloads never compete for the server.
+  async function createInspection(payload, { refresh = true } = {}) {
     setActionLoading(true);
     try {
       const created = await createSanitationInspection(payload);
-      markLocalWrite();
-      await loadSanitationData({ includeHouseholds: false, background: true, savedRecordLabel: "Inspection" });
+      showSavedInspection(created);
+      if (refresh) refreshAfterInspectionSave();
       return created;
     } finally {
       setActionLoading(false);
     }
   }
 
-  async function updateInspection(id, payload) {
+  async function updateInspection(id, payload, { refresh = true } = {}) {
     setActionLoading(true);
     try {
       const updated = await updateSanitationInspection(id, payload);
-      markLocalWrite();
-      await loadSanitationData({ includeHouseholds: false, background: true, savedRecordLabel: "Inspection" });
+      showSavedInspection(updated);
+      if (refresh) refreshAfterInspectionSave();
       return updated;
     } finally {
       setActionLoading(false);
@@ -701,6 +725,7 @@ export function SanitationDataProvider({ children }) {
 
     createInspection,
     updateInspection,
+    refreshAfterInspectionSave,
     deleteInspection,
 
     createRenewal,

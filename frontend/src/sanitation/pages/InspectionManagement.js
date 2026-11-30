@@ -41,6 +41,7 @@ function InspectionManagement() {
     error,
     createInspection,
     updateInspection,
+    refreshAfterInspectionSave,
   } = useSanitationData();
 
   const [view, setView] = useState("list");
@@ -648,6 +649,7 @@ function InspectionManagement() {
           businessTypes={businessTypes}
           createInspection={createInspection}
           updateInspection={updateInspection}
+          refreshAfterInspectionSave={refreshAfterInspectionSave}
           onSaved={setSaveNotice}
           onNew={() => { setSelectedEstablishment(current => ({ ...current, latestDraft: null })); setFormVersion(value => value + 1); }}
           onClose={() => setShowForm(false)}
@@ -866,6 +868,7 @@ function InspectionFormModal({
   businessTypes,
   createInspection,
   updateInspection,
+  refreshAfterInspectionSave,
   onSaved,
   onNew,
   onClose,
@@ -1018,6 +1021,8 @@ function InspectionFormModal({
 
     setSaving(true);
     setFormError("");
+    // Set when the draft was created without its own reload because finalizing follows.
+    let reloadOwed = false;
 
     try {
       const payload = {
@@ -1037,7 +1042,8 @@ function InspectionFormModal({
       if (!saved) {
         // Capture the server catalogue before finalization. Never create a second
         // inspection if the second request fails: retain the returned draft IDs.
-        saved = await createInspection({ ...payload, is_draft: true });
+        saved = await createInspection({ ...payload, is_draft: true }, { refresh: isDraft });
+        reloadOwed = !isDraft;
         setDraft(saved);
         setChecks(saved.checklist_items);
         if (!capturedCatalogueMatches(saved, requirementState, establishment)) {
@@ -1050,6 +1056,7 @@ function InspectionFormModal({
       if (draft || !isDraft) {
         result = await updateInspection(saved.id, { ...payload, ...basePayload(saved),
           checklist_items: saved === draft ? checks : saved.checklist_items });
+        reloadOwed = false; // the finalize request refreshed the lists itself
       }
 
       onSaved(isDraft ? "Draft saved. Establishment compliance and sanitary permit are unchanged."
@@ -1063,6 +1070,8 @@ function InspectionFormModal({
         setFormError(`${code === "inspection_state_changed" ? "Another inspection was finalized" : "The requirement catalogue changed"}. Your entered checklist and notes are preserved in this open form. Saved evidence is retained. Copy unsaved notes before closing, then review current requirements and record a new inspection. This draft will not be silently rebased.`);
       } else setFormError(getErrorMessage(requestError));
     } finally {
+      // The draft exists on the server even if finalizing failed: refresh quietly.
+      if (reloadOwed) refreshAfterInspectionSave?.();
       setSaving(false);
     }
   }
