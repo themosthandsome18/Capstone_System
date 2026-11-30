@@ -179,6 +179,106 @@
   text-align: center;
 }
 
+/* Sanitation: server-paged table with fixed column widths and a two-line date. */
+.activity-table-card table.activity-table-fixed {
+  min-width: 720px;
+  table-layout: fixed;
+}
+
+.activity-col-date { width: 128px; }
+.activity-col-user { width: 22%; }
+.activity-col-action { width: 116px; }
+.activity-col-type { width: 22%; }
+
+.activity-table-fixed td {
+  overflow-wrap: anywhere;
+}
+
+.activity-datetime {
+  display: flex;
+  flex-direction: column;
+  white-space: nowrap;
+}
+
+.activity-time {
+  color: #6b7a73;
+  font-size: 12px;
+  margin-top: 3px;
+}
+
+.activity-pager {
+  align-items: center;
+  border-top: 1px solid #e2ede7;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  justify-content: flex-end;
+  padding: 12px 18px;
+}
+
+.activity-pager-size {
+  align-items: center;
+  color: #4b5a53;
+  display: flex;
+  font-size: 13px;
+  font-weight: 700;
+  gap: 8px;
+}
+
+.activity-pager-size select {
+  border: 1px solid #a9c8b9;
+  border-radius: 8px;
+  height: 34px;
+  padding: 0 8px;
+}
+
+.activity-pager-range {
+  color: #4b5a53;
+  font-size: 13px;
+  font-weight: 700;
+  margin: 0;
+}
+
+.activity-pager-buttons {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.activity-pager-buttons button {
+  background: #ffffff;
+  border: 1px solid #a9c8b9;
+  border-radius: 8px;
+  color: #0f6b42;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 800;
+  height: 34px;
+  min-width: 34px;
+  padding: 0 8px;
+}
+
+.activity-pager-buttons button.is-current {
+  background: #0f6b42;
+  border-color: #0f6b42;
+  color: #ffffff;
+}
+
+.activity-pager-buttons button:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.activity-pager-buttons button.is-current:disabled {
+  opacity: 1;
+}
+
+.activity-pager-gap {
+  color: #6b7a73;
+  padding: 0 4px;
+}
+
 @media (max-width: 720px) {
   .activity-header,
   .activity-tools {
@@ -189,4 +289,41 @@
   .activity-summary-grid {
     grid-template-columns: 1fr;
   }
+
+  .activity-pager {
+    justify-content: flex-start;
+  }
+}
+
+/* Sanitation Activity Logs only: on narrow screens keep the navigation above the page (as
+   Establishment Records does) and let the wide table scroll inside its card. */
+@media (max-width: 760px) {
+  .sanitation-layout:has(.activity-page) { flex-direction: column; }
+  .sanitation-layout:has(.activity-page) > .sanitation-sidebar {
+    position: static;
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    height: auto;
+    max-height: 240px;
+  }
+  .sanitation-main:has(.activity-page) {
+    margin-left: 0;
+    width: 100%;
+    min-width: 0;
+  }
+  .sanitation-main:has(.activity-page) .sanitation-topbar {
+    height: auto;
+    min-height: 70px;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 14px;
+  }
+  .sanitation-main:has(.activity-page) .topbar-title { flex-basis: 100%; }
+  .sanitation-main:has(.activity-page) .sanitation-top-actions { width: 100%; min-width: 0; gap: 12px; }
+  .sanitation-main:has(.activity-page) .admin { flex: 1; min-width: 0; }
+  .sanitation-main:has(.activity-page) .admin-text { min-width: 0; overflow-wrap: anywhere; line-height: 1.4; }
+  .sanitation-content:has(.activity-page) { min-width: 0; }
+  .sanitation-content .activity-page { min-width: 0; }
+  .activity-table-card { min-width: 0; }
 }

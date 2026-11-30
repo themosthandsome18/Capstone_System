@@ -137,12 +137,13 @@ describe("with the keyboard", () => {
 });
 
 describe("Sanitation, which shares the page", () => {
-  it("shows every row with no paging at all, as before", async () => {
-    await open(makeLogs(12, 8, 5), "sanitation");
+  // Owner decision 2026-11-30: Sanitation now pages on the server (ActivityLogsPage.server-paging.test.js).
+  it("asks the server for page 1 of 10 instead of the newest 150, and has no tourism pager", async () => {
+    apiRequest.mockResolvedValue({ count: 0, page: 1, page_size: 10, results: [], totals: { create: 0, update: 0, delete: 0 } });
+    render(<ActivityLogsPage module="sanitation" />);
+    await screen.findByText("No activity logs found.");
 
-    expect(rowsShown()).toBe(25);
+    expect(apiRequest).toHaveBeenCalledWith("/activity-logs/?module=sanitation&page=1&page_size=10");
     expect(document.querySelector(".booking-pagination")).toBeNull();
-    expect(screen.queryByLabelText("Rows per page")).toBeNull();
-    expect(cards()).toEqual(["12", "8", "5"]);
   });
 });
