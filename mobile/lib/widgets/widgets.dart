@@ -2732,12 +2732,16 @@ class FormPageScaffold extends StatelessWidget {
     this.leading,
     this.padding = const EdgeInsets.fromLTRB(18, 8, 18, 24),
     this.titleAtStart = false,
+    this.controller,
   });
 
   final String title;
   final String subtitle;
   final List<Widget> children;
   final Widget? leading;
+
+  /// Optional: lets a form scroll the page (for example to its first error).
+  final ScrollController? controller;
 
   /// The padding of the page (the default is what every page has had).
   final EdgeInsets padding;
@@ -2765,6 +2769,7 @@ class FormPageScaffold extends StatelessWidget {
       ),
       body: SafeArea(
         child: ListView(
+          controller: controller,
           padding: padding,
           children: [
             Text(

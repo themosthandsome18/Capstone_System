@@ -170,6 +170,9 @@ void main() {
     await tester.pump();
     expect(find.text('Urgent · set automatically by category (24–48 hours)'), findsOneWidget);
 
+    // The categories sit in a scrollable box: bring this one into view first.
+    await tester.ensureVisible(find.text('Improper Garbage Disposal'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Improper Garbage Disposal'));
     await tester.pump();
     expect(find.text('Standard · set automatically by category (3–5 days)'), findsOneWidget);

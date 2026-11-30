@@ -1649,6 +1649,174 @@ class _GuideItem extends StatelessWidget {
   }
 }
 
+/// "What are you reporting?": the categories as a 2-column grid of chips inside a
+/// bounded box (about 4 rows) with a scrollbar and a bottom fade while more is
+/// below. Scrolling past either end of the box moves the page, so the page is
+/// never trapped. Long labels wrap; the box grows with large text.
+class _CommunityCategoryBox extends StatefulWidget {
+  const _CommunityCategoryBox({required this.categories, required this.selected, required this.onSelected});
+  final List<String> categories;
+  final String? selected;
+  final ValueChanged<String> onSelected;
+
+  @override
+  State<_CommunityCategoryBox> createState() => _CommunityCategoryBoxState();
+}
+
+class _CommunityCategoryBoxState extends State<_CommunityCategoryBox> {
+  static const _fill = Color(0xFFEAF3DE);
+  static const _ink = Color(0xFF3B6D11);
+  final ScrollController _scroll = ScrollController();
+  bool _moreBelow = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(_updateFade);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _updateFade());
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _updateFade() {
+    if (!mounted || !_scroll.hasClients) return;
+    final more = _scroll.position.extentAfter > 0.5;
+    if (more != _moreBelow) setState(() => _moreBelow = more);
+  }
+
+  /// Hands a drag that runs past the box's end to the page.
+  bool _passOverscroll(OverscrollNotification notification) {
+    if (notification.dragDetails == null) return false;
+    final page = Scrollable.maybeOf(context)?.position;
+    if (page == null) return false;
+    page.jumpTo((page.pixels + notification.overscroll).clamp(page.minScrollExtent, page.maxScrollExtent));
+    return true;
+  }
+
+  /// [width] is the grid cell's width. The chip lays its label out on one
+  /// line unless the label has a width of its own, so it gets one and wraps.
+  Widget _chip(String category, double width) {
+    final selected = widget.selected == category;
+    return ChoiceChip(
+      label: SizedBox(
+        width: (width - 24).clamp(24.0, double.infinity),
+        child: Row(
+          children: [
+            if (selected) ...[
+              const Icon(Icons.check, size: 18, color: _ink),
+              const SizedBox(width: 6),
+            ],
+            // The chip makes its label one line by default (DefaultTextStyle); wrap instead.
+            Expanded(child: Text(category, softWrap: true, maxLines: 99, overflow: TextOverflow.visible)),
+          ],
+        ),
+      ),
+      selected: selected,
+      showCheckmark: false,
+      padding: EdgeInsets.zero,
+      labelPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      selectedColor: _fill,
+      backgroundColor: Colors.white,
+      side: BorderSide(color: selected ? _ink : AppColors.border, width: selected ? 1.5 : 1),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      labelStyle: TextStyle(
+        color: selected ? _ink : AppColors.ink,
+        fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+        fontSize: 13,
+      ),
+      onSelected: (_) => widget.onSelected(category),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.0);
+    // About 4 rows of 48 px chips with 8 px gaps, plus the box padding. With large
+    // text the box grows by part of the text growth, so it still scrolls.
+    final height = (4 * 48 + 3 * 8 + 16) * (1 + (scale - 1) * 0.6);
+    List<Widget> rows(double width) {
+      // Two columns; one when large text would otherwise break single words.
+      if (width / scale < 220) {
+        return [
+          for (final category in widget.categories) ...[
+            if (category != widget.categories.first) const SizedBox(height: 8),
+            _chip(category, width),
+          ],
+        ];
+      }
+      final cell = (width - 8) / 2;
+      final out = <Widget>[];
+      for (var index = 0; index < widget.categories.length; index += 2) {
+        final second = index + 1 < widget.categories.length ? widget.categories[index + 1] : null;
+        if (out.isNotEmpty) out.add(const SizedBox(height: 8));
+        // Top-aligned: a chip with a wrapped label is taller than its neighbour.
+        // (IntrinsicHeight cannot measure a chip with a multi-line label.)
+        out.add(Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: _chip(widget.categories[index], cell)),
+            const SizedBox(width: 8),
+            Expanded(child: second == null ? const SizedBox.shrink() : _chip(second, cell)),
+          ],
+        ));
+      }
+      return out;
+    }
+    return Container(
+      key: const ValueKey('community-report-category-box'),
+      height: height,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.border),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Stack(
+        children: [
+          NotificationListener<OverscrollNotification>(
+            onNotification: _passOverscroll,
+            child: Scrollbar(
+              controller: _scroll,
+              thumbVisibility: true,
+              child: SingleChildScrollView(
+                controller: _scroll,
+                physics: const ClampingScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(8, 8, 14, 8),
+                child: LayoutBuilder(
+                  builder: (context, constraints) => Column(children: rows(constraints.maxWidth)),
+                ),
+              ),
+            ),
+          ),
+          if (_moreBelow)
+            Positioned(
+              key: const ValueKey('community-report-category-fade'),
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: 32,
+              child: const IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Color(0x00FFFFFF), Color(0xF2FFFFFF)],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 class _SanitationReportPageState extends State<SanitationReportPage> {
   static const _maxPhotos = 5;
   static const _dailyLimit = 5;
@@ -1661,6 +1829,19 @@ class _SanitationReportPageState extends State<SanitationReportPage> {
   final TextEditingController _latitude = TextEditingController();
   final TextEditingController _longitude = TextEditingController();
   late final ImagePicker _imagePicker = widget.imagePicker ?? ImagePicker();
+  // First-error focus/scroll follows the form's order (Your details first).
+  final ScrollController _pageScroll = ScrollController();
+  final FocusNode _nameFocus = FocusNode();
+  final FocusNode _contactFocus = FocusNode();
+  final FocusNode _addressFocus = FocusNode();
+  final FocusNode _descriptionFocus = FocusNode();
+  final GlobalKey _nameKey = GlobalKey();
+  final GlobalKey _contactKey = GlobalKey();
+  final GlobalKey _categoryKey = GlobalKey();
+  final GlobalKey _barangayKey = GlobalKey();
+  final GlobalKey _addressKey = GlobalKey();
+  final GlobalKey _descriptionKey = GlobalKey();
+  final GlobalKey _consentKey = GlobalKey();
   List<XFile> _photos = [];
   String? _category;
   String? _barangay;
@@ -1767,6 +1948,11 @@ class _SanitationReportPageState extends State<SanitationReportPage> {
     _description.dispose();
     _latitude.dispose();
     _longitude.dispose();
+    _pageScroll.dispose();
+    _nameFocus.dispose();
+    _contactFocus.dispose();
+    _addressFocus.dispose();
+    _descriptionFocus.dispose();
     super.dispose();
   }
 
@@ -1807,6 +1993,7 @@ class _SanitationReportPageState extends State<SanitationReportPage> {
     return FormPageScaffold(
       title: 'Community Report',
       subtitle: '',
+      controller: _pageScroll,
       children: [
         // a) Header with the scope guide link.
         Text(
@@ -1816,13 +2003,13 @@ class _SanitationReportPageState extends State<SanitationReportPage> {
                 color: AppColors.ink,
               ),
         ),
-        Row(
+        // Wraps (instead of overflowing) with large text.
+        Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            const Flexible(
-              child: Text(
-                'Make sure the Sanitary Section covers it.',
-                style: TextStyle(color: AppColors.muted, fontSize: 12.5),
-              ),
+            const Text(
+              'Make sure the Sanitary Section covers it.',
+              style: TextStyle(color: AppColors.muted, fontSize: 12.5),
             ),
             TextButton(
               onPressed: () => showSanitationScopeGuideDialog(context),
@@ -1833,22 +2020,69 @@ class _SanitationReportPageState extends State<SanitationReportPage> {
         ),
         const SizedBox(height: 12),
 
-        // b) Category chips (single select).
+        // b) Identity first (required; the client does not act on anonymous reports).
+        _sectionLabel('Your details'),
+        LayoutBuilder(builder: (context, constraints) {
+          final nameField = KeyedSubtree(
+            key: _nameKey,
+            child: TextField(
+              controller: _name,
+              focusNode: _nameFocus,
+              textCapitalization: TextCapitalization.words,
+              decoration: _fieldDecoration('Name *'),
+            ),
+          );
+          final contactField = KeyedSubtree(
+            key: _contactKey,
+            child: TextField(
+              controller: _contact,
+              focusNode: _contactFocus,
+              keyboardType: TextInputType.phone,
+              decoration: _fieldDecoration('Contact no. *', hint: '09XXXXXXXXX'),
+            ),
+          );
+          // Side by side unless the longer label would be cut at this text size.
+          final label = TextPainter(
+            text: TextSpan(text: 'Contact no. *', style: Theme.of(context).textTheme.bodyLarge),
+            textScaler: MediaQuery.textScalerOf(context),
+            textDirection: TextDirection.ltr,
+            maxLines: 1,
+          )..layout();
+          final fits = (constraints.maxWidth - 10) / 2 >= label.width + 40;
+          label.dispose();
+          if (!fits) {
+            return Column(children: [nameField, const SizedBox(height: 10), contactField]);
+          }
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: nameField),
+              const SizedBox(width: 10),
+              Expanded(child: contactField),
+            ],
+          );
+        }),
+        const SizedBox(height: 14),
+
+        // c) Category: a bounded, scrollable box of chips (single select).
         _sectionLabel('What are you reporting? *'),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: categories
-              .map(
-                (category) => ChoiceChip(
-                  label: Text(category),
-                  selected: _category == category,
-                  selectedColor: AppColors.green.withValues(alpha: 0.18),
-                  onSelected: (_) => setState(() => _category = category),
-                ),
-              )
-              .toList(),
+        KeyedSubtree(
+          key: _categoryKey,
+          child: _CommunityCategoryBox(
+            categories: categories,
+            selected: _category,
+            onSelected: (category) => setState(() => _category = category),
+          ),
         ),
+        if (_category != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              'Selected: $_category',
+              key: const ValueKey('community-report-selected'),
+              style: const TextStyle(fontWeight: FontWeight.w700, color: Color(0xFF3B6D11)),
+            ),
+          ),
         const SizedBox(height: 10),
 
         // c) Read-only urgency, derived from the category.
@@ -1893,6 +2127,7 @@ class _SanitationReportPageState extends State<SanitationReportPage> {
 
         // d) Barangay: 40 names, so a searchable sheet instead of a dropdown.
         Padding(
+          key: _barangayKey,
           padding: const EdgeInsets.only(bottom: 12),
           child: InkWell(
             key: const ValueKey('barangay-field'),
@@ -1916,7 +2151,9 @@ class _SanitationReportPageState extends State<SanitationReportPage> {
           children: [
             Expanded(
               child: TextField(
+                key: _addressKey,
                 controller: _address,
+                focusNode: _addressFocus,
                 textCapitalization: TextCapitalization.sentences,
                 decoration: _fieldDecoration(
                   'Location / Address *',
@@ -1990,7 +2227,9 @@ class _SanitationReportPageState extends State<SanitationReportPage> {
 
         // f) Description.
         TextField(
+          key: _descriptionKey,
           controller: _description,
+          focusNode: _descriptionFocus,
           maxLines: 5,
           maxLength: 1000,
           textCapitalization: TextCapitalization.sentences,
@@ -2033,31 +2272,10 @@ class _SanitationReportPageState extends State<SanitationReportPage> {
           ),
         const SizedBox(height: 16),
 
-        // h) Identity (required; the client does not act on anonymous reports).
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: TextField(
-                controller: _name,
-                textCapitalization: TextCapitalization.words,
-                decoration: _fieldDecoration('Name *'),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: TextField(
-                controller: _contact,
-                keyboardType: TextInputType.phone,
-                decoration: _fieldDecoration('Contact no. *', hint: '09XXXXXXXXX'),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-
-        // i) Privacy consent.
-        CheckboxListTile(
+        // h) Privacy consent.
+        KeyedSubtree(
+          key: _consentKey,
+          child: CheckboxListTile(
           key: const ValueKey('community-report-consent'),
           value: _consentConfirmed,
           onChanged: (value) => setState(() => _consentConfirmed = value ?? false),
@@ -2071,6 +2289,7 @@ class _SanitationReportPageState extends State<SanitationReportPage> {
             'I allow the Sanitary Section to use my name, contact number, '
             'photos and location to verify and follow up this report.',
           ),
+        ),
         ),
         const SizedBox(height: 8),
 
@@ -2183,20 +2402,39 @@ class _SanitationReportPageState extends State<SanitationReportPage> {
     );
   }
 
-  /// First problem that blocks submission, mirroring the server's rules.
-  String? _validationMessage() {
-    if (_category == null) return 'Choose what you are reporting.';
-    if (_barangay == null) return 'Choose a barangay.';
-    if (_address.text.trim().isEmpty) return 'Enter the location or address.';
-    if (_description.text.trim().isEmpty) return 'Describe what you saw.';
-    if (_name.text.trim().isEmpty) return 'Enter your name.';
+  /// First problem that blocks submission, in the form's order (same rules as
+  /// the server), with the field to bring into view.
+  (String, GlobalKey, FocusNode?)? _firstProblem() {
+    if (_name.text.trim().isEmpty) return ('Enter your name.', _nameKey, _nameFocus);
     if (!isValidPhMobileNumber(_contact.text)) {
-      return 'Enter a valid mobile number (e.g. 09171234567).';
+      return ('Enter a valid mobile number (e.g. 09171234567).', _contactKey, _contactFocus);
     }
+    if (_category == null) return ('Choose what you are reporting.', _categoryKey, null);
+    if (_barangay == null) return ('Choose a barangay.', _barangayKey, null);
+    if (_address.text.trim().isEmpty) return ('Enter the location or address.', _addressKey, _addressFocus);
+    if (_description.text.trim().isEmpty) return ('Describe what you saw.', _descriptionKey, _descriptionFocus);
     if (!_consentConfirmed) {
-      return 'Privacy consent is required before submitting.';
+      return ('Privacy consent is required before submitting.', _consentKey, null);
     }
     return null;
+  }
+
+  /// Scrolls the page to [key] (building it first if the list has not yet)
+  /// and focuses [focus] when the field takes text.
+  Future<void> _revealProblem(GlobalKey key, FocusNode? focus) async {
+    // A list item far from the screen is not built: step the page towards
+    // the top (every check comes before the consent box) until it is.
+    for (var step = 0; step < 20 && key.currentContext == null && _pageScroll.hasClients; step++) {
+      final position = _pageScroll.position;
+      if (position.pixels <= position.minScrollExtent) break;
+      _pageScroll.jumpTo((position.pixels - position.viewportDimension * 0.8)
+          .clamp(position.minScrollExtent, position.maxScrollExtent));
+      await WidgetsBinding.instance.endOfFrame;
+    }
+    final target = key.currentContext;
+    if (target == null || !mounted || !target.mounted) return;
+    await Scrollable.ensureVisible(target, alignment: 0.1, duration: const Duration(milliseconds: 250));
+    if (focus != null && mounted) focus.requestFocus();
   }
 
   Future<void> _submit() async {
@@ -2209,9 +2447,10 @@ class _SanitationReportPageState extends State<SanitationReportPage> {
       return;
     }
 
-    final problem = _validationMessage();
+    final problem = _firstProblem();
     if (problem != null) {
-      showAppMessage(context, problem);
+      showAppMessage(context, problem.$1);
+      await _revealProblem(problem.$2, problem.$3);
       return;
     }
 

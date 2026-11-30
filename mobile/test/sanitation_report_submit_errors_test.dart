@@ -118,6 +118,9 @@ Future<void> enter(WidgetTester tester, String label, String text) async {
 }
 
 Future<void> fillForm(WidgetTester tester) async {
+  // The categories sit in a scrollable box: bring this one into view first.
+  await tester.ensureVisible(find.text('Improper Garbage Disposal'));
+  await tester.pumpAndSettle();
   await tester.tap(find.text('Improper Garbage Disposal'));
   await tester.pump();
   await tester.tap(find.byKey(const ValueKey('barangay-field')));
