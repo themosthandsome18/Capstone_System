@@ -40,12 +40,12 @@ const tileLayers = {
   street: {
     attribution:
       '&copy; <a href="https://maps.google.com">Google Maps</a>',
-    url: "http://mt0.google.com/vt/lyrs=m&hl=en&x={x}&y={y}&z={z}",
+    url: "https://mt0.google.com/vt/lyrs=m&hl=en&x={x}&y={y}&z={z}",
   },
   satellite: {
     attribution:
       '&copy; <a href="https://maps.google.com">Google Maps Satellite</a>',
-    url: "http://mt0.google.com/vt/lyrs=y&hl=en&x={x}&y={y}&z={z}",
+    url: "https://mt0.google.com/vt/lyrs=y&hl=en&x={x}&y={y}&z={z}",
   },
 };
 

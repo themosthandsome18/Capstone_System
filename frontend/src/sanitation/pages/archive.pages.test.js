@@ -7,11 +7,12 @@ import React from "react";
 import "@testing-library/jest-dom";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
+const mockTileUrls = [];
 jest.mock("react-router-dom", () => ({ useLocation: () => ({ state: null }), useNavigate: () => jest.fn() }),
   { virtual: true });
 jest.mock("react-leaflet", () => ({
   MapContainer: ({ children }) => <div data-testid="map-container">{children}</div>,
-  TileLayer: () => null,
+  TileLayer: ({ url }) => { mockTileUrls.push(url); return null; },
   GeoJSON: () => null,
   Popup: ({ children }) => <div>{children}</div>,
   Marker: ({ icon, title, children }) => (
@@ -45,6 +46,17 @@ import fixture from "./establishmentReport.fixture.json";
 /* eslint-enable import/first */
 
 const markerTitles = () => screen.queryAllByTestId("map-marker").map((marker) => marker.getAttribute("title"));
+
+test("GIS map tiles are requested over https (street and satellite)", () => {
+  mockTileUrls.length = 0;
+  render(<SanitaryGISMap />);
+  fireEvent.click(screen.getByRole("button", { name: "Satellite" }));
+  expect(mockTileUrls.length).toBeGreaterThanOrEqual(2);
+  expect(new Set(mockTileUrls)).toEqual(new Set([
+    "https://mt0.google.com/vt/lyrs=m&hl=en&x={x}&y={y}&z={z}",
+    "https://mt0.google.com/vt/lyrs=y&hl=en&x={x}&y={y}&z={z}",
+  ]));
+});
 
 test("GIS hides archived establishments unless the optional layer is on, and shows them grey", () => {
   render(<SanitaryGISMap />);
