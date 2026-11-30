@@ -70,6 +70,9 @@ from api.services.staff_accounts import (
 from api.services.establishment_retention import (
     ESTABLISHMENT_RETENTION_CODE, ESTABLISHMENT_RETENTION_MESSAGE,
 )
+from api.services.establishment_archive import (
+    archived_response_body, can_archive, clean_reason, ensure_not_archived, set_archived,
+)
 from api.services.enforcement import issue_enforcement_stage
 from api.services.household import build_household_dashboard_payload
 from api.services.tracking_codes import (
@@ -116,7 +119,7 @@ def sanitation_bootstrap_data(request):
             ).data,
             "establishments": SanitaryEstablishmentSerializer(
                 with_establishment_rollups(
-                    SanitaryEstablishment.objects.select_related("business_type", "tracking_code_issued_by").all()
+                    SanitaryEstablishment.objects.select_related("business_type", "tracking_code_issued_by", "archived_by").all()
                 ).order_by("-updated_at", "-id"),
                 many=True,
             ).data,
@@ -159,7 +162,7 @@ def sanitation_establishment_list(request):
 
     if request.method == "GET":
         establishments = with_establishment_rollups(
-            SanitaryEstablishment.objects.select_related("business_type", "tracking_code_issued_by").all()
+            SanitaryEstablishment.objects.select_related("business_type", "tracking_code_issued_by", "archived_by").all()
         ).order_by("-updated_at", "-id")
         return Response(SanitaryEstablishmentSerializer(establishments, many=True).data)
 
@@ -191,22 +194,59 @@ def sanitation_establishment_detail(request, establishment_id):
             "detail": ESTABLISHMENT_RETENTION_MESSAGE,
         }, status=status.HTTP_409_CONFLICT)
 
-    serializer = SanitaryEstablishmentSerializer(
-        establishment,
-        data=request.data,
-        partial=request.method == "PATCH",
-    )
-    serializer.is_valid(raise_exception=True)
-    establishment = serializer.save()
-    log_activity(
-        request,
-        MODULE_SANITATION,
-        ACTION_UPDATE,
-        establishment,
-        label=establishment.business_name,
-        record_id=establishment.pk,
-    )
+    with transaction.atomic():
+        # Archived records are read-only; decided on the locked row (archive may race this edit).
+        establishment = SanitaryEstablishment.objects.select_for_update().get(pk=establishment.pk)
+        if establishment.is_archived:
+            return Response(archived_response_body(), status=status.HTTP_409_CONFLICT)
+        serializer = SanitaryEstablishmentSerializer(
+            establishment,
+            data=request.data,
+            partial=request.method == "PATCH",
+        )
+        serializer.is_valid(raise_exception=True)
+        establishment = serializer.save()
+        log_activity(
+            request,
+            MODULE_SANITATION,
+            ACTION_UPDATE,
+            establishment,
+            label=establishment.business_name,
+            record_id=establishment.pk,
+        )
     return Response(serializer.data)
+
+
+def _archive_view(request, establishment_id, archived):
+    if not can_archive(request.user):
+        return Response(
+            {"detail": "Only an administrator, the Sanitation head or an Office account can archive or restore establishments."},
+            status=status.HTTP_403_FORBIDDEN,
+        )
+    reason = ""
+    if archived:
+        data = request.data if isinstance(request.data, dict) else {}
+        reason = clean_reason(data.get("reason"))
+        if reason is None:
+            return Response({"reason": "Send the reason as text of at most 500 characters."},
+                            status=status.HTTP_400_BAD_REQUEST)
+    establishment, _ = set_archived(request, establishment_id, archived, reason)
+    establishment = SanitaryEstablishment.objects.select_related("business_type", "archived_by").get(pk=establishment.pk)
+    return Response(SanitaryEstablishmentSerializer(establishment).data)
+
+
+@api_view(["POST"])
+@module_required("sanitation")
+def sanitation_establishment_archive(request, establishment_id):
+    """Archive (never delete): body {"reason": "..."} optional. Idempotent."""
+    return _archive_view(request, establishment_id, True)
+
+
+@api_view(["POST"])
+@module_required("sanitation")
+def sanitation_establishment_unarchive(request, establishment_id):
+    """Restore an archived establishment. Idempotent."""
+    return _archive_view(request, establishment_id, False)
 
 
 @api_view(["GET"])
@@ -458,6 +498,10 @@ def sanitation_inspection_detail(request, inspection_id):
             status=status.HTTP_409_CONFLICT,
         )
 
+    if request.method != "DELETE":
+        # A draft of an archived establishment is frozen until it is restored.
+        ensure_not_archived(inspection.establishment)
+
     if request.method == "DELETE":
         inspection_label = str(inspection)
         inspection_id_value = inspection.pk
@@ -513,18 +557,21 @@ def sanitation_renewal_list(request):
     if not data.get("renewal_id"):
         data["renewal_id"] = generate_renewal_id()
 
-    serializer = SanitaryPermitRenewalSerializer(data=data)
-    serializer.is_valid(raise_exception=True)
-    renewal = serializer.save()
-    sync_renewal_progress(renewal)
-    log_activity(
-        request,
-        MODULE_SANITATION,
-        ACTION_CREATE,
-        renewal,
-        label=renewal.establishment.business_name,
-        record_id=renewal.renewal_id,
-    )
+    with transaction.atomic():
+        serializer = SanitaryPermitRenewalSerializer(data=data)
+        serializer.is_valid(raise_exception=True)
+        ensure_not_archived(SanitaryEstablishment.objects.select_for_update().get(
+            pk=serializer.validated_data["establishment"].pk))
+        renewal = serializer.save()
+        sync_renewal_progress(renewal)
+        log_activity(
+            request,
+            MODULE_SANITATION,
+            ACTION_CREATE,
+            renewal,
+            label=renewal.establishment.business_name,
+            record_id=renewal.renewal_id,
+        )
 
     return Response(
         SanitaryPermitRenewalSerializer(renewal).data,
@@ -541,21 +588,20 @@ def sanitation_renewal_detail(request, renewal_id):
         return Response(SanitaryPermitRenewalSerializer(renewal).data)
 
     if request.method == "DELETE":
-        label = renewal.establishment.business_name
-        record_id_value = renewal.renewal_id
-        renewal.delete()
-        log_activity(
-            request,
-            MODULE_SANITATION,
-            ACTION_DELETE,
-            renewal,
-            label=label,
-            record_id=record_id_value,
-        )
-        return Response(status=status.HTTP_204_NO_CONTENT)
+        # Renewals are permit history and are never deleted.
+        return Response({
+            "code": "renewal_deletion_protected",
+            "detail": "Permit renewals cannot be deleted; they are kept as permit history.",
+        }, status=status.HTTP_409_CONFLICT)
 
     # Commit the PATCH's renewal/establishment writes and required audit together.
     with transaction.atomic():
+        # Lock order: establishment, then renewal. A renewal of an archived
+        # establishment is frozen until it is restored.
+        establishment = SanitaryEstablishment.objects.select_for_update().get(pk=renewal.establishment_id)
+        ensure_not_archived(establishment)
+        renewal = SanitaryPermitRenewal.objects.select_for_update().select_related(
+            "establishment", "establishment__business_type").get(pk=renewal.pk)
         action = request.data.get("action")
         if action == "advance_stage":
             renewal = advance_renewal_stage(renewal)

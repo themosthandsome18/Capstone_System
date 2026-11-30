@@ -34,6 +34,8 @@ WEB_KEYS = {
     "permit_number", "permit_size", "permit_size_label", "permit_status", "permit_status_label", "remarks",
     "risk_level", "risk_score", "sitio", "sitio_reference", "sitio_source", "tracking_code_issued_at",
     "tracking_code_issued_by_name", "updated_at",
+    # 0087 archive fields (owner-approved addition).
+    "is_archived", "archived_at", "archived_by_name", "archive_reason",
 }
 MOBILE_KEYS = {
     "address", "barangay", "business_name", "business_type", "business_type_name", "compliance_status",
@@ -44,7 +46,8 @@ MOBILE_KEYS = {
 }
 # Phase 3 deliberately added the minimal linked-establishment summary to this endpoint.
 TOURISM_RESORT_KEYS = {"resort_id", "resort_name", "type", "location", "is_active", "sanitation_establishment"}
-LINK_SUMMARY_KEYS = {"id", "business_name", "compliance_status", "permit_status", "linked_at"}
+LINK_SUMMARY_KEYS = {"id", "business_name", "compliance_status", "permit_status", "linked_at",
+                     "is_archived"}  # 0087: additive archive flag (owner-approved addition)
 LINK_FIELDS = ("tourism_resort", "tourism_linked_by", "tourism_linked_at")
 
 

@@ -5,6 +5,7 @@ from django.core.exceptions import PermissionDenied
 from django.http import HttpResponseForbidden
 
 from .services.establishment_retention import ESTABLISHMENT_RETENTION_MESSAGE
+from .services.establishment_archive import ESTABLISHMENT_ARCHIVED_MESSAGE
 from .services.sanitation import lock_inspection_for_write
 from .services.public_reporting import (
     PublicSubmissionDeletionProtected, RETENTION_MESSAGE, is_public_submission_digest,
@@ -201,6 +202,8 @@ class SanitaryEstablishmentAdminForm(forms.ModelForm):
             using = self.instance._state.db
             with transaction.atomic(using=using):
                 current = SanitaryEstablishment.objects.using(using).select_for_update().filter(pk=self.instance.pk).first()
+                if current is not None and current.is_archived:
+                    raise forms.ValidationError(ESTABLISHMENT_ARCHIVED_MESSAGE)
                 if (current is not None and current.enforcement_stage == "suspension"
                         and "permit_status" in self.data
                         and self.data["permit_status"] != "suspended"):
@@ -215,7 +218,8 @@ class SanitaryEstablishmentAdmin(admin.ModelAdmin):
     form = SanitaryEstablishmentAdminForm
     # The Tourism link is set only by the (future) explicit staff link workflow,
     # never by hand in admin, so it is shown read-only here.
-    readonly_fields = ("compliance_status", "enforcement_stage", "tourism_resort", "tourism_linked_by", "tourism_linked_at")
+    readonly_fields = ("compliance_status", "enforcement_stage", "tourism_resort", "tourism_linked_by", "tourism_linked_at",
+                       "is_archived", "archived_at", "archived_by", "archive_reason")
 
     def save_model(self, request, obj, form, change):
         # Read-only UI alone is insufficient: ModelAdmin saves the entire form
@@ -224,6 +228,8 @@ class SanitaryEstablishmentAdmin(admin.ModelAdmin):
         with transaction.atomic(using=using):
             if change:
                 current = SanitaryEstablishment.objects.using(using).select_for_update().get(pk=obj.pk)
+                if current.is_archived:
+                    raise PermissionDenied(ESTABLISHMENT_ARCHIVED_MESSAGE)
                 obj.compliance_status = current.compliance_status
             else:
                 obj.compliance_status = SanitaryEstablishment._meta.get_field("compliance_status").get_default()

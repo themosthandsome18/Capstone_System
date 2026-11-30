@@ -17,6 +17,7 @@ APPROVED = (
     '0084_sanitaryinspection_base_inspection',
     '0085_sanitaryinspection_draft_provenance',
     '0086_userprofile_sanitation_account_type',
+    '0087_sanitaryestablishment_archive',
 )
 BASELINE = '0078_apply_client_requirement_list'
 HEALTH = '/cutover/health/'
@@ -123,6 +124,12 @@ def validate_database(connection, executor, require_complete=False):
         # 0086 keeps a real database default ('') so the previous backend can
         # still insert profiles while the deploy replaces it.
         column('api_userprofile','sanitation_account_type',flags[7],'varchar','NO',32,"''::character varying")
+        # 0087 archive: real database defaults on the two NOT NULL columns, so the
+        # previous backend can still insert establishments while the deploy replaces it.
+        column(establishment,'is_archived',flags[8],'bool','NO',None,'false')
+        column(establishment,'archived_at',flags[8],'timestamptz','YES')
+        column(establishment,'archived_by_id',flags[8],'int4','YES')
+        column(establishment,'archive_reason',flags[8],'text','NO',None,"''::text")
         def constraint(table, kind, definition):
             if (table,kind,True,definition) not in constraints:
                 raise CutoverError('required_constraint_missing')
@@ -139,6 +146,12 @@ def validate_database(connection, executor, require_complete=False):
             constraint(establishment,'c','CHECK (((tourism_resort_id IS NOT NULL) OR ((tourism_linked_at IS NULL) AND (tourism_linked_by_id IS NULL))))')
         if flags[5]:
             constraint(inspection,'f','FOREIGN KEY (base_inspection_id) REFERENCES api_sanitaryinspection(id) DEFERRABLE INITIALLY DEFERRED')
+        if flags[8]:
+            constraint(establishment,'f','FOREIGN KEY (archived_by_id) REFERENCES auth_user(id) DEFERRABLE INITIALLY DEFERRED')
+            if not any(t == establishment and name == 'san_est_archived_idx' and valid
+                       and definition.endswith('USING btree (is_archived)')
+                       for t,name,valid,definition in indexes):
+                raise CutoverError('required_index_missing')
         if require_complete and pending:
             raise CutoverError('schema_upgrade_required')
         return list(pending)

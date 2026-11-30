@@ -1049,6 +1049,22 @@ class SanitaryEstablishment(models.Model):
     )
     tourism_linked_at = models.DateTimeField(null=True, blank=True)
 
+    # Archive instead of delete (data is never deleted). Written only by the archive /
+    # unarchive endpoints; an archived record is read-only and left out of current
+    # lists and counts, while its history stays viewable. db_default so a row inserted
+    # by the previous backend during the deploy is not archived.
+    is_archived = models.BooleanField(default=False, db_default=False, editable=False)
+    archived_at = models.DateTimeField(null=True, blank=True, editable=False)
+    archived_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        editable=False,
+        related_name="+",
+    )
+    archive_reason = models.TextField(blank=True, default="", db_default="", editable=False)
+
     remarks = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -1069,6 +1085,7 @@ class SanitaryEstablishment(models.Model):
             models.Index(fields=["permit_status"], name="san_est_permit_idx"),
             models.Index(fields=["compliance_status"], name="san_est_compliance_idx"),
             models.Index(fields=["updated_at"], name="san_est_updated_idx"),
+            models.Index(fields=["is_archived"], name="san_est_archived_idx"),
         ]
 
     def __str__(self):

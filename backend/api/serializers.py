@@ -22,6 +22,7 @@ from .services.inspection_rules import (
     require_unchanged_catalogue,
 )
 from .services.upload import absolute_media_url, relative_media_url
+from .services.establishment_archive import ensure_not_archived
 from .location_serializers import SanitationLocationSerializer
 from .models import (
     ActivityLog,
@@ -697,6 +698,8 @@ class SanitaryEstablishmentSerializer(SanitationLocationSerializer):
     risk_score = serializers.SerializerMethodField()
     risk_level = serializers.SerializerMethodField()
     open_complaints = serializers.SerializerMethodField()
+    # Archive (read-only here; written only by the archive / unarchive endpoints).
+    archived_by_name = serializers.SerializerMethodField()
 
     class Meta:
         model = SanitaryEstablishment
@@ -741,6 +744,10 @@ class SanitaryEstablishmentSerializer(SanitationLocationSerializer):
             "is_account_linked",
             "tracking_code_issued_at",
             "tracking_code_issued_by_name",
+            "is_archived",
+            "archived_at",
+            "archived_by_name",
+            "archive_reason",
             "created_at",
             "updated_at",
         ]
@@ -763,6 +770,7 @@ class SanitaryEstablishmentSerializer(SanitationLocationSerializer):
         using = instance._state.db
         with transaction.atomic(using=using):
             current = SanitaryEstablishment.objects.using(using).select_for_update().get(pk=instance.pk)
+            ensure_not_archived(current)
             if (current.enforcement_stage == "suspension"
                     and "permit_status" in validated_data
                     and validated_data["permit_status"] != "suspended"):
@@ -770,6 +778,12 @@ class SanitaryEstablishmentSerializer(SanitationLocationSerializer):
                     "permit_status": "Reinstatement is unavailable for enforcement-suspended permits.",
                 })
             return super().update(current, validated_data)
+
+    def get_archived_by_name(self, obj):
+        if not obj.archived_by_id:
+            return ""
+        user = obj.archived_by
+        return user.get_full_name().strip() or user.username
 
     def get_tracking_code_issued_by_name(self, obj):
         user = obj.tracking_code_issued_by
@@ -962,6 +976,8 @@ class SanitaryPermitRenewalSerializer(serializers.ModelSerializer):
         read_only=True,
     )
     barangay = serializers.CharField(source="establishment.barangay", read_only=True)
+    # Additive: renewals of an archived establishment stay listed (history) but are frozen.
+    establishment_is_archived = serializers.BooleanField(source="establishment.is_archived", read_only=True)
     stage_label = serializers.CharField(source="get_stage_display", read_only=True)
     payment_status_label = serializers.CharField(
         source="get_payment_status_display",
@@ -974,6 +990,7 @@ class SanitaryPermitRenewalSerializer(serializers.ModelSerializer):
             "id",
             "renewal_id",
             "establishment",
+            "establishment_is_archived",
             "establishment_name",
             "owner_name",
             "business_type_name",
@@ -1281,7 +1298,10 @@ class SanitaryInspectionCreateSerializer(serializers.ModelSerializer):
         # The first field validated: lock and re-read the establishment before the
         # catalogue is checked and before any inspection row is written.
         lock_requirement_catalogue()
-        return SanitaryEstablishment.objects.select_for_update().get(pk=value.pk)
+        establishment = SanitaryEstablishment.objects.select_for_update().get(pk=value.pk)
+        # No new inspection (or draft moved) onto an archived establishment: 409, nothing written.
+        ensure_not_archived(establishment)
+        return establishment
 
     def _retain_draft_rows(self, items, saved):
         by_id = {row.pk: row for row in saved}

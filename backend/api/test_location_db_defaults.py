@@ -26,6 +26,11 @@ BEFORE = ("api", "0075_merge_production_and_photos")
 # its project state is the schema the previously deployed backend writes with.
 PRODUCTION_LINEAGE = ("api", "0074_resort_is_fallback")
 
+# 0087 (owner-approved addition): the archive columns the old backend also omits. They are
+# covered by database defaults, so an old-backend INSERT still succeeds (proved on disposable
+# PostgreSQL by api.test_establishment_archive.EstablishmentArchiveMigrationTests).
+ARCHIVE_DEFAULTS = {"is_archived": False, "archive_reason": ""}
+
 EXPECTED_DEFAULTS = {
     (HouseholdSanitationRecord, "location_source"): "unknown",
     (HouseholdSanitationRecord, "sitio_source"): "unknown",
@@ -56,6 +61,12 @@ class LocationDbDefaultContractTests(SimpleTestCase):
                     if f.column not in old_columns and not f.null
                 }
                 expected = {name for (owner, name) in EXPECTED_DEFAULTS if owner is model}
+                if model is SanitaryEstablishment:
+                    expected |= set(ARCHIVE_DEFAULTS)
+                    for name, value in ARCHIVE_DEFAULTS.items():
+                        field = model._meta.get_field(name)
+                        self.assertIsNot(field.db_default, NOT_PROVIDED, f"{name}: missing database default")
+                        self.assertEqual(field.db_default, value)
                 self.assertEqual(omitted_required, expected)
 
     def test_migration_0076_contains_only_the_five_default_changes(self):

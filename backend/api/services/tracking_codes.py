@@ -19,6 +19,7 @@ from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
+from api.services.establishment_archive import PORTAL_CLOSED_MESSAGE, ensure_not_archived
 from api.models import (
     PERMIT_STATUS_SUSPENDED,
     SANITARY_INSPECTION_RESULT_CHOICES,
@@ -191,6 +192,9 @@ def owner_status_payload(establishment, today):
             "Please renew at the Sanitary Office."
         )
 
+    if establishment.is_archived:
+        return closed_owner_status_payload(establishment)
+
     requirements, requirements_note, inspection_result = owner_requirements_checklist(establishment)
 
     return {
@@ -217,6 +221,32 @@ def owner_status_payload(establishment, today):
         "requirements": requirements,
         "requirements_note": requirements_note,
         "inspection_result": inspection_result,
+    }
+
+
+def closed_owner_status_payload(establishment):
+    """The portal answer for an archived (closed) establishment: the same keys the installed
+    app reads, no permit validity, and the closed message. The installed app shows
+    `suspended_notice` as an urgent notice and hides the result card when
+    `inspection_result` is absent, so the message goes there too; `closed_notice` and
+    `is_closed` are additive for newer apps."""
+    return {
+        "business_name": establishment.business_name,
+        "business_type": establishment.business_type.name,
+        "barangay": establishment.barangay,
+        "permit_number": establishment.permit_number.strip() or None,
+        "permit_status": "closed",
+        "permit_status_label": "Closed",
+        "permit_expiry_date": None,
+        "days_left": None,
+        "is_expired": False,
+        "renewal_notice": None,
+        "expired_notice": None,
+        "suspended_notice": PORTAL_CLOSED_MESSAGE,
+        "requirements": [],
+        "requirements_note": PORTAL_CLOSED_MESSAGE,
+        "is_closed": True,
+        "closed_notice": PORTAL_CLOSED_MESSAGE,
     }
 
 
@@ -310,6 +340,8 @@ def issue_tracking_code(establishment_id, user, require_encryption=False):
                     .select_related("business_type")
                     .get(pk=establishment_id)
                 )
+                # No new code for an archived (closed) establishment: 409, nothing written.
+                ensure_not_archived(establishment)
                 establishment.tracking_code_hash = digest
                 establishment.tracking_code_encrypted = encrypted
                 establishment.tracking_code_issued_at = timezone.now()

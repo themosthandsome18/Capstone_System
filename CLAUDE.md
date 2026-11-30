@@ -7,9 +7,27 @@ state when each section was written and are historical.
 
 `backend/build.sh` no longer runs a plain `migrate` (the "Render runs migrate in build.sh" notes below are historical). It
 runs `cutover_wsgi.py` (procedure: `docs/render-cutover.md`): migrations happen only with `CAPSTONE_BUILD_MODE=upgrade` +
-`CAPSTONE_RUNTIME_MODE=candidate`, and only for the exact approved suffix in `cutover_wsgi.APPROVED` (now through 0086);
+`CAPSTONE_RUNTIME_MODE=candidate`, and only for the exact approved suffix in `cutover_wsgi.APPROVED` (now through 0087; 0087 is committed but NOT yet released, see below);
 `serve` builds refuse a pending migration. A new migration must be added to that allowlist and its physical-schema check, or
 every backend build is refused. Never apply a migration to production by hand.
+
+## Establishment archive instead of delete (0087; committed 2026-12-01, NOT released)
+
+Data is never deleted. `SanitaryEstablishment` gains `is_archived` (db_default false), `archived_at`, `archived_by`
+(SET_NULL) and `archive_reason` (db_default ''), written only by `POST /api/sanitation/establishments/<id>/archive/`
+(`{reason?}`, max 500) and `.../unarchive/` (`api/services/establishment_archive.py`): admin, Sanitation head and Office
+accounts only (`staff_access` admin/head/manager; field and unclassified 403), row lock, idempotent, ActivityLog with the
+reason. While archived: 409 `establishment_archived` and nothing written for edits (API and Django admin), new
+inspections (web and mobile, checked before any photo upload), draft edit/finalize, renewal create and every renewal PATCH,
+tracking-code issue/reset, enforcement stages, front-photo upload and Tourism linking. Viewing everything, deleting a
+draft, Unlink and GET reprint stay allowed. Restore unfreezes drafts and renewals. Current lists and counts
+(`services/sanitation.py` dashboard/submissions/reports/permits/renewal summary, staff app bootstrap establishments and
+their inspections, due notifications, link candidates) leave archived out; the web establishment list, inspections and
+renewal rows (with `establishment_is_archived`) stay complete for history. Portal: `permit_status` "closed" with the closed
+message (also in `suspended_notice` for APK 1.2.7+17), no validity, no result. Permit verify: 410 "Not valid: establishment
+record closed". `DELETE /api/sanitation/renewals/<id>/` now 409 `renewal_deletion_protected`. Release runbook:
+`docs/release-0087-establishment-archive.md`. Tests: `api.test_establishment_archive` (SQLite+admin `--unit` runner; the
+race and migration classes also on `backend.settings_owner_throttle_test`), `test_cutover`.
 
 ## Staff / Inspector Accounts (0086; released 2026-11-29)
 

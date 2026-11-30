@@ -27,6 +27,7 @@ class Command(BaseCommand):
         # a) PERMIT DUE: permit_expiry_date <= today+30 days, has_permit=True (catches upcoming and overdue)
         permit_window_end = today + timedelta(days=30)
         establishments_with_due_permits = SanitaryEstablishment.objects.filter(
+            is_archived=False,
             has_permit=True,
             permit_expiry_date__isnull=False,
             permit_expiry_date__lte=permit_window_end,
@@ -69,6 +70,7 @@ class Command(BaseCommand):
         due_inspections = SanitaryInspection.objects.filter(
             next_due_date__isnull=False,
             next_due_date__lte=inspection_window_end,
+            establishment__is_archived=False,
         ).exclude(
             establishment__compliance_status=SANITARY_STATUS_VIOLATION,
         ).select_related("establishment")

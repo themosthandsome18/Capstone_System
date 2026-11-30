@@ -392,6 +392,13 @@ class ArchiveChangesNoNumberTests(ArchiveBase):
             for line in path.read_text(encoding="utf-8").splitlines():
                 if re.search(r"\bis_archived\b", line) and not line.lstrip().startswith("#"):
                     readers.add(relative)
-        self.assertEqual(sorted(readers), ["admin.py", "models.py", "services/tourism.py", "views/tourism.py"])
+        # 0087 (owner-approved addition): the files that read SanitaryEstablishment.is_archived.
+        establishment_archive_readers = [
+            "management/commands/evaluate_due_notifications.py", "serializers.py", "services/establishment_archive.py",
+            "services/sanitation.py", "services/tracking_codes.py", "views/mobile.py", "views/private_photos.py",
+            "views/sanitation.py", "views/sanitation_tourism_resorts.py",
+        ]
+        self.assertEqual(sorted(readers), sorted(["admin.py", "models.py", "services/tourism.py", "views/tourism.py"]
+                                                 + establishment_archive_readers))
         source = (api / "services" / "tourism.py").read_text(encoding="utf-8")
         self.assertEqual(len(re.findall(r"is_archived=False", source)), 1)

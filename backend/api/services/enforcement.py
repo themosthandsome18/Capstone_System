@@ -6,6 +6,7 @@ from django.utils import timezone
 from rest_framework.exceptions import APIException, ValidationError
 
 from api.models import ACTION_UPDATE, MODULE_SANITATION, ActivityLog, SanitaryEstablishment
+from api.services.establishment_archive import ensure_not_archived
 
 
 class StaleEnforcementStage(APIException):
@@ -25,6 +26,7 @@ def issue_enforcement_stage(establishment_id, actor, stage, expected_previous_st
             establishment = get_object_or_404(
                 SanitaryEstablishment.objects.select_for_update(), pk=establishment_id,
             )
+            ensure_not_archived(establishment)
             previous = establishment.enforcement_stage
             if previous != expected_previous_stage:
                 raise StaleEnforcementStage()

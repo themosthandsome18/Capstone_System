@@ -18,6 +18,7 @@ from rest_framework.response import Response
 from api.models import ACTION_UPDATE, MODULE_SANITATION, Resort, SanitaryEstablishment
 from api.permissions import module_required
 from api.services.activity import log_activity, shorten_label
+from api.services.establishment_archive import archived_response_body
 
 
 def visible_resorts():
@@ -35,6 +36,8 @@ def linked_summary(establishment):
         "compliance_status": establishment.compliance_status,
         "permit_status": establishment.permit_status,
         "linked_at": serializers.DateTimeField().to_representation(establishment.tourism_linked_at),
+        # Additive: an existing link to an archived establishment is kept and shown with a badge.
+        "is_archived": establishment.is_archived,
     }
 
 
@@ -59,6 +62,7 @@ class SanitationTourismResortSerializer(serializers.ModelSerializer):
 RESORT_FIELDS = ["resort_id", "resort_name", "type", "location", "is_active"]
 SUMMARY_FIELDS = [f"sanitation_establishment__{name}" for name in (
     "id", "business_name", "compliance_status", "permit_status", "tourism_linked_at", "tourism_resort",
+    "is_archived",
 )]
 
 
@@ -170,6 +174,9 @@ def sanitation_tourism_resort_link(request, resort_id):
                              .filter(pk=establishment_id).first())
             if establishment is None:
                 return not_found()
+            if establishment.is_archived:
+                # A closed (archived) establishment is never newly linked; Unlink still works.
+                return conflict_response(archived_response_body())
             conflict = link_conflict(resort, establishment)
             if conflict is not None:
                 return conflict_response(conflict.body)
@@ -297,7 +304,8 @@ def sanitation_tourism_establishment_candidates(request):
     text = params.validated_data["q"]
     limit = min(params.validated_data.get("limit", CANDIDATE_LIMIT_DEFAULT), CANDIDATE_LIMIT_MAX)
     offset = params.validated_data.get("offset", 0)
-    candidates = SanitaryEstablishment.objects.all()
+    # Archived (closed) establishments are never offered for a new link.
+    candidates = SanitaryEstablishment.objects.filter(is_archived=False)
     if text:
         # Plain case-insensitive "contains" on business name and permit number only:
         # no ranking, no similarity, no automatic matching.

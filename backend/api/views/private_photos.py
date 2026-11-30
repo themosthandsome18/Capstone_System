@@ -17,6 +17,7 @@ from api.services import private_photos
 from api.services.establishment_photos import replace_establishment_photo
 from api.services.front_photos import FrontPhotoUpdateFailed, NativeFrontPhotoUpdateFailed, InvalidFrontPhoto, validated_image
 from api.services.household_photos import replace_household_photo
+from api.services.establishment_archive import archived_response_body
 from api.services.private_photos import (
     InvalidPrivatePhotoKey, PrivatePhotoMissing, PrivatePhotoUnavailable,
     get_private_photo_store, validate_key,
@@ -84,6 +85,9 @@ def _front_photo(request, *, owner_model, owner_id, photo_model, owner_field, re
         if photo is None:
             return Response({'detail': 'Photo not found.'}, status=404)
         return private_photo_response(request, resolved_photo=photo)
+    if getattr(owner, 'is_archived', False):
+        # An archived establishment is read-only; checked before any storage write.
+        return Response(archived_response_body(), status=409)
     try:
         if (set(request.data) != {'photo'} or len(request.FILES.getlist('photo')) != 1
                 or len(request.data.getlist('photo')) != 1):

@@ -102,6 +102,7 @@ from api.services.public_reporting import (
     matching_submission, public_receipt, record_submission, submission_fingerprint,
 )
 from api.services.activity import log_activity
+from api.services.establishment_archive import PERMIT_VERIFY_CLOSED_MESSAGE, ensure_not_archived
 from api.services.notifications import notify_new_feedback, notify_new_tourist_record, notify_safely
 from api.services.inspection_rules import check_against_current, reject_future_date
 from api.services.requirements import ensure_requirements_configured
@@ -1143,6 +1144,14 @@ def mobile_sanitation_permit_verify(request):
             status=status.HTTP_404_NOT_FOUND,
         )
 
+    if establishment.is_archived:
+        # Not a valid permit. A non-2xx answer: the installed app shows `detail` as the result
+        # (it treats any 200 as a confirmed permit).
+        return Response(
+            {"verified": False, "status": "closed", "detail": PERMIT_VERIFY_CLOSED_MESSAGE},
+            status=status.HTTP_410_GONE,
+        )
+
     return Response(
         {
             "verified": True,
@@ -1258,15 +1267,17 @@ def mobile_sanitation_staff_bootstrap(request):
 def build_sanitation_staff_payload():
     today = timezone.localdate()
 
+    # Archived (closed) establishments, and their inspections, are not sent to the staff app:
+    # they cannot be inspected, and the installed app builds its due list from these rows.
     establishments = list(
         with_establishment_rollups(
-            SanitaryEstablishment.objects.select_related("business_type").all()
+            SanitaryEstablishment.objects.select_related("business_type").filter(is_archived=False)
         )
     )
     inspections = SanitaryInspection.objects.select_related(
         "establishment",
         "establishment__business_type",
-    ).prefetch_related("checklist_items")[:25]
+    ).filter(establishment__is_archived=False).prefetch_related("checklist_items")[:25]
     household_records = HouseholdSanitationRecord.objects.all()
 
     all_complaints = list(
@@ -1470,9 +1481,11 @@ def reject_unconfigured_before_upload(data):
     try:
         inspection_date = fields["inspection_date"].to_internal_value(data.get("inspection_date"))
         reject_future_date(inspection_date)
+        establishment = fields["establishment"].to_internal_value(data.get("establishment"))
+        # An archived establishment takes no inspection (draft or final): refuse before storage.
+        ensure_not_archived(establishment)
         if fields["is_draft"].to_internal_value(data["is_draft"]):
             return
-        establishment = fields["establishment"].to_internal_value(data.get("establishment"))
         base_sent = "base_inspection_id" in data
         base_id = None
         if base_sent and data.get("base_inspection_id") not in (None, ""):
@@ -1669,6 +1682,7 @@ def build_mobile_sanitation_notifications(
 
     if expiring_permits is _SANITATION_NOTIFICATION_UNSET:
         expiring_permits = SanitaryEstablishment.objects.filter(
+            is_archived=False,
             permit_expiry_date__gte=today,
             permit_expiry_date__lte=today + timedelta(days=30),
         ).order_by("permit_expiry_date")[:3]

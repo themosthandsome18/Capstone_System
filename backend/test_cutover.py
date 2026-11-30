@@ -188,16 +188,68 @@ class CutoverTests(unittest.TestCase):
             cols[('api_sanitaryinspection','expected_requirement_catalogue')] = ('jsonb','YES',None,None)
         if gate.APPROVED[7] in done:
             cols[('api_userprofile','sanitation_account_type')] = ('varchar','NO',"''::character varying",32)
+        if gate.APPROVED[8] in done:
+            est = 'api_sanitaryestablishment'
+            cols.update({(est,'is_archived'):('bool','NO','false',None),(est,'archived_at'):('timestamptz','YES',None,None),
+                         (est,'archived_by_id'):('int4','YES',None,None),(est,'archive_reason'):('text','NO',"''::text",None)})
+            cons.append((est,'f',True,'FOREIGN KEY (archived_by_id) REFERENCES auth_user(id) DEFERRABLE INITIALLY DEFERRED'))
+            idx.append((est,'san_est_archived_idx',True,'CREATE INDEX san_est_archived_idx ON public.api_sanitaryestablishment USING btree (is_archived)'))
         return cols, cons, idx
 
-    def test_0086_is_the_approved_leaf_and_a_pending_suffix_after_0085(self):
-        self.assertEqual(self.gate.APPROVED[-1], '0086_userprofile_sanitation_account_type')
-        self.assertEqual(self.gate.APPROVED[-2], '0085_sanitaryinspection_draft_provenance')
+    def test_0086_is_approved_after_0085_and_pending_with_0087(self):
+        self.assertEqual(self.gate.APPROVED[7], '0086_userprofile_sanitation_account_type')
+        self.assertEqual(self.gate.APPROVED[6], '0085_sanitaryinspection_draft_provenance')
         through_0085 = self.gate.APPROVED[:7]
         conn,executor=self.database(applied=through_0085)
         with patch.object(self.gate,'physical_schema',return_value=self.full_schema(through_0085)):
-            self.assertEqual(self.gate.validate_database(conn,executor), ['0086_userprofile_sanitation_account_type'])
+            self.assertEqual(self.gate.validate_database(conn,executor),
+                             ['0086_userprofile_sanitation_account_type', '0087_sanitaryestablishment_archive'])
             with self.assertRaises(self.gate.CutoverError): self.gate.validate_database(conn,executor,True)
+
+    def test_0087_is_the_approved_leaf_and_a_pending_suffix_after_0086(self):
+        self.assertEqual(self.gate.APPROVED[-1], '0087_sanitaryestablishment_archive')
+        self.assertEqual(self.gate.APPROVED[-2], '0086_userprofile_sanitation_account_type')
+        through_0086 = self.gate.APPROVED[:8]
+        conn,executor=self.database(applied=through_0086)
+        with patch.object(self.gate,'physical_schema',return_value=self.full_schema(through_0086)):
+            self.assertEqual(self.gate.validate_database(conn,executor), ['0087_sanitaryestablishment_archive'])
+            with self.assertRaises(self.gate.CutoverError): self.gate.validate_database(conn,executor,True)
+
+    def test_0087_recorded_requires_columns_defaults_foreign_key_and_index(self):
+        conn,executor=self.database(applied=self.gate.APPROVED)
+        schema = self.full_schema(self.gate.APPROVED)
+        with patch.object(self.gate,'physical_schema',return_value=schema):
+            self.assertEqual(self.gate.validate_database(conn,executor,True), [])
+        est = 'api_sanitaryestablishment'
+        for key, wrong in (((est,'is_archived'),('bool','NO',None,None)), ((est,'is_archived'),('bool','YES','false',None)),
+                           ((est,'archive_reason'),('text','NO',None,None)), ((est,'archive_reason'),('varchar','NO',"''::text",None)),
+                           ((est,'archived_at'),('timestamptz','NO',None,None)), ((est,'archived_by_id'),('int8','YES',None,None))):
+            with self.subTest(column=key[1], value=wrong):
+                cols = dict(schema[0]); cols[key] = wrong
+                with patch.object(self.gate,'physical_schema',return_value=(cols, schema[1], schema[2])):
+                    with self.assertRaises(self.gate.CutoverError): self.gate.validate_database(conn,executor,True)
+        for name in ('is_archived','archived_at','archived_by_id','archive_reason'):
+            with self.subTest(missing=name):
+                cols = dict(schema[0]); del cols[(est,name)]
+                with patch.object(self.gate,'physical_schema',return_value=(cols, schema[1], schema[2])):
+                    with self.assertRaises(self.gate.CutoverError): self.gate.validate_database(conn,executor,True)
+        cons = [c for c in schema[1] if 'archived_by_id' not in c[3]]
+        with patch.object(self.gate,'physical_schema',return_value=(schema[0], cons, schema[2])):
+            with self.assertRaises(self.gate.CutoverError) as error: self.gate.validate_database(conn,executor,True)
+        self.assertEqual(str(error.exception), 'required_constraint_missing')
+        for bad_index in ([], [(est,'san_est_archived_idx',False,'CREATE INDEX san_est_archived_idx ON public.api_sanitaryestablishment USING btree (is_archived)')]):
+            idx = [i for i in schema[2] if i[1] != 'san_est_archived_idx'] + bad_index
+            with patch.object(self.gate,'physical_schema',return_value=(schema[0], schema[1], idx)):
+                with self.assertRaises(self.gate.CutoverError) as error: self.gate.validate_database(conn,executor,True)
+            self.assertEqual(str(error.exception), 'required_index_missing')
+
+    def test_0087_columns_without_their_record_are_rejected(self):
+        through_0086 = self.gate.APPROVED[:8]
+        conn,executor=self.database(applied=through_0086)
+        cols, cons, idx = self.full_schema(through_0086)
+        cols[('api_sanitaryestablishment','is_archived')] = ('bool','NO','false',None)
+        with patch.object(self.gate,'physical_schema',return_value=(cols, cons, idx)):
+            with self.assertRaises(self.gate.CutoverError): self.gate.validate_database(conn,executor)
 
     def test_0086_recorded_requires_the_column_with_its_database_default(self):
         conn,executor=self.database(applied=self.gate.APPROVED)

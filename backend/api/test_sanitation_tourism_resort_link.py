@@ -24,7 +24,8 @@ from api.models import (
 
 LIST = "/api/sanitation/tourism-resorts/"
 LIST_KEYS = {"resort_id", "resort_name", "type", "location", "is_active", "sanitation_establishment"}
-SUMMARY_KEYS = {"id", "business_name", "compliance_status", "permit_status", "linked_at"}
+SUMMARY_KEYS = {"id", "business_name", "compliance_status", "permit_status", "linked_at",
+                "is_archived"}  # 0087: additive archive flag (owner-approved addition)
 LINK_FIELDS = ("tourism_resort", "tourism_linked_by", "tourism_linked_at")
 
 

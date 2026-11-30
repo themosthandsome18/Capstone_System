@@ -328,7 +328,7 @@ def build_report_business_type_rows(establishments):
 def build_sanitation_dashboard_payload():
     ensure_initial_sanitation_data()
 
-    establishments = SanitaryEstablishment.objects.select_related("business_type").all()
+    establishments = SanitaryEstablishment.objects.select_related("business_type").filter(is_archived=False)
 
     counts = get_establishment_status_counts(establishments)
     total = counts["total"]
@@ -350,6 +350,7 @@ def build_sanitation_dashboard_payload():
             Q(expiration_date__lte=today + timedelta(days=30))
             | Q(stage__in=[RENEWAL_STAGE_PAYMENT_PENDING, RENEWAL_STAGE_LAPSED])
         )
+        .filter(establishment__is_archived=False)
         .exclude(stage=RENEWAL_STAGE_RELEASED)
         .order_by("expiration_date")[:6]
     )
@@ -366,7 +367,7 @@ def build_sanitation_dashboard_payload():
             "establishment",
             "establishment__business_type",
         )
-        .filter(next_due_date__gte=today)
+        .filter(next_due_date__gte=today, establishment__is_archived=False)
         .order_by("next_due_date")[:6]
     )
 
@@ -408,7 +409,7 @@ def build_sanitation_submissions_payload(params=None):
     search = (params.get("search") or "").strip()
     status_filter = (params.get("status") or "").strip()
 
-    establishments = SanitaryEstablishment.objects.select_related("business_type").all()
+    establishments = SanitaryEstablishment.objects.select_related("business_type").filter(is_archived=False)
 
     if search:
         establishments = establishments.filter(
@@ -465,7 +466,7 @@ def build_sanitation_submissions_payload(params=None):
             }
         )
 
-    all_establishments = SanitaryEstablishment.objects.all()
+    all_establishments = SanitaryEstablishment.objects.filter(is_archived=False)
     counts = get_establishment_status_counts(all_establishments)
 
     return {
@@ -500,7 +501,7 @@ def build_sanitation_reports_payload(params=None):
         "no",
     }
 
-    establishments = SanitaryEstablishment.objects.select_related("business_type").all()
+    establishments = SanitaryEstablishment.objects.select_related("business_type").filter(is_archived=False)
 
     if business_type_id:
         establishments = establishments.filter(business_type_id=business_type_id)
@@ -629,7 +630,7 @@ def build_sanitation_permits_payload(params=None):
     search = (params.get("search") or "").strip()
     permit_status = (params.get("permit_status") or "").strip()
 
-    establishments = SanitaryEstablishment.objects.select_related("business_type").all()
+    establishments = SanitaryEstablishment.objects.select_related("business_type").filter(is_archived=False)
 
     if search:
         establishments = establishments.filter(
@@ -642,7 +643,7 @@ def build_sanitation_permits_payload(params=None):
     if permit_status and permit_status != "all":
         establishments = establishments.filter(permit_status=permit_status)
 
-    permit_counts = get_permit_status_counts(SanitaryEstablishment.objects.all())
+    permit_counts = get_permit_status_counts(SanitaryEstablishment.objects.filter(is_archived=False))
 
     return {
         "summary": {
@@ -694,7 +695,7 @@ def build_sanitation_renewals_payload(params=None):
     if payment_status and payment_status != "all":
         renewals = renewals.filter(payment_status=payment_status)
 
-    all_renewals = SanitaryPermitRenewal.objects.all()
+    all_renewals = SanitaryPermitRenewal.objects.filter(establishment__is_archived=False)
     today = timezone.localdate()
     due_limit = today + timedelta(days=30)
 
