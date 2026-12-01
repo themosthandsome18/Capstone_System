@@ -103,7 +103,9 @@ from api.services.public_reporting import (
 )
 from api.services.activity import log_activity
 from api.services.establishment_archive import PERMIT_VERIFY_CLOSED_MESSAGE, ensure_not_archived
-from api.services.notifications import notify_new_feedback, notify_new_tourist_record, notify_safely
+from api.services.notifications import (
+    notify_event_safely, notify_new_feedback, notify_new_tourist_record, notify_safely,
+)
 from api.services.inspection_rules import check_against_current, reject_future_date
 from api.services.requirements import ensure_requirements_configured
 from api.services.sanitation import (
@@ -990,6 +992,8 @@ def mobile_sanitation_report_submit(request):
                     request, MODULE_SANITATION, ACTION_CREATE, complaint,
                     label=complaint.category, record_id=complaint.complaint_id,
                 )
+                # Only a NEW report: a replayed client_submission_id returns before this point.
+                notify_event_safely("community_report_submitted", complaint, request.user)
         except IntegrityError:
             existing = find_existing_community_report(submission_id) if submission_id else None
             if existing is None:
@@ -1549,7 +1553,7 @@ def mobile_sanitation_inspection_submit(request):
     serializer.is_valid(raise_exception=True)
     inspection = serializer.save()
     apply_default_next_due_date(inspection)
-    sync_establishment_after_inspection(inspection)
+    sync_establishment_after_inspection(inspection, actor=request.user)
 
     log_activity(
         request,
@@ -1559,6 +1563,8 @@ def mobile_sanitation_inspection_submit(request):
         label=str(inspection),
         record_id=inspection.pk,
     )
+    if not inspection.is_draft:
+        notify_event_safely("inspection_finalized", inspection, request.user)
 
     return Response(
         SanitaryInspectionSerializer(inspection).data,
@@ -1631,6 +1637,8 @@ def mobile_household_survey_submit(request):
         label=record.household_code,
         record_id=record.pk,
     )
+    if instance is None:  # an upsert of an existing household code is not a new household
+        notify_event_safely("household_created", record, request.user)
 
     return Response(serializer.data, status=status.HTTP_201_CREATED)
 

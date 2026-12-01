@@ -1462,7 +1462,7 @@ def lock_inspection_for_write(inspection_id, new_establishment_id=None):
             transaction.set_rollback(True)
 
 
-def sync_establishment_after_inspection(inspection):
+def sync_establishment_after_inspection(inspection, actor=None):
     # A draft is work in progress, not a result. It must not change the
     # establishment's compliance status, and must not raise a
     # violation notification. Finalizing the draft runs this for real.
@@ -1489,8 +1489,12 @@ def sync_establishment_after_inspection(inspection):
         inspection.establishment = establishment
 
         if new_status == SANITARY_STATUS_VIOLATION and previous_status != SANITARY_STATUS_VIOLATION:
-            from .notifications import notify_violation
-            notify_violation(establishment, inspection=inspection)
+            from . import notifications
+            # Through notify_safely: a notice that cannot be made never fails the finalization.
+            notifications.notify_safely(
+                lambda subject: notifications.notify_violation(subject, inspection=inspection, actor=actor),
+                establishment,
+            )
 
 
 def build_sanitation_question_answers(establishments):

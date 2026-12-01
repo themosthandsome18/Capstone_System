@@ -984,29 +984,24 @@ class NotificationViolationTriggerTests(TestCase):
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         inspection_id = response.json()["id"]
 
-        # a) Assert exactly one Notification exists for the admin user and one for the sanitation user,
-        #    both with notification_type="violation_alert"
-        admin_notifs = Notification.objects.filter(recipient_user=self.admin_user)
+        # a) Assert exactly one violation_alert exists for the admin user. Owner decision (N1): the
+        #    alert goes to Sanitation management only and never to the person who recorded the
+        #    inspection, so the (unclassified) sanitation user who submitted it gets none.
+        admin_notifs = Notification.objects.filter(recipient_user=self.admin_user, notification_type="violation_alert")
         self.assertEqual(admin_notifs.count(), 1)
         admin_notif = admin_notifs.first()
         self.assertEqual(admin_notif.notification_type, "violation_alert")
         self.assertEqual(admin_notif.severity, "critical")
         self.assertEqual(admin_notif.module, "sanitation")
         self.assertIn("Sweet Treats Bakery", admin_notif.title)
+        # The findings stay on the inspection; the notice never carries them.
+        self.assertNotIn("Pest infestation", admin_notif.message)
 
-        sanitation_notifs = Notification.objects.filter(recipient_user=self.sanitation_user)
-        self.assertEqual(sanitation_notifs.count(), 1)
-        sanitation_notif = sanitation_notifs.first()
-        self.assertEqual(sanitation_notif.notification_type, "violation_alert")
-        self.assertEqual(sanitation_notif.severity, "critical")
-        self.assertEqual(sanitation_notif.module, "sanitation")
-        self.assertIn("Sweet Treats Bakery", sanitation_notif.title)
+        self.assertFalse(Notification.objects.filter(recipient_user=self.sanitation_user).exists())
 
         # b) Assert related_object_id matches the establishment's id
         self.assertEqual(admin_notif.related_object_id, str(self.establishment.id))
-        self.assertEqual(sanitation_notif.related_object_id, str(self.establishment.id))
         self.assertEqual(admin_notif.related_model, "SanitaryEstablishment")
-        self.assertEqual(sanitation_notif.related_model, "SanitaryEstablishment")
         self.assertEqual(admin_notif.action_url, f"/sanitation/establishments/{self.establishment.id}")
 
         # Refresh establishment to verify its compliance_status is now "violation"
@@ -1021,12 +1016,10 @@ class NotificationViolationTriggerTests(TestCase):
         sync_establishment_after_inspection(inspection)
 
         # Assert notification count has NOT increased
-        self.assertEqual(Notification.objects.filter(recipient_user=self.admin_user).count(), 1)
-        self.assertEqual(Notification.objects.filter(recipient_user=self.sanitation_user).count(), 1)
-        self.assertEqual(
-            Notification.objects.filter(related_object_id=str(self.establishment.id)).count(),
-            2,
-        )
+        alerts = Notification.objects.filter(notification_type="violation_alert")
+        self.assertEqual(alerts.filter(recipient_user=self.admin_user).count(), 1)
+        self.assertEqual(Notification.objects.filter(recipient_user=self.sanitation_user).count(), 0)
+        self.assertEqual(alerts.filter(related_object_id=str(self.establishment.id)).count(), 1)
 
 
 class NotificationStaffApiTests(TestCase):
@@ -9712,12 +9705,10 @@ class InspectionDraftIsolationTests(TestCase):
         self.establishment.refresh_from_db()
         self.assertEqual(self.establishment.compliance_status, "violation")
         self.assertEqual(self.establishment.permit_status, "active")
-        self.assertEqual(
-            Notification.objects.filter(recipient_user=self.admin_user).count(), 1
-        )
-        self.assertEqual(
-            Notification.objects.filter(recipient_user=self.sanitation_user).count(), 1
-        )
+        # One violation alert, for management only: never the inspector who finalized it (N1).
+        alerts = Notification.objects.filter(notification_type="violation_alert")
+        self.assertEqual(alerts.filter(recipient_user=self.admin_user).count(), 1)
+        self.assertEqual(alerts.filter(recipient_user=self.sanitation_user).count(), 0)
 
     def test_a_final_inspection_still_applies_immediately(self):
         response = self.client.post(
@@ -9731,7 +9722,7 @@ class InspectionDraftIsolationTests(TestCase):
         self.assertEqual(self.establishment.compliance_status, "violation")
         self.assertEqual(self.establishment.permit_status, "active")
         self.assertEqual(
-            Notification.objects.filter(recipient_user=self.admin_user).count(), 1
+            Notification.objects.filter(recipient_user=self.admin_user, notification_type="violation_alert").count(), 1
         )
 
 

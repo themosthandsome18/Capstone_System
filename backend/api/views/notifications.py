@@ -1,4 +1,5 @@
 import hmac
+import logging
 from decouple import config
 from django.core.management import call_command
 from django.db.models import Q
@@ -24,7 +25,7 @@ from api.models import (
 )
 from django.core.exceptions import ObjectDoesNotExist
 from api.serializers import NotificationPublicSerializer, NotificationSerializer
-from api.services.notifications import TOURISM_NOTICE_ROLES
+from api.services.notifications import TOURISM_NOTICE_ROLES, purge_old_notifications
 
 VALID_MODULES = {code for code, _ in NOTIFICATION_MODULE_CHOICES}
 STAFF_ADVISORY_ROLES = {ROLE_ADMIN, ROLE_TOURISM, ROLE_SANITATION}
@@ -364,7 +365,14 @@ def trigger_due_notifications_scan(request):
         )
 
     call_command("evaluate_due_notifications")
+    # Retention, in bounded batches: staff notices read for 90 days, and all of them after 180 days.
+    # A failure here never hides the evaluation that already ran.
+    try:
+        deleted = purge_old_notifications()
+    except Exception:  # noqa: BLE001
+        logging.getLogger(__name__).exception("Notification retention failed")
+        deleted = None
     return Response(
-        {"status": "success", "message": "Due notifications evaluated."},
+        {"status": "success", "message": "Due notifications evaluated.", "deleted_notifications": deleted},
         status=status.HTTP_200_OK,
     )

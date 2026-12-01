@@ -328,7 +328,9 @@ class EstablishmentArchiveHTTPTests(ArchiveFixture, LiveServerTestCase):
                                           finalized_at=timezone.now())
         self.assertEqual(self.archive()[0], 200)
         call_command('evaluate_due_notifications', verbosity=0)
-        text = json.dumps(list(Notification.objects.values('title', 'message')))
+        # Due notices only (the archive's own notice names the record, as it should).
+        text = json.dumps(list(Notification.objects.filter(
+            notification_type__in=('permit_due', 'inspection_due')).values('title', 'message')))
         self.assertNotIn('Synthetic Archived Bakery', text)
         self.assertIn('Synthetic Active Cafe', text)
 

@@ -1,6 +1,7 @@
 from datetime import timedelta
 
 from django.core.management.base import BaseCommand
+from django.db.models import OuterRef, Subquery
 from django.utils import timezone
 
 from api.models import (
@@ -13,6 +14,7 @@ from api.models import (
     SanitaryEstablishment,
     SanitaryInspection,
 )
+from api.services.inspection_rules import finalized_inspections_newest_first
 from api.services.notifications import notify_staff_users
 
 
@@ -65,9 +67,17 @@ class Command(BaseCommand):
             permit_due_count += len(created)
 
         # b) INSPECTION DUE: next_due_date <= today+7 days,
-        #    excluding establishments already in "violation" status (catches upcoming and overdue)
+        #    excluding establishments already in "violation" status (catches upcoming and overdue).
+        #    Only each establishment's CURRENT inspection (the one selector: finalized, newest first) is
+        #    read: a superseded inspection or a draft never creates a due/overdue notice.
         inspection_window_end = today + timedelta(days=7)
+        current_ids = SanitaryEstablishment.objects.filter(is_archived=False).annotate(
+            current_id=Subquery(finalized_inspections_newest_first(
+                SanitaryInspection.objects.filter(establishment=OuterRef("pk"))
+            ).values("pk")[:1])
+        ).filter(current_id__isnull=False).values("current_id")
         due_inspections = SanitaryInspection.objects.filter(
+            pk__in=current_ids,
             next_due_date__isnull=False,
             next_due_date__lte=inspection_window_end,
             establishment__is_archived=False,

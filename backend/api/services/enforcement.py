@@ -58,6 +58,8 @@ def issue_enforcement_stage(establishment_id, actor, stage, expected_previous_st
             if stage == "suspension":
                 establishment.permit_status = "suspended"
             establishment.updated_at = changed_at
+            from api.services.notifications import notify_event_safely
+            notify_event_safely("enforcement_stage_changed", establishment, actor, stage=stage)
             return establishment, event
     except OperationalError as exc:
         if connection.vendor == "sqlite" and "locked" in str(exc).lower():

@@ -17,6 +17,7 @@ from api.models import (
     ACTION_DELETE,
     ACTION_UPDATE,
     MODULE_SANITATION,
+    RENEWAL_STAGE_RELEASED,
     ROLE_ADMIN,
     ROLE_SANITATION,
     SANITATION_ACCOUNT_OFFICE,
@@ -52,6 +53,7 @@ from api.serializers import (
 )
 from api.services import login_admission
 from api.services.activity import log_activity, shorten_label
+from api.services.notifications import notify_event_safely
 from api.services.staff_accounts import (
     ACCESS_ADMIN,
     ACCESS_HEAD,
@@ -177,6 +179,7 @@ def sanitation_establishment_list(request):
         label=establishment.business_name,
         record_id=establishment.pk,
     )
+    notify_event_safely("establishment_created", establishment, request.user)
     return Response(serializer.data, status=status.HTTP_201_CREATED)
 
 
@@ -439,7 +442,7 @@ def sanitation_inspection_list(request):
     serializer.is_valid(raise_exception=True)
     inspection = serializer.save()
     apply_default_next_due_date(inspection)
-    sync_establishment_after_inspection(inspection)
+    sync_establishment_after_inspection(inspection, actor=request.user)
     log_activity(
         request,
         MODULE_SANITATION,
@@ -448,6 +451,8 @@ def sanitation_inspection_list(request):
         label=str(inspection),
         record_id=inspection.pk,
     )
+    if not inspection.is_draft:
+        notify_event_safely("inspection_finalized", inspection, request.user)
 
     return Response(
         SanitaryInspectionSerializer(inspection).data,
@@ -526,7 +531,7 @@ def sanitation_inspection_detail(request, inspection_id):
     serializer.is_valid(raise_exception=True)
     inspection = serializer.save()
     apply_default_next_due_date(inspection)
-    sync_establishment_after_inspection(inspection)
+    sync_establishment_after_inspection(inspection, actor=request.user)
     log_activity(
         request,
         MODULE_SANITATION,
@@ -535,6 +540,8 @@ def sanitation_inspection_detail(request, inspection_id):
         label=str(inspection),
         record_id=inspection.pk,
     )
+    if not inspection.is_draft:  # only drafts are edited, so this one was finalized now
+        notify_event_safely("inspection_finalized", inspection, request.user)
 
     return Response(SanitaryInspectionSerializer(inspection).data)
 
@@ -572,6 +579,8 @@ def sanitation_renewal_list(request):
             label=renewal.establishment.business_name,
             record_id=renewal.renewal_id,
         )
+        if renewal.stage == RENEWAL_STAGE_RELEASED:
+            notify_event_safely("permit_released", renewal, request.user)
 
     return Response(
         SanitaryPermitRenewalSerializer(renewal).data,
@@ -602,6 +611,7 @@ def sanitation_renewal_detail(request, renewal_id):
         ensure_not_archived(establishment)
         renewal = SanitaryPermitRenewal.objects.select_for_update().select_related(
             "establishment", "establishment__business_type").get(pk=renewal.pk)
+        was_released = renewal.stage == RENEWAL_STAGE_RELEASED
         action = request.data.get("action")
         if action == "advance_stage":
             renewal = advance_renewal_stage(renewal)
@@ -636,6 +646,8 @@ def sanitation_renewal_detail(request, renewal_id):
             label=renewal.establishment.business_name,
             record_id=renewal.renewal_id,
         )
+        if renewal.stage == RENEWAL_STAGE_RELEASED and not was_released:
+            notify_event_safely("permit_released", renewal, request.user)
         return Response(SanitaryPermitRenewalSerializer(renewal).data)
 
 
@@ -662,6 +674,7 @@ def sanitation_complaint_list(request):
         label=complaint.category,
         record_id=complaint.complaint_id,
     )
+    notify_event_safely("community_report_submitted", complaint, request.user)
 
     return Response(
         SanitaryComplaintSerializer(complaint, context={"request": request}).data,
@@ -816,6 +829,7 @@ def household_record_list(request):
         label=record.household_code,
         record_id=record.pk,
     )
+    notify_event_safely("household_created", record, request.user)
 
     return Response(serializer.data, status=status.HTTP_201_CREATED)
 
@@ -1149,6 +1163,9 @@ def sanitation_staff_list(request):
                      record_id=new_user.pk)
 
     new_user = User.objects.select_related("profile").get(pk=new_user.pk)
+    notify_event_safely("staff_account_created", new_user, request.user)
+    if make_head:
+        notify_event_safely("staff_head_changed", new_user, request.user, made=True)
     return Response(_staff_payload(request, new_user), status=status.HTTP_201_CREATED)
 
 
@@ -1201,6 +1218,7 @@ def sanitation_staff_detail(request, user_id):
         if authority_error:
             return authority_error
 
+        was_active = staff_user.is_active
         if "is_active" in request.data:
             staff_user.is_active = _requested_active(request)
 
@@ -1273,6 +1291,12 @@ def sanitation_staff_detail(request, user_id):
                      record_id=staff_user.pk)
 
     staff_user = User.objects.select_related("profile").get(pk=staff_user.pk)
+    if type_changed:
+        notify_event_safely("staff_account_type_changed", staff_user, request.user)
+    if was_head != head_after:
+        notify_event_safely("staff_head_changed", staff_user, request.user, made=head_after)
+    if was_active and not staff_user.is_active:
+        notify_event_safely("staff_account_deactivated", staff_user, request.user)
     return Response(_staff_payload(request, staff_user))
 
 
@@ -1350,6 +1374,7 @@ def sanitation_staff_set_password(request, user_id):
         label=shorten_label(f"Password reset for {_account_label(staff_user)}"),
         record_id=staff_user.pk,
     )
+    notify_event_safely("staff_password_reset", staff_user, request.user)
     return Response({
         "detail": "Password updated. The account must sign in again on every device.",
         "account": _staff_payload(request, staff_user),

@@ -395,8 +395,9 @@ class SyncAndNotificationTests(Fixture):
                     self.assertEqual(notify.call_count, calls)
 
     def test_alerts_only_when_it_becomes_a_violation(self):
-        for day, ticks, total in (("10", (False, False, False), 2), ("11", (False, False, False), 2),
-                                  ("12", (True, False, False), 2), ("13", (False, False, False), 4)):
+        # One alert per violation: the admin only (N1: management, never the acting inspector).
+        for day, ticks, total in (("10", (False, False, False), 1), ("11", (False, False, False), 1),
+                                  ("12", (True, False, False), 1), ("13", (False, False, False), 2)):
             response, _ = self.send(WEB, ticks, inspection_date=f"2026-03-{day}")
             self.assertEqual(response.status_code, 201, response.content)
             self.assertEqual(

@@ -195,8 +195,14 @@ class InspectionEvidenceHTTPTests(LiveServerTestCase):
             with patch(target, side_effect=RuntimeError("Synthetic audit failure")):
                 self.reject(path, {**self.payload(), "status_after_inspection": "violation"}, expected=500)
 
-    def test_notification_failure_rolls_back_finalization(self):
+    def test_notification_failure_never_fails_finalization(self):
+        # Owner decision (N1): a notice that cannot be made never fails the save it follows.
         pk = self.create(is_draft=True)
-        with patch("api.services.notifications.notify_violation", side_effect=RuntimeError("Synthetic notification failure")):
-            self.reject(self.web + str(pk) + "/", {"is_draft": False,
-                "status_after_inspection": "violation"}, "PATCH", expected=500)
+        with patch("api.services.notifications.notify_violation", side_effect=RuntimeError("Synthetic notification failure")) as notify:
+            code, response = self.request(self.web + str(pk) + "/", {"is_draft": False,
+                "status_after_inspection": "violation"}, "PATCH")
+        self.assertEqual(code, 200, response)
+        self.assertEqual(notify.call_count, 1)
+        self.assertEqual(response["status_after_inspection"], "violation")
+        self.assertFalse(SanitaryInspection.objects.get(pk=pk).is_draft)
+        self.assertFalse(Notification.objects.filter(notification_type="violation_alert").exists())

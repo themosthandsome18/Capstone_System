@@ -93,4 +93,7 @@ def set_archived(request, establishment_id, archived, reason=""):
             label = f"{label} (reason: {reason})"
         log_activity(request, MODULE_SANITATION, ACTION_UPDATE, establishment,
                      label=label[:255], record_id=establishment.pk)
+        from api.services.notifications import notify_event_safely
+        notify_event_safely("establishment_archived" if archived else "establishment_restored",
+                            establishment, request.user)
     return establishment, True
