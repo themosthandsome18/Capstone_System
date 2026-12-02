@@ -1700,6 +1700,9 @@ class NotificationSerializer(serializers.ModelSerializer):
             "read_at",
             "action_url",
             "created_at",
+            # Additive (N2): what the notice is about, so a client never has to read the title.
+            "related_model",
+            "related_object_id",
         ]
         read_only_fields = fields
 
