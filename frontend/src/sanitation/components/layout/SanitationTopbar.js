@@ -1,7 +1,8 @@
-import { FiBell, FiLogOut } from "react-icons/fi";
+import { FiLogOut } from "react-icons/fi";
 import { useNavigate } from "react-router-dom";
 
 import { useAuth } from "../../../auth/AuthContext";
+import SanitationNotificationBell from "./SanitationNotificationBell";
 
 function SanitationTopbar() {
   const navigate = useNavigate();
@@ -19,7 +20,11 @@ function SanitationTopbar() {
       </h3>
 
       <div className="sanitation-top-actions">
-        <FiBell className="topbar-icon" />
+        {user ? (
+          // Keyed by the signed-in account: a new session starts with a fresh bell, so nothing
+          // from the previous one can show up in it.
+          <SanitationNotificationBell key={user.id ?? user.username} />
+        ) : null}
 
         {role === "admin" ? (
           <button

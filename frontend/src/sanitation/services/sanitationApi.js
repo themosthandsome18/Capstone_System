@@ -325,3 +325,25 @@ export function setSanitaryStaffPassword(id, { newPassword, confirmPassword, cur
     { new_password: newPassword, confirm_password: confirmPassword, current_password: currentPassword }
   );
 }
+
+
+// Staff notifications (N1 backend): this person's own Sanitation notices. Each recipient has a row of
+// their own, so reading, marking or removing one never changes anybody else's list.
+export function fetchSanitationNotifications(limit = 30) {
+  return request(withQuery("/notifications/", { module: "sanitation", limit }));
+}
+
+
+export function markSanitationNotificationRead(id) {
+  return request(`/notifications/${encodeURIComponent(id)}/read/`, { method: "PATCH" });
+}
+
+
+export function markAllSanitationNotificationsRead() {
+  return request("/notifications/mark-all-read/?module=sanitation", { method: "POST" });
+}
+
+
+export function deleteSanitationNotification(id) {
+  return remove(`/notifications/${encodeURIComponent(id)}/`);
+}

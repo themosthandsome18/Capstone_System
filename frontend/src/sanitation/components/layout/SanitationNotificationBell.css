@@ -1,0 +1,286 @@
+/* N2: the Sanitation notification bell in the dark green top bar, and its panel. */
+.san-notif {
+  position: relative;
+  display: inline-flex;
+}
+
+.san-notif-button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #ffffff;
+  font-size: 21.5px;
+  cursor: pointer;
+}
+
+.san-notif-button:hover,
+.san-notif-button[aria-expanded="true"] {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.san-notif-button:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+}
+
+.san-notif-badge {
+  position: absolute;
+  top: 2px;
+  right: 0;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  box-sizing: border-box;
+  border: 2px solid #064f34;
+  border-radius: 999px;
+  background: #dc2626;
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 14px;
+  text-align: center;
+}
+
+.san-notif-panel {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: -8px;
+  z-index: 1200;
+  width: 380px;
+  max-width: calc(100vw - 16px);
+  max-height: min(560px, calc(100vh - 96px));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid #dfe7e2;
+  border-radius: 14px;
+  background: #ffffff;
+  color: #1f2a24;
+  box-shadow: 0 18px 40px rgba(6, 40, 26, 0.18);
+}
+
+.san-notif-panel:focus {
+  outline: none;
+}
+
+.san-notif-panel:focus-visible {
+  outline: 2px solid #0f7a4f;
+}
+
+.san-notif-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 16px 12px;
+  border-bottom: 1px solid #edf2ef;
+}
+
+.san-notif-head h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.san-notif-mark-all,
+.san-notif-retry {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 0;
+  border-radius: 8px;
+  padding: 6px 8px;
+  background: transparent;
+  color: #0f7a4f;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.san-notif-mark-all:hover:not(:disabled),
+.san-notif-retry:hover {
+  background: #eaf5ef;
+}
+
+.san-notif-mark-all:disabled {
+  color: #9aa8a0;
+  cursor: default;
+}
+
+.san-notif-retry {
+  border: 1px solid #b9dcc8;
+}
+
+.san-notif-problem {
+  margin: 0;
+  padding: 8px 16px;
+  background: #fff4f2;
+  color: #b42318;
+  font-size: 13px;
+}
+
+.san-notif-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-y: auto;
+}
+
+.san-notif-item {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  border-bottom: 1px solid #f0f3f1;
+}
+
+.san-notif-item.unread {
+  background: #f1f8f4;
+}
+
+.san-notif-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 6px 12px 16px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.san-notif-main:hover {
+  background: rgba(15, 122, 79, 0.06);
+}
+
+.san-notif-main:focus-visible,
+.san-notif-remove:focus-visible {
+  outline: 2px solid #0f7a4f;
+  outline-offset: -2px;
+}
+
+.san-notif-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  background: #eef1ef;
+  color: #55635b;
+}
+
+.san-notif-icon.is-violation { background: #fde8e8; color: #c81e1e; }
+.san-notif-icon.is-report { background: #fff3d6; color: #b45309; }
+.san-notif-icon.is-household { background: #e3efff; color: #1d5fc2; }
+.san-notif-icon.is-establishment { background: #e2f4ea; color: #0f7a4f; }
+
+.san-notif-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.san-notif-text strong {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #1f2a24;
+  overflow-wrap: anywhere;
+}
+
+.san-notif-item:not(.unread) .san-notif-text strong {
+  font-weight: 600;
+  color: #3d4a43;
+}
+
+.san-notif-message {
+  font-size: 13px;
+  line-height: 1.35;
+  color: #4b5a52;
+  overflow-wrap: anywhere;
+}
+
+.san-notif-text small {
+  font-size: 12px;
+  color: #7b8a82;
+}
+
+.san-notif-dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  margin-top: 6px;
+  border-radius: 999px;
+  background: #16a34a;
+}
+
+.san-notif-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.san-notif-remove {
+  flex: none;
+  align-self: flex-start;
+  margin: 8px 8px 0 0;
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #8a978f;
+  cursor: pointer;
+}
+
+.san-notif-remove:hover {
+  background: #eef1ef;
+  color: #3d4a43;
+}
+
+.san-notif-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 30px 16px;
+  color: #6b7a72;
+  font-size: 14px;
+  text-align: center;
+}
+
+.san-notif-empty p {
+  margin: 0;
+}
+
+/* Phones: the panel spans the screen below the top bar instead of hanging off the bell. */
+@media (max-width: 520px) {
+  .san-notif-panel {
+    position: fixed;
+    top: 64px;
+    left: 8px;
+    right: 8px;
+    width: auto;
+    max-width: none;
+    max-height: calc(100vh - 80px);
+  }
+}
