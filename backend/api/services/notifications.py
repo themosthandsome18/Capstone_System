@@ -340,6 +340,56 @@ def _head_changed(user, made=True):
                 related_model="StaffAccount", related_object_id=user.pk, action_url="/sanitation/staff")
 
 
+def _account_display_name(user):
+    return user.get_full_name() or user.username
+
+
+def assigned_inspector_recipients(complaint, inspector_id=None, **_details):
+    """The one account behind a report's assigned inspector (a display name from the inspector
+    picker: active sanitation or admin accounts). The picker's id, when sent, must name an account
+    with that exact name; without it the name must belong to exactly one such account. Otherwise
+    nobody (no guessing between two people with the same name)."""
+    name = (complaint.assigned_inspector or "").strip()
+    if not name:
+        return User.objects.none()
+    candidates = User.objects.filter(is_active=True, profile__role__in=(ROLE_SANITATION, ROLE_ADMIN))
+    if inspector_id not in (None, ""):
+        try:
+            chosen = candidates.filter(pk=int(inspector_id)).first()
+        except (TypeError, ValueError):
+            chosen = None
+        if chosen is None or _account_display_name(chosen) != name:
+            return User.objects.none()
+        return User.objects.filter(pk=chosen.pk)
+    matches = [user.pk for user in candidates if _account_display_name(user) == name]
+    return User.objects.filter(pk=matches[0]) if len(matches) == 1 else User.objects.none()
+
+
+# Recipients that depend on the event (the assigned inspector of THIS report).
+assigned_inspector_recipients.per_event = True
+
+
+def _schedule_label(complaint):
+    date = complaint.inspection_scheduled_date
+    if not date:
+        return "no date set"
+    text = f"{date.day} {date:%b %Y}"
+    time = complaint.inspection_scheduled_time
+    if time:
+        text += f", {time.hour % 12 or 12}:{time:%M} {'AM' if time.hour < 12 else 'PM'}"
+    return text
+
+
+def _inspection_assigned(complaint, **_details):
+    target = (complaint.establishment.business_name if complaint.establishment_id
+              else f"{complaint.complaint_id} {shorten_label(complaint.category, 80)} ({complaint.barangay})")
+    return dict(
+        title="Inspection assigned",
+        message=f"You have been assigned: {target} — {_schedule_label(complaint)}",
+        related_model="SanitaryComplaint", related_object_id=complaint.pk, action_url="/sanitation/complaints",
+    )
+
+
 MANAGEMENT = sanitation_management
 ACCOUNT_ADMINS = sanitation_account_admins
 # Owner decision before the defense: field accounts are told about new community reports (all field
@@ -357,6 +407,9 @@ EVENT_POLICY = {
     "inspection_finalized": (MANAGEMENT, _inspection_finalized),
     "inspection_violation": (MANAGEMENT, _inspection_violation),
     "permit_released": (MANAGEMENT, _permit_released),
+    # Only the assigned inspector (never the actor), when a report is scheduled with an inspector or
+    # its inspector changes.
+    "inspection_assigned": (assigned_inspector_recipients, _inspection_assigned),
     "enforcement_stage_changed": (MANAGEMENT, _enforcement_stage),
     "staff_account_created": (ACCOUNT_ADMINS, _staff(
         "Staff account created", lambda user: f"{_account_label(user)} was created as {_account_type_name(user)}.")),
@@ -377,6 +430,7 @@ def notify_event(event, instance, actor=None, **details):
     if event == "household_created":
         return notify_household_created(instance, actor=actor)
     notice = build(instance, **details)
+    recipients = who(instance, **details) if getattr(who, "per_event", False) else who()
     return notify_staff_users(
         title=notice["title"],
         message=notice["message"],
@@ -386,7 +440,7 @@ def notify_event(event, instance, actor=None, **details):
         related_model=notice["related_model"],
         related_object_id=str(notice["related_object_id"]),
         action_url=notice["action_url"],
-        recipients=who(),
+        recipients=recipients,
         exclude_user=actor,
     )
 

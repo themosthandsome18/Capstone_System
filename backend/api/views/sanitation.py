@@ -675,6 +675,7 @@ def sanitation_complaint_list(request):
         record_id=complaint.complaint_id,
     )
     notify_event_safely("community_report_submitted", complaint, request.user)
+    _notify_assignment(request, complaint, previous="")
 
     return Response(
         SanitaryComplaintSerializer(complaint, context={"request": request}).data,
@@ -711,6 +712,7 @@ def sanitation_complaint_detail(request, complaint_id):
     data = request.data.copy()
     if data.get("status") == "resolved" and not data.get("resolved_date"):
         data["resolved_date"] = timezone.localdate().isoformat()
+    previous_inspector = complaint.assigned_inspector
 
     serializer = SanitaryComplaintSerializer(
         complaint,
@@ -728,7 +730,19 @@ def sanitation_complaint_detail(request, complaint_id):
         label=complaint.category,
         record_id=complaint.complaint_id,
     )
+    _notify_assignment(request, complaint, previous=previous_inspector)
     return Response(SanitaryComplaintSerializer(complaint, context={"request": request}).data)
+
+
+def _notify_assignment(request, complaint, previous):
+    """Tell the assigned inspector (only them, never the actor) when a report gets an inspector or its
+    inspector changes. The picker may send `assigned_inspector_id` (not stored) to settle a shared name."""
+    current = (complaint.assigned_inspector or "").strip()
+    if not current or current == (previous or "").strip():
+        return
+    data = request.data if hasattr(request.data, "get") else {}
+    notify_event_safely("inspection_assigned", complaint, request.user,
+                        inspector_id=data.get("assigned_inspector_id"))
 
 
 @api_view(["GET"])

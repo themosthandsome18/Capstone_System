@@ -1285,7 +1285,7 @@ def build_sanitation_staff_payload():
     household_records = HouseholdSanitationRecord.objects.all()
 
     all_complaints = list(
-        SanitaryComplaint.objects.order_by("-reported_date", "-id")
+        SanitaryComplaint.objects.select_related("establishment").order_by("-reported_date", "-id")
     )
     open_complaints = [
         c for c in all_complaints
@@ -1426,6 +1426,8 @@ def serialize_mobile_sanitation_complaint(complaint, *, include_location_provena
         "latitude": complaint.latitude if complaint.latitude is not None and math.isfinite(complaint.latitude) else None,
         "longitude": complaint.longitude if complaint.longitude is not None and math.isfinite(complaint.longitude) else None,
         "assigned_inspector": complaint.assigned_inspector,
+        # Additive: the establishment a scheduled report is about (the staff app's assigned-inspection map).
+        "establishment_name": complaint.establishment.business_name if complaint.establishment_id else "",
         "inspection_scheduled_date": date_to_iso(
             complaint.inspection_scheduled_date
         ),
