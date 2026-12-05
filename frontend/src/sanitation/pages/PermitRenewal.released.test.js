@@ -46,6 +46,7 @@ beforeEach(() => {
 function show(record) {
   mockCtx.renewalData = { rows: [record], summary: {}, stageCounts: [], barangays: [] };
   render(<PermitRenewal />);
+  if (record.stage === "released") fireEvent.click(screen.getByRole("button", { name: /^History/ }));
   return within(screen.getByRole("table")).getAllByRole("row")[1];
 }
 function openDetail(record) {
@@ -79,7 +80,7 @@ describe("a released renewal", () => {
   test("shows no overdue banner, countdown or action in the details", () => {
     const detail = openDetail(released());
     expect(within(detail).queryByText("Overdue Application Warning")).toBeNull();
-    expect(within(detail).queryByText("Days Remaining")).toBeNull();
+    expect(within(detail).queryByText("Days until expiry")).toBeNull();
     expect(detail.textContent).not.toMatch(/days? overdue|\d+d (left|overdue)/);
     expect(within(detail).queryByRole("button", { name: /Clear Overdue|Mark as Released|Proceed to|Advance/ })).toBeNull();
     expect(within(detail).getByRole("button", { name: "Close" })).toBeTruthy();
@@ -90,7 +91,7 @@ describe("a released renewal", () => {
     expect(info(detail, "Previous expiry").textContent).toBe("Previous expiryMar 04, 2020");
     expect(info(detail, "Released on").textContent).toBe("Released onMar 06, 2020");
     expect(info(detail, "Current permit valid until").textContent).toBe("Current permit valid untilJun 15, 2099");
-    expect(within(detail.querySelector(".renewal-detail-info")).queryByText("Expiration")).toBeNull();
+    expect(within(detail.querySelector(".renewal-detail-info")).queryByText("Permit expiry")).toBeNull();
   });
 
   test("has a read-only checklist", () => {
@@ -139,8 +140,8 @@ describe("an open renewal is as before", () => {
     expect(tableRow.textContent).not.toMatch(/Previous expiry|Released on|Current permit/);
     expect(within(tableRow).getByTitle("Mark as Released")).toBeTruthy();
     expect(within(detail).getByText("Overdue Application Warning")).toBeTruthy();
-    expect(info(detail, "Expiration").textContent).toBe("ExpirationMar 04, 2020");
-    expect(info(detail, "Days Remaining").textContent).toMatch(/\d+d overdue$/);
+    expect(info(detail, "Permit expiry").textContent).toBe("Permit expiryMar 04, 2020");
+    expect(info(detail, "Days until expiry").textContent).toMatch(/\d+d overdue$/);
     expect(within(detail).getByRole("button", { name: "Mark as Released" })).toBeTruthy();
     expect(within(detail).getByRole("button", { name: /Proceed to/ })).toBeTruthy();
   });

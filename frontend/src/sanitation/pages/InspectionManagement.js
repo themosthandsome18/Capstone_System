@@ -165,7 +165,7 @@ function InspectionManagement() {
       "Address",
       "Inspection Frequency",
       "Last Inspection",
-      "Next Due",
+      "Next inspection",
       "Due Status",
       "Compliance Status",
       "Latest Inspector",
@@ -269,7 +269,7 @@ function InspectionManagement() {
             <div class="box"><span>Last Inspection</span><strong>${escapeHtml(
               formatDate(row.lastInspectionDate) || "No record"
             )}</strong></div>
-            <div class="box"><span>Next Due</span><strong>${escapeHtml(
+            <div class="box"><span>Next inspection</span><strong>${escapeHtml(
               formatDate(row.nextDueDate) || "Not set"
             )}</strong></div>
             <div class="box"><span>Inspector</span><strong>${escapeHtml(
@@ -421,7 +421,7 @@ function InspectionManagement() {
                   <th>Establishment</th>
                   <th>Type</th>
                   <th>Last Inspection</th>
-                  <th>Next Due</th>
+                  <th>Next inspection</th>
                   <th>Status</th>
                   <th>Actions</th>
                 </tr>
@@ -768,7 +768,7 @@ function InspectionDetailModal({ inspection, onClose, onResume }) {
             </dd>
           </div>
           <div>
-            <dt>Next Due</dt>
+            <dt>Next inspection</dt>
             <dd>{inspection.next_due_date || "Not set"}</dd>
           </div>
           <div>
@@ -1151,7 +1151,7 @@ function InspectionFormModal({
 
         <div className="inspection-form-grid inspection-second-grid">
           <label>
-            <span>Next Due Date</span>
+            <span>Next inspection date</span>
             <input
               type="date"
               value={nextDueDate}

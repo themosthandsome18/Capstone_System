@@ -23,6 +23,8 @@ const SHOP = {
   id: 702, business_name: "Synthetic Trading", business_type: WATER.id, business_type_name: WATER.name,
   permit_size: "sp", permit_number: "SP-2099-1", permit_expiry_date: "2099-06-15",
 };
+// Has no renewal yet, so it is offered in the New Renewal form.
+const FRESH = { ...SHOP, id: 703, business_name: "Fresh Trading", permit_number: "SP-2099-3" };
 const renewal = (extra = {}) => ({
   id: 1, renewal_id: "RNW-SYN-1", establishment: SHOP.id, establishment_name: SHOP.business_name,
   owner_name: "Synthetic Owner", business_type_id: WATER.id, business_type_name: WATER.name,
@@ -51,7 +53,7 @@ const listPayload = () => ({
   barangays: ["Daungan"],
 });
 const bootstrap = () => ({
-  businessTypes: [WATER], establishments: [{ ...server.shop }], inspections: [],
+  businessTypes: [WATER], establishments: [{ ...server.shop }, { ...FRESH }], inspections: [],
   dashboardData: {}, renewalData: null,
 });
 
@@ -90,6 +92,7 @@ function Shell() {
 
 async function open() {
   render(<SanitationDataProvider><Shell /></SanitationDataProvider>);
+  if (server.rows[0].stage === "released") fireEvent.click(await screen.findByRole("button", { name: "History (1)" }));
   await screen.findByText("RNW-SYN-1");
   loaderShows = 0;
   api.fetchSanitationBootstrap.mockClear();
@@ -111,11 +114,12 @@ const badge = () => detail().querySelector(".renewal-req-progress-badge").textCo
 
 function startFiling(remarks = "Typed remarks") {
   fireEvent.click(screen.getByRole("button", { name: /New Renewal/ }));
-  fireEvent.change(within(modal()).getByLabelText("Establishment"), { target: { value: String(SHOP.id) } });
+  fireEvent.change(within(modal()).getByLabelText("Establishment"), { target: { value: String(FRESH.id) } });
   fireEvent.change(within(modal()).getByLabelText("Remarks"), { target: { value: remarks } });
 }
 const submit = () => act(async () => { fireEvent.submit(modal()); });
-const created = () => renewal({ id: 2, renewal_id: "RNW-SYN-2", expiration_date: "2099-07-01" });
+const created = () => renewal({ id: 2, renewal_id: "RNW-SYN-2", expiration_date: "2099-07-01",
+  establishment: FRESH.id, establishment_name: FRESH.business_name });
 const serverAccepts = () => api.createSanitationRenewal.mockImplementation(async () => {
   server.rows.push(created());
   return created();
@@ -174,7 +178,7 @@ describe("filing a renewal", () => {
     await act(async () => { call.reject(new Error("Synthetic server refusal")); });
     expect(within(modal()).getByText("Synthetic server refusal")).toBeTruthy();
     expect(within(modal()).getByLabelText("Remarks").value).toBe("Keep these words");
-    expect(within(modal()).getByLabelText("Establishment").value).toBe(String(SHOP.id));
+    expect(within(modal()).getByLabelText("Establishment").value).toBe(String(FRESH.id));
     expect(within(modal()).getByRole("button", { name: "File Renewal" }).disabled).toBe(false);
     expect(table().queryByText("RNW-SYN-2")).toBeNull();
   });
@@ -208,11 +212,11 @@ describe("ticking a requirement", () => {
     expect(box("Health Certificate").checked).toBe(true);
     expect(within(item("Health Certificate")).getByText("Saving…")).toBeTruthy();
     expect(within(item("Water Test")).queryByText("Saving…")).toBeNull();
-    expect(badge()).toMatch(/^0 of 3/);
+    expect(badge()).toBe("0 of 3 submitted");
     await server.patches[0].ok();
     expect(within(item("Health Certificate")).queryByText("Saving…")).toBeNull();
     expect(box("Health Certificate").checked).toBe(true);
-    expect(badge()).toMatch(/^1 of 3 Completed \(33%\)/);
+    expect(badge()).toBe("1 of 3 submitted");
     expect(server.patches[0].payload).toEqual({ submitted_requirements: ["Health Certificate"] });
     expect(api.fetchSanitationBootstrap).not.toHaveBeenCalled();
     expect(api.fetchSanitationReports).not.toHaveBeenCalled();

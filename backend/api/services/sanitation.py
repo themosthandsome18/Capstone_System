@@ -1270,6 +1270,15 @@ def renewal_covers_sanitary_permit(renewal):
     return (renewal.permit_type or "").strip().lower() != "health permit"
 
 
+def open_renewal_for(establishment, permit_type):
+    """The establishment's newest renewal of this permit type that is not Released, or None.
+    Lapsed counts as open: advancing it still leads to Released."""
+    wanted = (permit_type or "").strip().lower()
+    candidates = SanitaryPermitRenewal.objects.filter(establishment=establishment).exclude(
+        stage=RENEWAL_STAGE_RELEASED).order_by("-created_at", "-id")
+    return next((row for row in candidates if row.permit_type.strip().lower() == wanted), None)
+
+
 def advance_renewal_stage(renewal):
     was_released = renewal.stage == RENEWAL_STAGE_RELEASED
     if renewal.stage == RENEWAL_STAGE_LAPSED:
@@ -1376,7 +1385,9 @@ def sync_establishment_after_renewal_release(renewal):
     released_at = renewal.released_at or timezone.localdate()
 
     establishment.has_permit = True
-    establishment.permit_number = renewal.permit_number
+    # A renewal with no number of its own never blanks the recorded one.
+    if renewal.permit_number.strip():
+        establishment.permit_number = renewal.permit_number
     establishment.permit_issued_date = released_at
     establishment.permit_expiry_date = add_one_year(
         max(renewal.expiration_date, released_at)

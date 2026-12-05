@@ -6422,6 +6422,46 @@
   cursor: default;
 }
 
+.renewal-view-toggle {
+  display: flex;
+  gap: 8px;
+  margin: 0 0 10px;
+}
+
+.renewal-view-toggle button {
+  border: 1px solid #bbf7d0;
+  background: #ffffff;
+  color: #047857;
+  border-radius: 999px;
+  padding: 6px 16px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.renewal-view-toggle button.active {
+  background: #047857;
+  border-color: #047857;
+  color: #ffffff;
+}
+
+.renewal-missing-note {
+  margin: 0 0 8px;
+  font-size: 12px;
+  color: #92400e;
+}
+
+.renewal-open-existing {
+  align-self: flex-start;
+  border: 1px solid #047857;
+  background: #ffffff;
+  color: #047857;
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
 .renewal-notice {
   margin: 0 0 10px;
   font-size: 13px;

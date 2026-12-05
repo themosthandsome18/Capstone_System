@@ -106,6 +106,7 @@ from api.services.sanitation import (
     generate_renewal_id,
     mark_renewal_paid,
     mark_renewal_unpaid,
+    open_renewal_for,
     resolve_overdue_renewal,
     apply_default_next_due_date,
     lock_inspection_for_write,
@@ -614,8 +615,22 @@ def sanitation_renewal_list(request):
     with transaction.atomic():
         serializer = SanitaryPermitRenewalSerializer(data=data)
         serializer.is_valid(raise_exception=True)
-        ensure_not_archived(SanitaryEstablishment.objects.select_for_update().get(
-            pk=serializer.validated_data["establishment"].pk))
+        establishment = SanitaryEstablishment.objects.select_for_update().get(
+            pk=serializer.validated_data["establishment"].pk)
+        ensure_not_archived(establishment)
+        # Checked under the establishment's lock, so two filings cannot both pass.
+        permit_type = serializer.validated_data.get(
+            "permit_type", SanitaryPermitRenewal._meta.get_field("permit_type").default)
+        existing = open_renewal_for(establishment, permit_type)
+        if existing is not None:
+            return Response({
+                "code": "renewal_already_open",
+                "detail": (f"{establishment.business_name} already has an open {existing.permit_type.strip()} "
+                           f"renewal ({existing.renewal_id}). Continue that one; a new renewal can be "
+                           "filed after it is released."),
+                "existing_renewal_id": existing.renewal_id,
+                "existing_renewal": existing.pk,
+            }, status=status.HTTP_409_CONFLICT)
         renewal = serializer.save()
         sync_renewal_progress(renewal, was_released=False)
         log_activity(

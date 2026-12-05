@@ -53,7 +53,7 @@ const isReleased = (row) => row.stage === "released";
 
 /** The establishment holds one permit expiry, the sanitary one: none is recorded for a Health Permit. */
 function currentPermitExpiry(row, establishments) {
-  if (String(row.permit_type || "").trim().toLowerCase() === "health permit") {
+  if (isHealthPermit(row.permit_type)) {
     return "Not recorded for Health Permits";
   }
   const establishment = establishments.find((item) => String(item.id) === String(row.establishment));
@@ -68,7 +68,21 @@ function applyTicks(submitted, ticks) {
   }, submitted);
 }
 
+const isHealthPermit = (permitType) => String(permitType || "").trim().toLowerCase() === "health permit";
+
+/** What filing may copy from the establishment: only values it records. They are the sanitary
+ * permit's, so a Health Permit has none. */
+function recordedPermit(establishment, permitType) {
+  if (!establishment || isHealthPermit(permitType)) return { number: "", expiry: "" };
+  return {
+    number: String(establishment.permit_number || "").trim(),
+    expiry: establishment.permit_expiry_date || "",
+  };
+}
+
 const initialForm = {
+  permit_number: "",
+  expiry_date: "",
   establishment: "",
   permit_type: "Sanitary Permit",
   submitted_requirements: [],
@@ -103,6 +117,10 @@ function PermitRenewal() {
     barangay: "all",
   });
   const [isNewOpen, setIsNewOpen] = useState(false);
+  // "open": every stage but Released (Lapsed included). "history": Released.
+  const [view, setView] = useState("open");
+  const [existing, setExisting] = useState(null);
+  const [busyNote, setBusyNote] = useState("");
   const [detail, setDetail] = useState(null);
   const [form, setForm] = useState(initialForm);
   const [saving, setSaving] = useState(false);
@@ -126,6 +144,32 @@ function PermitRenewal() {
       ),
     [businessTypes, establishments, form.establishment]
   );
+
+  const currentRows = useMemo(() => rows.filter((row) => !row.establishment_is_archived), [rows]);
+  const historyCount = currentRows.filter(isReleased).length;
+  const selected = establishments.find((item) => String(item.id) === String(form.establishment));
+  const recorded = recordedPermit(selected, form.permit_type);
+  const needsNumber = Boolean(selected) && !recorded.number;
+  const needsExpiry = Boolean(selected) && !recorded.expiry;
+
+  const openRenewalOf = (establishmentId) => currentRows.find((row) => !isReleased(row)
+    && String(row.establishment) === String(establishmentId)
+    && String(row.permit_type || "").trim().toLowerCase() === form.permit_type.toLowerCase());
+  // Only those without a renewal in progress for this permit type; they return once it is released.
+  const eligible = establishments.filter((item) => !openRenewalOf(item.id));
+  const selectedOpen = selected ? openRenewalOf(selected.id) : null;
+  const selectedName = selected?.business_name;
+  const selectedOpenId = selectedOpen?.renewal_id;
+
+  // A choice that is no longer offered is cleared, with the reason. Not while filing: the new
+  // renewal reaches the list just before the form closes.
+  useEffect(() => {
+    if (!isNewOpen || saving || !selectedOpenId) return;
+    setForm((current) => ({ ...current, establishment: "", submitted_requirements: [], permit_number: "", expiry_date: "" }));
+    setBusyNote(`${selectedName} already has a renewal in progress (${selectedOpenId}). Open it from the Open list.`);
+    setExisting(null);
+    setFormError("");
+  }, [isNewOpen, saving, selectedName, selectedOpenId]);
 
   useEffect(() => {
     if (!renewalData) {
@@ -175,6 +219,7 @@ function PermitRenewal() {
         .toLowerCase();
 
       return (
+        isReleased(row) === (view === "history") &&
         searchText.includes(keyword) &&
         (filters.stage === "all" || row.stage === filters.stage) &&
         (filters.business_type_id === "all" ||
@@ -185,10 +230,35 @@ function PermitRenewal() {
         (filters.barangay === "all" || row.barangay === filters.barangay)
       );
     });
-  }, [establishments, filters, rows]);
+  }, [establishments, filters, rows, view]);
 
   function updateFilter(field, value) {
+    // Picking a stage goes to the view that holds it.
+    if (field === "stage" && value !== "all") setView(value === "released" ? "history" : "open");
     setFilters((current) => ({ ...current, [field]: value }));
+  }
+
+  function changeView(next) {
+    setView(next);
+    setFilters((current) => (current.stage === "all" || (current.stage === "released") === (next === "history")
+      ? current : { ...current, stage: "all" }));
+  }
+
+  async function openExisting() {
+    let row = rows.find((item) => item.id === existing.pk);
+    if (!row) {
+      const data = await refreshRenewalData({}).catch(() => null);
+      row = data?.rows?.find((item) => item.id === existing.pk);
+    }
+    if (!row) {
+      setFormError(`${existing.id} could not be loaded. Refresh the page and open it from the list.`);
+      return;
+    }
+    setExisting(null);
+    setFormError("");
+    setIsNewOpen(false);
+    changeView(isReleased(row) ? "history" : "open");
+    setDetail(row);
   }
 
   function updateForm(field, value) {
@@ -198,9 +268,19 @@ function PermitRenewal() {
       if (field === "establishment") {
         next.submitted_requirements = [];
       }
+      // Typed permit details belong to one establishment and one permit type.
+      if (field === "establishment" || field === "permit_type") {
+        next.permit_number = "";
+        next.expiry_date = "";
+      }
 
       return next;
     });
+    if (field === "establishment" || field === "permit_type") {
+      setExisting(null);
+      setFormError("");
+      setBusyNote("");
+    }
   }
 
   function toggleRequirement(requirement) {
@@ -221,6 +301,7 @@ function PermitRenewal() {
     filing.current = true;
     setSaving(true);
     setFormError("");
+    setExisting(null);
 
     try {
       const establishment = establishments.find(
@@ -232,12 +313,20 @@ function PermitRenewal() {
         return;
       }
 
+      // Nothing is made up: a value the establishment does not record has to be typed.
+      const permitNumber = recorded.number || form.permit_number.trim();
+      const expiryDate = recorded.expiry || form.expiry_date;
+      if (!permitNumber || !expiryDate) {
+        const missing = [!permitNumber && "permit number", !expiryDate && "permit expiry date"].filter(Boolean);
+        setFormError(`Enter the ${missing.join(" and ")} shown on the permit.`);
+        return;
+      }
+
       const created = await createRenewal({
         establishment: Number(form.establishment),
-        permit_number: establishment.permit_number || `SP-${new Date().getFullYear()}`,
+        permit_number: permitNumber,
         permit_type: form.permit_type,
-        expiration_date:
-          establishment.permit_expiry_date || new Date().toISOString().slice(0, 10),
+        expiration_date: expiryDate,
         stage: "application_filed",
         submitted_requirements: form.submitted_requirements,
         remarks: form.remarks,
@@ -246,10 +335,15 @@ function PermitRenewal() {
 
       setForm(initialForm);
       setIsNewOpen(false);
+      changeView("open");
       setNotice(created?.renewal_id ? `Renewal ${created.renewal_id} filed.` : "Renewal filed.");
       refreshListQuietly();
     } catch (requestError) {
       setFormError(requestError.message || "Unable to file renewal.");
+      const details = requestError.details;
+      if (details?.code === "renewal_already_open") {
+        setExisting({ pk: details.existing_renewal, id: details.existing_renewal_id });
+      }
     } finally {
       filing.current = false;
       setSaving(false);
@@ -272,6 +366,7 @@ function PermitRenewal() {
       if (updated) {
         setDetail((current) => (current && current.id === row.id ? { ...current, ...updated } : current));
       }
+      if (updated?.stage === "released") setNotice(`Renewal ${row.renewal_id} released. It is now in History.`);
       await refreshListQuietly();
     } catch (requestError) {
       setActionError(requestError.message || "Unable to advance renewal.");
@@ -296,6 +391,7 @@ function PermitRenewal() {
             : current
         );
       }
+      setNotice(`Renewal ${row.renewal_id} released. It is now in History.`);
       await refreshListQuietly();
     } catch (requestError) {
       setActionError(requestError.message || "Unable to release renewal.");
@@ -357,7 +453,7 @@ function PermitRenewal() {
           <p>Track permit renewals, review requirements, follow inspection stages, and release renewed permits.</p>
         </div>
 
-        <button type="button" className="renewal-new-btn" onClick={() => { setNotice(""); setIsNewOpen(true); }}>
+        <button type="button" className="renewal-new-btn" onClick={() => { setNotice(""); setFormError(""); setExisting(null); setBusyNote(""); setIsNewOpen(true); }}>
           <FiRefreshCw />
           New Renewal
         </button>
@@ -428,6 +524,14 @@ function PermitRenewal() {
         </div>
       </section>
 
+      <div className="renewal-view-toggle" role="group" aria-label="Renewals shown">
+        {[["open", "Open", currentRows.length - historyCount], ["history", "History", historyCount]].map(([key, label, count]) => (
+          <button type="button" key={key} aria-pressed={view === key} className={view === key ? "active" : ""} onClick={() => changeView(key)}>
+            {label} ({count})
+          </button>
+        ))}
+      </div>
+
       <section className="renewal-table-card">
         <table>
           <thead>
@@ -437,8 +541,8 @@ function PermitRenewal() {
               <th>Establishment</th>
               <th>Business Type</th>
               <th>Barangay</th>
-              <th>Expiration</th>
-              <th>Days Left</th>
+              <th>Permit expiry</th>
+              <th>Days until expiry</th>
               <th>Stage</th>
               <th>Progress</th>
               <th>Actions</th>
@@ -507,15 +611,20 @@ function PermitRenewal() {
               <button type="button" onClick={() => setIsNewOpen(false)} disabled={saving}><FiX /></button>
             </div>
 
-            <label className="renewal-field full">
-              <span>Establishment</span>
-              <select value={form.establishment} onChange={(event) => updateForm("establishment", event.target.value)} required>
-                <option value="">Select establishment</option>
-                {establishments.map((item) => (
-                  <option key={item.id} value={item.id}>{item.business_name}</option>
-                ))}
-              </select>
-            </label>
+            {establishments.length && !eligible.length ? (
+              <p className="renewal-missing-note">All establishments already have a renewal in progress.</p>
+            ) : (
+              <label className="renewal-field full">
+                <span>Establishment</span>
+                <select value={form.establishment} onChange={(event) => updateForm("establishment", event.target.value)} required>
+                  <option value="">Select establishment</option>
+                  {eligible.map((item) => (
+                    <option key={item.id} value={item.id}>{item.business_name}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {busyNote ? <p role="note" className="renewal-missing-note">{busyNote}</p> : null}
 
             <div className="renewal-form-grid">
               <label className="renewal-field">
@@ -527,8 +636,32 @@ function PermitRenewal() {
               </label>
             </div>
 
+            {needsNumber || needsExpiry ? (
+              <>
+                <p className="renewal-missing-note">
+                  {isHealthPermit(form.permit_type)
+                    ? "Establishment records hold only the sanitary permit. Enter the Health Permit's own number and expiry date."
+                    : `This establishment has no ${needsNumber && needsExpiry ? "permit number and expiry date" : needsNumber ? "permit number" : "permit expiry date"} on record. Enter what the permit shows.`}
+                </p>
+                <div className="renewal-form-grid">
+                  {needsNumber ? (
+                    <label className="renewal-field">
+                      <span>Permit number</span>
+                      <input value={form.permit_number} maxLength={80} required onChange={(event) => updateForm("permit_number", event.target.value)} />
+                    </label>
+                  ) : null}
+                  {needsExpiry ? (
+                    <label className="renewal-field">
+                      <span>Permit expiry date</span>
+                      <input type="date" value={form.expiry_date} required onChange={(event) => updateForm("expiry_date", event.target.value)} />
+                    </label>
+                  ) : null}
+                </div>
+              </>
+            ) : null}
+
             <div className="renewal-checklist">
-              <span>Requirements Checklist</span>
+              <span>Renewal Documents</span>
               <div>
                 {formRequirementOptions.length ? (
                   formRequirementOptions.map((requirement) => (
@@ -561,7 +694,10 @@ function PermitRenewal() {
               <input value={form.photo_documentation} onChange={(event) => updateForm("photo_documentation", event.target.value)} placeholder="Paste photo filename or reference" />
             </label>
 
-            {formError ? <p className="sanitation-error-text">{formError}</p> : null}
+            {formError ? <p role="alert" className="sanitation-error-text">{formError}</p> : null}
+            {existing ? (
+              <button type="button" className="renewal-open-existing" onClick={openExisting}>Open {existing.id}</button>
+            ) : null}
 
             <div className="renewal-modal-actions">
               <button type="button" className="renewal-cancel" onClick={() => setIsNewOpen(false)} disabled={saving}>Cancel</button>
@@ -619,6 +755,7 @@ function RenewalDetailModal({
 }) {
   const released = isReleased(row);
   const daysLeft = getDaysLeft(row.expiration_date);
+  const expiresToday = daysLeft === 0;
   const isOverdue = !released && (daysLeft < 0 || row.stage === "lapsed");
   const currentStageIndex = activeStageOptions.findIndex((item) => item.value === row.stage);
 
@@ -665,7 +802,9 @@ function RenewalDetailModal({
               <div>
                 <strong>Overdue Application Warning</strong>
                 <p>
-                  Permit expired on {formatDate(row.expiration_date)} ({Math.abs(daysLeft)} days overdue).
+                  {expiresToday
+                    ? `Permit expires today (${formatDate(row.expiration_date)}).`
+                    : `Permit expired on ${formatDate(row.expiration_date)} (${Math.abs(daysLeft)} days overdue).`}
                 </p>
               </div>
             </div>
@@ -689,11 +828,13 @@ function RenewalDetailModal({
             </>
           ) : (
             <>
-              <Info label="Expiration" value={formatDate(row.expiration_date)} />
+              <Info label="Permit expiry" value={formatDate(row.expiration_date)} />
               <Info
-                label="Days Remaining"
+                label="Days until expiry"
                 value={
-                  isOverdue ? (
+                  expiresToday ? (
+                    <span style={{ color: "#e11d48", fontWeight: "800" }}>Expires today</span>
+                  ) : isOverdue ? (
                     <span style={{ color: "#e11d48", fontWeight: "800" }}>
                       {Math.abs(daysLeft)}d overdue
                     </span>
@@ -751,15 +892,18 @@ function RenewalDetailModal({
 
         {/* REQUIREMENTS CHECKLIST REDESIGNED */}
         <div className="renewal-req-header-row">
-          <h3>📋 Documentary Requirements Checklist</h3>
+          <h3>📋 Renewal Documents</h3>
           <span
             className={`renewal-req-progress-badge ${
               compliedCount === allRequirements.length ? "" : "incomplete"
             }`}
           >
-            {compliedCount} of {allRequirements.length} Completed ({progressPercent}%)
+            {compliedCount} of {allRequirements.length} submitted
           </span>
         </div>
+        <p className="renewal-req-readonly-note">
+          Documents submitted for this renewal. Inspection compliance is recorded in Inspection Management.
+        </p>
         <div className="renewal-req-progress-bar">
           <div
             className="renewal-req-progress-bar-fill"
@@ -797,7 +941,7 @@ function RenewalDetailModal({
                   }`}
                   aria-live="polite"
                 >
-                  {savingItems.has(requirement) ? "Saving…" : isComplied ? "✅ Complied" : "⏳ Pending"}
+                  {savingItems.has(requirement) ? "Saving…" : isComplied ? "✅ Submitted" : "⏳ Not submitted"}
                 </span>
               </div>
             );
@@ -929,7 +1073,7 @@ function formatRecordedDate(value) {
 }
 
 function getDaysLeft(value) {
-  if (!value) return 0;
+  if (!value) return null;
   const today = new Date();
   today.setHours(0, 0, 0, 0);
   return Math.ceil((new Date(`${value}T00:00:00`) - today) / 86400000);
@@ -937,6 +1081,8 @@ function getDaysLeft(value) {
 
 function formatDaysLeft(value) {
   const days = getDaysLeft(value);
+  if (days === null) return "Not recorded";
+  if (days === 0) return "Expires today";
   if (days < 0) return `${Math.abs(days)}d overdue`;
   return `${days}d`;
 }
