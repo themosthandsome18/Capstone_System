@@ -1,3 +1,4 @@
+import json
 from functools import wraps
 
 from django.contrib.auth.models import User
@@ -54,6 +55,12 @@ from api.serializers import (
 from api.services import login_admission
 from api.services.activity import log_activity, shorten_label
 from api.services.notifications import notify_event_safely
+from api.services.upload import (
+    StorageServiceError,
+    UploadValidationError,
+    discard_stored_file,
+    store_image_file,
+)
 from api.services.staff_accounts import (
     ACCESS_ADMIN,
     ACCESS_HEAD,
@@ -423,6 +430,25 @@ def staff_display_name(user):
     return user.get_full_name().strip() or user.username
 
 
+INSPECTION_PHOTO_PAYLOAD_MESSAGE = (
+    "With a photo, send the inspection as a JSON object in the \"payload\" field."
+)
+
+
+def inspection_sent_beside_photo(request):
+    """The inspection of a multipart create: the same object a JSON create sends, as text in
+    ``payload``, so a photo changes nothing about how the checklist and notes are read.
+    None when it is missing or unreadable."""
+    raw = request.data.get("payload")
+    if not isinstance(raw, str):
+        return None
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return None
+    return data if isinstance(data, dict) else None
+
+
 @api_view(["GET", "POST"])
 @module_required("sanitation")
 @transaction.atomic
@@ -436,23 +462,44 @@ def sanitation_inspection_list(request):
         ).prefetch_related("checklist_items")
         return Response(SanitaryInspectionSerializer(inspections, many=True).data)
 
-    data = request.data.copy()
-    data["inspector_name"] = staff_display_name(request.user)
-    serializer = SanitaryInspectionCreateSerializer(data=data)
-    serializer.is_valid(raise_exception=True)
-    inspection = serializer.save()
-    apply_default_next_due_date(inspection)
-    sync_establishment_after_inspection(inspection, actor=request.user)
-    log_activity(
-        request,
-        MODULE_SANITATION,
-        ACTION_CREATE,
-        inspection,
-        label=str(inspection),
-        record_id=inspection.pk,
-    )
-    if not inspection.is_draft:
-        notify_event_safely("inspection_finalized", inspection, request.user)
+    # One optional photo. request.data is not copied then: a large upload cannot be.
+    upload = request.FILES.get("photo")
+    stored_photo = None
+    if upload is None:
+        data = request.data.copy()
+    else:
+        data = inspection_sent_beside_photo(request)
+        if data is None:
+            return Response({"detail": INSPECTION_PHOTO_PAYLOAD_MESSAGE}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            # Stored before the inspection takes its locks: never upload while holding them.
+            stored_photo, data["photo_documentation"] = store_image_file(upload, "inspections", strict=True)
+        except UploadValidationError as error:
+            return Response({"detail": error.message}, status=status.HTTP_400_BAD_REQUEST)
+        except StorageServiceError as error:
+            return Response({"detail": error.message}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+
+    try:
+        data["inspector_name"] = staff_display_name(request.user)
+        serializer = SanitaryInspectionCreateSerializer(data=data)
+        serializer.is_valid(raise_exception=True)
+        inspection = serializer.save()
+        apply_default_next_due_date(inspection)
+        sync_establishment_after_inspection(inspection, actor=request.user)
+        log_activity(
+            request,
+            MODULE_SANITATION,
+            ACTION_CREATE,
+            inspection,
+            label=str(inspection),
+            record_id=inspection.pk,
+        )
+        if not inspection.is_draft:
+            notify_event_safely("inspection_finalized", inspection, request.user)
+    except Exception:
+        # A refused inspection keeps no file.
+        discard_stored_file(stored_photo)
+        raise
 
     return Response(
         SanitaryInspectionSerializer(inspection).data,

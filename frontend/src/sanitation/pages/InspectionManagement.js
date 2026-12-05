@@ -21,6 +21,7 @@ import { datedCsvFilename, exportCsv } from "../../shared/csvExport";
 import { useSanitationData } from "../context/SanitationDataContext";
 import { fetchSanitationRequirementState } from "../services/sanitationApi";
 import { basePayload, capturedCatalogueMatches, newestInspectionFirst, inspectionResultLabel } from "./inspectionWorkflow";
+import { InspectionPhotoPicker, SavedInspectionPhoto } from "../components/InspectionPhoto";
 import "./InspectionManagement.css";
 
 const ROWS_PER_PAGE = 10;
@@ -803,6 +804,11 @@ function InspectionDetailModal({ inspection, onClose, onResume }) {
         ) : (
           <p className="inspection-empty">No checklist items recorded.</p>
         )}
+
+        <h3>Photo Documentation</h3>
+        {inspection.photo_documentation
+          ? <SavedInspectionPhoto value={inspection.photo_documentation} />
+          : <p className="inspection-photo-note">No photo attached.</p>}
       </div>
     </div>
   );
@@ -922,6 +928,8 @@ function InspectionFormModal({
       establishment.inspection_frequency || "monthly"
     )
   );
+  // Chosen for a new inspection; it goes with the first save only.
+  const [photo, setPhoto] = useState(null);
   const [findings, setFindings] = useState(draft?.findings || "");
   const [remarks, setRemarks] = useState(draft?.remarks || "");
   const observationsId = useId();
@@ -1049,7 +1057,8 @@ function InspectionFormModal({
         // Capture the server catalogue before finalization. Never create a second
         // inspection if the second request fails: retain the returned draft IDs.
         // The notes were shown in this form, so a blank one was removed: the server must not refill it.
-        saved = await createInspection({ ...payload, is_draft: true, notes_prefilled: true }, { refresh: isDraft });
+        saved = await createInspection({ ...payload, is_draft: true, notes_prefilled: true },
+          photo ? { refresh: isDraft, photo } : { refresh: isDraft });
         reloadOwed = !isDraft;
         setDraft(saved);
         setChecks(saved.checklist_items);
@@ -1201,9 +1210,13 @@ function InspectionFormModal({
           <span>Photo Documentation (optional)</span>
         </div>
 
-        <div className="photo-upload-box">
-          Drag & drop photos here, or click to upload
-        </div>
+        {!draft ? (
+          <InspectionPhotoPicker file={photo} onChange={setPhoto} disabled={saving} />
+        ) : draft.photo_documentation ? (
+          <SavedInspectionPhoto value={draft.photo_documentation} />
+        ) : (
+          <p className="inspection-photo-note">No photo was attached. A photo can only be added on the first save.</p>
+        )}
 
         <p className="inspection-warning">
           Finalized inspections are historical records. Saving or finalizing never changes sanitary permits.

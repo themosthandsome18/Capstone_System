@@ -119,12 +119,18 @@ def save_image_file(file, folder, strict=False):
     Raises UploadValidationError if validation fails.
     Raises StorageServiceError if storage backend fails.
     """
+    return store_image_file(file, folder, strict=strict)[1]
+
+
+def store_image_file(file, folder, strict=False):
+    """save_image_file that also returns the stored name, for a caller that may have to
+    discard the file again: (name, url)."""
     file_ext = validate_image_file(file, strict=strict)
     filename = f"{folder}/{uuid.uuid4().hex}{file_ext}"
 
     try:
         saved_path = default_storage.save(filename, file)
-        return default_storage.url(saved_path)
+        return saved_path, default_storage.url(saved_path)
     except Exception as exc:
         logger.error(
             "Failed to save upload %s to storage: %s",
@@ -133,6 +139,17 @@ def save_image_file(file, folder, strict=False):
             exc_info=True,
         )
         raise StorageServiceError("Image upload failed. Storage service unavailable or full.") from exc
+
+
+def discard_stored_file(name):
+    """Removes a file that was just stored for a record that was then refused. Never raises:
+    the refusal is what the caller must report."""
+    if not name:
+        return
+    try:
+        default_storage.delete(name)
+    except Exception:
+        logger.error("Failed to remove the unused upload %s", name, exc_info=True)
 
 
 def absolute_media_url(url, request):

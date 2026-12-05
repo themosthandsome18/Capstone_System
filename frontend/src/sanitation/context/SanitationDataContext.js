@@ -560,10 +560,10 @@ export function SanitationDataProvider({ children }) {
 
   // `refresh: false` when another save follows at once (the form's draft before
   // finalizing), so two full reloads never compete for the server.
-  async function createInspection(payload, { refresh = true } = {}) {
+  async function createInspection(payload, { refresh = true, photo } = {}) {
     setActionLoading(true);
     try {
-      const created = await createSanitationInspection(payload);
+      const created = await (photo ? createSanitationInspection(payload, photo) : createSanitationInspection(payload));
       showSavedInspection(created);
       if (refresh) refreshAfterInspectionSave();
       return created;

@@ -171,8 +171,13 @@ export function fetchSanitationRequirementState(id) {
 }
 
 
-export function createSanitationInspection(payload) {
-  return save(sanitationPath("/inspections/"), "POST", payload);
+export function createSanitationInspection(payload, photo) {
+  if (!photo) return save(sanitationPath("/inspections/"), "POST", payload);
+  // With a photo the very same object travels as text beside the file.
+  const body = new FormData();
+  body.append("payload", JSON.stringify(payload));
+  body.append("photo", photo);
+  return request(sanitationPath("/inspections/"), { method: "POST", body, timeout: 120000 });
 }
 
 
