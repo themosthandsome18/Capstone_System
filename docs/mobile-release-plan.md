@@ -220,3 +220,26 @@ Source 93b2178 (pushed). Same procedure as 1.2.7+17: fresh committed export, val
   Notifications need backend 33d97a0 (with N1 11c4746 and e6f2b65) deployed; no Render deployment done by the agent.
 - Note: the 1.2.7+17 folder now holds that APK as `Mauban Sanitation.apk` (same SHA-256 15fd5abe…), not
   `Sanitation App.apk` as recorded above; the file was found under that name when this build was compared.
+
+## Release 1.2.9+19: defense build (2026-12-05)
+
+Source 8370c78 (pushed; app code 5ba03ac). Same procedure as 1.2.8+18: fresh committed export, validated lock
+snapshot, `flutter pub get --offline --enforce-lockfile`, then `flutter build apk --release --no-pub --flavor sanitation
+-t lib/main_sanitation.dart --build-name=1.2.9 --build-number=19 --dart-define=APP_MODULE=sanitation
+--dart-define=API_BASE_URL=https://capstone-backend-stzr.onrender.com/api`.
+
+- Contains everything in 1.2.8+18 plus the assignment notice -> map with details and the Community Reports map
+  fix (details sheet over the map), both 5ba03ac. Confirmed by compiled strings in arm64-v8a, armeabi-v7a and
+  x86_64 libapp.so (the new strings are absent from 1.2.8+18, except `establishment_name`, already used there;
+  every 1.2.8+18 and 1.2.7+17 string is still present).
+- Lock SHA-256 and 122 resolved package paths unchanged; 280 exported committed files verified after the build;
+  registrant identical to 1.2.7+17 (11 plugins); registrant DEX section identical to 1.2.8+18, 11 registry calls,
+  SharedPreferences registered.
+- APK: package `com.mauban.sanitation`, versionName 1.2.9, versionCode 19, 81,866,872 bytes,
+  SHA-256 `a5a425448baf0d849f2fa8218fdc2b598f70338ceea1cb5ecf3bcd77368ba61f`, certificate SHA-256
+  `98214ff2f499cbb6bd5f18938e6a50dac789a26143dd3ca39011e8e44c01c86b` (existing debug signer, unchanged).
+- Native verifier PASS; verifier regressions 8/8; defective 1.2.2+12 and 1.2.3+13 still rejected.
+- Saved as `Sanitation App.apk` in `Capstone_Release_Backups/defense-1.2.9+19-8370c78-a5a42544` with its receipt.
+- Owner installs through Google Drive; no agent ADB installation. Physical-device acceptance is PENDING.
+  Assignment notices need backend 4a64723 deployed (the backend at HEAD; see PROGRESS.md for the full list);
+  no Render deployment done by the agent.
