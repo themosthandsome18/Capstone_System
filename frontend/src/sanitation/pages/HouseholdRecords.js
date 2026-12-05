@@ -240,34 +240,23 @@ const wasteOptions = [
   { value: "dumped", label: "Dumped" },
 ];
 
-const statusFormOptions = [
-  { value: "good_standing", label: "Good Standing", tone: "green" },
-  { value: "for_completion", label: "For Compliance", tone: "amber" },
-  { value: "violation", label: "Needs Assistance", tone: "red" },
-];
-
-// The status the server still computes for a NEW household saved without one (the mobile APKs 1.2.6 /
-// 1.2.7 and older; backend compute_household_status). Staff choose the status (client decision
-// 2026-12-05): on the form this is only a suggestion, never selected for them.
+// The household status is AUTOMATIC (owner decision before the defense): the server computes it on
+// every save (compute_household_status) and ignores any status sent. The form previews it with the
+// SAME rule; householdStatusRule.fixture.json is the shared table both sides are tested against.
 const TOILET_SCORE = { water_sealed: 3, pour_flush: 2, pit_latrine: 1 };
 const WATER_SCORE = { level_3: 3, level_2: 2, level_1: 1 };
 const WASTE_SCORE = { collected: 3, composted: 2, burned: 1 };
 const scoreOf = (table, value) => (Object.prototype.hasOwnProperty.call(table, value) ? table[value] : null);
 
-export function suggestHouseholdStatus({ toilet_type: toilet, water_level: water, waste_disposal: waste }) {
-  if (toilet === "none") return { status: "violation", reason: "no toilet" };
-  if (waste === "dumped") return { status: "violation", reason: "waste is dumped" };
-  if (water === "none") return { status: "violation", reason: "no water level" };
+/** The status the server will store for these answers, or null while they are not all chosen. */
+export function computeHouseholdStatus({ toilet_type: toilet, water_level: water, waste_disposal: waste }) {
+  if (toilet === "none" || waste === "dumped" || water === "none") return "violation";
   const parts = [scoreOf(TOILET_SCORE, toilet), scoreOf(WATER_SCORE, water), scoreOf(WASTE_SCORE, waste)];
   if (parts.includes(null)) return null;
   const score = parts.reduce((sum, part) => sum + part, 0);
-  if (score >= 7) {
-    return toilet === "pit_latrine"
-      ? { status: "for_completion", reason: `pit latrine, score ${score} of 9` }
-      : { status: "good_standing", reason: `score ${score} of 9` };
-  }
-  if (score >= 4) return { status: "for_completion", reason: `score ${score} of 9` };
-  return { status: "violation", reason: `score ${score} of 9` };
+  if (score >= 7) return toilet === "pit_latrine" ? "for_completion" : "good_standing";
+  if (score >= 4) return "for_completion";
+  return "violation";
 }
 
 export const HOUSEHOLD_PAGE_SIZES = [10, 25, 50];
@@ -286,7 +275,6 @@ const emptyForm = {
   water_level: "",
   water_source: "",
   waste_disposal: "collected",
-  status: "",
   last_survey_date: new Date().toISOString().slice(0, 10),
   remarks: "",
 };
@@ -305,7 +293,6 @@ const EDITABLE_HOUSEHOLD_FIELDS = [
   "water_source",
   "water_level",
   "waste_disposal",
-  "status",
   "remarks",
   "latitude",
   "longitude",
@@ -687,8 +674,6 @@ function HouseholdRecords() {
       water_level: record.water_level,
       water_source: record.water_source,
       waste_disposal: record.waste_disposal || "collected",
-      // The stored status, as chosen (an unknown legacy value selects nothing and is kept unless changed).
-      status: record.status || "",
       last_survey_date: record.last_survey_date || "",
       remarks: record.remarks || "",
     });
@@ -758,10 +743,6 @@ function HouseholdRecords() {
     }
     if (!waterLevelOptions.some((option) => option.value === form.water_level)) {
       setFormError("Select a water level.");
-      return;
-    }
-    if (!statusFormOptions.some((option) => option.value === form.status)) {
-      setFormError("Choose the household status.");
       return;
     }
     setSaving(true);
@@ -1606,20 +1587,18 @@ function HouseholdForm({ form, updateField, formError, barangays, record, isEdit
           options={waterLevelOptions} onChange={updateField} />
       </div>
 
-      {/* Row 7: Survey Date & Status */}
+      {/* Row 7: Survey Date (left) & Status (right; computed from the answers, read-only) */}
       <div className="hh-form-group">
-        <label>Survey Date</label>
+        <label htmlFor="hh-survey-date">Survey Date</label>
         <input
+          id="hh-survey-date"
           type="date"
           value={form.last_survey_date}
           onChange={(e) => updateField("last_survey_date", e.target.value)}
         />
       </div>
 
-      {/* Staff choose the status (client decision 2026-12-05); the answers only suggest one. */}
-      <HouseholdChoices label="Status *" name="status" value={form.status}
-        options={statusFormOptions} onChange={updateField} toned />
-      <HouseholdStatusHint form={form} />
+      <HouseholdStatusPreview form={form} />
 
       {/* Row 8: Remarks */}
       <div className="hh-form-group hh-full">
@@ -1636,15 +1615,20 @@ function HouseholdForm({ form, updateField, formError, barangays, record, isEdit
   );
 }
 
-function HouseholdStatusHint({ form }) {
-  const suggestion = suggestHouseholdStatus(form);
-  const label = suggestion && statusFormOptions.find((option) => option.value === suggestion.status)?.label;
+function HouseholdStatusPreview({ form }) {
+  const status = computeHouseholdStatus(form);
   return (
-    <p className="hh-status-hint hh-full" aria-live="polite">
-      {suggestion
-        ? `Suggested from answers: ${label} (${suggestion.reason})`
-        : "Answer the toilet, water level and waste disposal questions to see a suggested status."}
-    </p>
+    <div className="hh-form-group hh-status-preview">
+      <span className="hh-status-preview-label" id="hh-status-label">Status</span>
+      <div className="hh-status-preview-value" role="status" aria-live="polite" aria-labelledby="hh-status-label"
+        data-testid="household-status-preview">
+        {status ? (
+          <span className={`status-pill ${statusClass(status)}`}>{formatHouseholdStatus(status)}</span>
+        ) : (
+          <span className="hh-status-preview-empty">—</span>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -1678,14 +1662,14 @@ function HouseholdBarangayBreakdown({ barangay, breakdown }) {
   );
 }
 
-function HouseholdChoices({ label, name, value, options, onChange, toned = false }) {
+function HouseholdChoices({ label, name, value, options, onChange }) {
   return (
     <fieldset className="hh-choice-group" role="radiogroup" aria-label={label}>
       <legend>{label}</legend>
       <div className="hh-choice-options">
         {options.map((option) => (
           <label key={option.value}
-            className={`hh-choice-card${value === option.value ? " is-selected" : ""}${toned && value === option.value ? ` ${option.tone}` : ""}`}>
+            className={`hh-choice-card${value === option.value ? " is-selected" : ""}`}>
             <input type="radio" name={name} value={option.value} checked={value === option.value}
               onChange={() => onChange(name, option.value)} />
             <span>{option.label}</span>

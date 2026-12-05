@@ -5,8 +5,9 @@
  *    exists) and a "House No." column ("—" when empty) that search also reads.
  * 2. High Risk Households: the per-barangay chart for All barangays; for ONE barangay a status
  *    breakdown and risk indicators instead (empty state when it has no households).
- * 3. Staff choose the status: a required "Status *" radio group with a suggestion from the answers
- *    (the rule the server uses for older clients: hint only, never auto-selected).
+ * 3. The status is AUTOMATIC (owner decision before the defense; replaces the manual status of
+ *    0042bf8): no status control; a read-only pill next to Survey Date shows the status the server
+ *    will compute, live, with the same rule (shared table householdStatusRule.fixture.json).
  */
 import React from "react";
 import "@testing-library/jest-dom";
@@ -27,7 +28,8 @@ jest.mock("../context/SanitationDataContext", () => ({ useSanitationData: () => 
 }) }));
 
 /* eslint-disable import/first */
-import HouseholdRecords, { suggestHouseholdStatus } from "./HouseholdRecords";
+import HouseholdRecords, { computeHouseholdStatus } from "./HouseholdRecords";
+import ruleTable from "./householdStatusRule.fixture.json";
 /* eslint-enable import/first */
 
 function household(n, overrides = {}) {
@@ -175,18 +177,20 @@ describe("High Risk Households chart", () => {
   });
 });
 
-describe("status chosen by staff", () => {
-  test("the suggestion follows the server's rule for older clients, branch by branch", () => {
-    const s = (toilet_type, water_level, waste_disposal) => suggestHouseholdStatus({ toilet_type, water_level, waste_disposal });
-    expect(s("none", "level_3", "collected")).toEqual({ status: "violation", reason: "no toilet" });
-    expect(s("water_sealed", "level_3", "dumped")).toEqual({ status: "violation", reason: "waste is dumped" });
-    expect(s("pit_latrine", "level_3", "collected")).toEqual({ status: "for_completion", reason: "pit latrine, score 7 of 9" });
-    expect(s("water_sealed", "level_3", "burned")).toEqual({ status: "good_standing", reason: "score 7 of 9" });
-    expect(s("pour_flush", "level_2", "burned")).toEqual({ status: "for_completion", reason: "score 5 of 9" });
-    expect(s("pit_latrine", "level_1", "burned")).toEqual({ status: "violation", reason: "score 3 of 9" });
-    expect(s("water_sealed", "", "collected")).toBeNull();
+describe("automatic status", () => {
+  test("the web preview and the server never disagree (shared table, all 48 combinations)", () => {
+    expect(ruleTable).toHaveLength(48);
+    for (const row of ruleTable) {
+      expect([row, computeHouseholdStatus(row)]).toEqual([row, row.status]);
+    }
+    // Not enough answers yet: no status (the form shows a dash).
+    expect(computeHouseholdStatus({ toilet_type: "water_sealed", water_level: "", waste_disposal: "collected" })).toBeNull();
+    // None toilet or Dumped waste decide on their own.
+    expect(computeHouseholdStatus({ toilet_type: "none", water_level: "", waste_disposal: "collected" })).toBe("violation");
+    expect(computeHouseholdStatus({ toilet_type: "water_sealed", water_level: "", waste_disposal: "dumped" })).toBe("violation");
   });
 
+  const preview = () => screen.getByTestId("household-status-preview");
   function openAdd() {
     mockRecords = [household(1)];
     render(<HouseholdRecords />);
@@ -195,57 +199,40 @@ describe("status chosen by staff", () => {
     fireEvent.change(screen.getByLabelText("Barangay *"), { target: { value: "Daungan" } });
     fireEvent.click(screen.getByRole("radio", { name: "Other", exact: true }));
   }
-  const statusGroup = () => screen.getByRole("radiogroup", { name: "Status *" });
-  const save = () => fireEvent.click(screen.getByRole("button", { name: "Save Household" }));
 
-  test("Add: the status is required, nothing is preselected, and the chosen one is sent", async () => {
+  test("Add: no status control, a read-only pill next to Survey Date that follows the answers live", async () => {
     openAdd();
-    fireEvent.click(screen.getByRole("radio", { name: "Level 1", exact: true }));
-    const radios = within(statusGroup()).getAllByRole("radio");
-    expect(radios.map((radio) => radio.closest("label").textContent)).toEqual(["Good Standing", "For Compliance", "Needs Assistance"]);
-    expect(radios.some((radio) => radio.checked)).toBe(false);
-    // The old status dropdown is gone.
-    expect(screen.queryByRole("combobox", { name: "Status" })).toBeNull();
-    save();
-    expect(mockCreate).not.toHaveBeenCalled();
-    expect(screen.getByText("Choose the household status.")).toBeInTheDocument();
-    // Default answers: toilet None -> the suggestion says Needs Assistance; staff choose otherwise.
-    expect(screen.getByText("Suggested from answers: Needs Assistance (no toilet)")).toBeInTheDocument();
-    fireEvent.click(within(statusGroup()).getByRole("radio", { name: "For Compliance" }));
-    expect(within(statusGroup()).getByRole("radio", { name: "For Compliance" }).closest("label")).toHaveClass("is-selected", "amber");
-    save();
-    await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
-    expect(mockCreate.mock.calls[0][0]).toMatchObject({ status: "for_completion", toilet_type: "none" });
-  });
-
-  test("the hint follows the answers but never changes the chosen status", () => {
-    openAdd();
-    fireEvent.click(within(statusGroup()).getByRole("radio", { name: "Good Standing" }));
-    expect(screen.getByText(/Choose a water level to see a suggestion|Suggested from answers: Needs Assistance \(no toilet\)/)).toBeInTheDocument();
+    expect(screen.queryByRole("radiogroup", { name: "Status *" })).toBeNull();
+    expect(screen.queryByText(/Suggested from answers/)).toBeNull();
+    // Survey Date and Status share a row: the status field comes right after the date field.
+    const dateGroup = screen.getByLabelText("Survey Date").closest(".hh-form-group");
+    expect(dateGroup.nextElementSibling).toBe(preview().closest(".hh-form-group"));
+    // Toilet starts at None: Needs Assistance without a water level.
+    expect(within(preview()).getByText("Needs Assistance")).toHaveClass("status-pill", "needs-assistance");
     fireEvent.click(screen.getByRole("radio", { name: "Water-Sealed", exact: true }));
+    expect(preview()).toHaveTextContent("—");
+    fireEvent.click(screen.getByRole("radio", { name: "Vault-sealed", exact: true }));
     fireEvent.click(screen.getByRole("radio", { name: "Level 3", exact: true }));
-    expect(screen.getByText("Suggested from answers: Good Standing (score 9 of 9)")).toBeInTheDocument();
+    expect(within(preview()).getByText("Good Standing")).toHaveClass("good-standing");
+    fireEvent.click(screen.getByRole("radio", { name: "Pit Latrine", exact: true }));
+    expect(within(preview()).getByText("For Compliance")).toHaveClass("for-compliance");
     fireEvent.click(screen.getByRole("radio", { name: "Dumped", exact: true }));
-    expect(screen.getByText("Suggested from answers: Needs Assistance (waste is dumped)")).toBeInTheDocument();
-    expect(within(statusGroup()).getByRole("radio", { name: "Good Standing" })).toBeChecked();
+    expect(within(preview()).getByText("Needs Assistance")).toBeInTheDocument();
+    expect(preview()).not.toHaveTextContent(/score|reason/i);
+    fireEvent.click(screen.getByRole("button", { name: "Save Household" }));
+    await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
+    expect(mockCreate.mock.calls[0][0]).not.toHaveProperty("status");
   });
 
-  test("Edit pre-selects the stored status and sends it only when changed", async () => {
+  test("Edit: the preview shows the status computed from the stored answers and nothing sends a status", async () => {
     mockRecords = [household(1, { status: "violation", status_label: "Violation" })];
     render(<HouseholdRecords />);
     fireEvent.click(screen.getByTitle("Edit Household Record"));
-    expect(within(statusGroup()).getByRole("radio", { name: "Needs Assistance" })).toBeChecked();
-    expect(within(statusGroup()).getByRole("radio", { name: "Needs Assistance" }).closest("label")).toHaveClass("red");
-    // The answers say Good Standing; the stored (chosen) status stays selected.
-    expect(screen.getByText("Suggested from answers: Good Standing (score 9 of 9)")).toBeInTheDocument();
+    expect(screen.queryByRole("radiogroup", { name: "Status *" })).toBeNull();
+    expect(within(preview()).getByText("Good Standing")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Remarks"), { target: { value: "Checked again" } });
     fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
     await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(1));
-    expect(mockUpdate.mock.calls[0][1]).not.toHaveProperty("status");
-    fireEvent.click(screen.getByTitle("Edit Household Record"));
-    fireEvent.click(within(statusGroup()).getByRole("radio", { name: "Good Standing" }));
-    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
-    await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(2));
-    expect(mockUpdate.mock.calls[1][1]).toEqual({ status: "good_standing" });
+    expect(mockUpdate.mock.calls[0][1]).toEqual({ remarks: "Checked again", expected_remarks: "" });
   });
 });

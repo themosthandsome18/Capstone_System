@@ -33,7 +33,6 @@ test("creation sends separate text fields and barangay without a fabricated comb
  change("House Number", "01-b"); change("Barangay *", "Abo-abo");
  fireEvent.click(screen.getByRole("radio", { name: "Other", exact: true }));
  fireEvent.click(screen.getByRole("radio", { name: "Level 2", exact: true }));
- fireEvent.click(screen.getByRole("radio", { name: "Good Standing", exact: true })); // status is now required (staff choose it)
  fireEvent.click(screen.getByRole("button", { name: "Save Household" }));
  await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
  expect(mockCreate.mock.calls[0][0]).toEqual(expect.objectContaining({ house_number: "01-b", barangay: "Abo-abo", address: "" }));

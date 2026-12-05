@@ -36,7 +36,6 @@ function add() {
   fireEvent.click(screen.getByRole("button", { name: "Add Household" }));
   fireEvent.change(screen.getByPlaceholderText("Last name"), { target: { value: "Reyes" } });
   fireEvent.change(screen.getByRole("option", { name: "Select barangay..." }).parentElement, { target: { value: "Abo-abo" } });
-  fireEvent.click(screen.getByRole("radio", { name: "Good Standing", exact: true })); // status is now required (staff choose it)
 }
 
 test("fixed fields are radio controls with exact choices and legacy messages", () => {

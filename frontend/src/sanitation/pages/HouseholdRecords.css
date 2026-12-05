@@ -64,33 +64,23 @@
   font-size: 12px;
 }
 
-/* The status the staff choose: coloured when selected. */
-.hh-form-grid .hh-choice-card.is-selected.green {
-  border-color: #15803d;
-  background: #f0fdf4;
-  color: #14532d;
+/* The status, computed from the answers: a read-only pill next to Survey Date. */
+.hh-form-grid .hh-status-preview .hh-status-preview-label {
+  display: block;
+  margin-bottom: 6px;
+  font-weight: 600;
+  color: #374151;
 }
 
-.hh-form-grid .hh-choice-card.is-selected.amber {
-  border-color: #b45309;
-  background: #fffbeb;
-  color: #78350f;
+.hh-form-grid .hh-status-preview-value {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
 }
 
-.hh-form-grid .hh-choice-card.is-selected.red {
-  border-color: #b91c1c;
-  background: #fef2f2;
-  color: #7f1d1d;
-}
-
-.hh-form-grid .hh-choice-card.is-selected.amber input[type="radio"] { accent-color: #b45309; }
-.hh-form-grid .hh-choice-card.is-selected.red input[type="radio"] { accent-color: #b91c1c; }
-
-.hh-form-grid .hh-status-hint {
-  grid-column: 1 / -1;
-  margin: -4px 0 0;
-  color: #4b5563;
-  font-size: 12.5px;
+.hh-form-grid .hh-status-preview-empty {
+  color: #6b7280;
+  font-size: 18px;
 }
 
 @media (max-width: 520px) {

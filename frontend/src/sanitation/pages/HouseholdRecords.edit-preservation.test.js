@@ -207,7 +207,6 @@ test("new household interaction preserves POST payload behavior", async () => {
   });
   fireEvent.click(screen.getByRole("radio", { name: "Other", exact: true }));
   fireEvent.click(screen.getByRole("radio", { name: "Level 2", exact: true }));
-  fireEvent.click(screen.getByRole("radio", { name: "Good Standing", exact: true })); // status is now required (staff choose it)
   fireEvent.click(screen.getByRole("button", { name: "Save Household" }));
 
   await waitFor(() =>
@@ -224,7 +223,7 @@ test("new household interaction preserves POST payload behavior", async () => {
       water_level: "level_2",
       water_source: "Other",
       waste_disposal: "collected",
-      status: "good_standing",
+      // No status: the server computes it from the answers (automatic status, owner decision).
       last_survey_date: new Date().toISOString().slice(0, 10),
       remarks: "",
     })
