@@ -103,12 +103,13 @@ class PaymentNeutralRenewalStageTests(TestCase):
     def test_repeated_release_advance_preserves_recorded_release_date(self):
         row = self.renewal(stage="released", payment="partial")
         SanitaryPermitRenewal.objects.filter(pk=row.pk).update(released_at=date(2025, 6, 4), progress=100)
+        permit = SanitaryEstablishment.objects.values().get(pk=self.record.pk)
         response = self.request(row, {"action": "advance_stage"})
-        self.assertEqual(response.status_code, 200)
+        self.assertEqual((response.status_code, response.data["code"]), (409, "renewal_released_read_only"))
         self.assert_financials(row, "partial")
         self.assertEqual((row.stage, row.progress, row.released_at), ("released", 100, date(2025, 6, 4)))
-        self.record.refresh_from_db()
-        self.assertEqual(self.record.permit_issued_date, date(2025, 6, 4))
+        # A released renewal is never applied to the permit again.
+        self.assertEqual(SanitaryEstablishment.objects.values().get(pk=self.record.pk), permit)
 
     def test_audit_failure_rolls_back_new_and_legacy_advance(self):
         self.client.raise_request_exception = False

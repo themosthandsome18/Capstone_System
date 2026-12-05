@@ -6418,6 +6418,16 @@
   border-color: #bbf7d0;
 }
 
+.renewal-req-item.readonly {
+  cursor: default;
+}
+
+.renewal-req-readonly-note {
+  margin: 0 0 8px;
+  font-size: 12px;
+  color: #64748b;
+}
+
 .renewal-req-item-left {
   display: flex;
   align-items: center;

@@ -617,7 +617,7 @@ def sanitation_renewal_list(request):
         ensure_not_archived(SanitaryEstablishment.objects.select_for_update().get(
             pk=serializer.validated_data["establishment"].pk))
         renewal = serializer.save()
-        sync_renewal_progress(renewal)
+        sync_renewal_progress(renewal, was_released=False)
         log_activity(
             request,
             MODULE_SANITATION,
@@ -633,6 +633,45 @@ def sanitation_renewal_list(request):
         SanitaryPermitRenewalSerializer(renewal).data,
         status=status.HTTP_201_CREATED,
     )
+
+
+# What may still be written on a Released renewal. None of it reaches the establishment's permit.
+RELEASED_RENEWAL_EDITABLE = {"remarks", "inspection_status"}
+RENEWAL_PAYMENT_ACTIONS = ("mark_paid", "mark_unpaid")
+
+
+def released_renewal_refusal(detail):
+    return Response({"code": "renewal_released_read_only", "detail": detail},
+                    status=status.HTTP_409_CONFLICT)
+
+
+def edit_released_renewal(renewal, data):
+    """A Released renewal is permit history: its stage, checklist and permit details are closed.
+    Remarks may only be added to, so nothing recorded is lost. Returns a refusal, or None."""
+    keys = set(data.keys())
+    if data.get("action") or not keys or keys - RELEASED_RENEWAL_EDITABLE:
+        if not data.get("action"):
+            # A malformed value is still reported as one (400), as on any renewal.
+            SanitaryPermitRenewalSerializer(renewal, data=data, partial=True).is_valid(raise_exception=True)
+        return released_renewal_refusal(
+            "This renewal is already released and is kept as permit history. Its stage, "
+            "checklist and permit details can no longer be changed.")
+    remarks = data.get("remarks")
+    if "remarks" in keys and not (isinstance(remarks, str) and remarks.startswith(renewal.remarks)
+                                  and "\x00" not in remarks):
+        return released_renewal_refusal(
+            "Remarks of a released renewal can only be added to. Keep the recorded text and "
+            "write after it.")
+    if "inspection_status" in keys:
+        serializer = SanitaryPermitRenewalSerializer(
+            renewal, data={"inspection_status": data.get("inspection_status")}, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+    if "remarks" in keys:
+        # Saved as sent: the serializer would trim the text already recorded.
+        renewal.remarks = remarks
+        renewal.save(update_fields=["remarks", "updated_at"])
+    return None
 
 
 @api_view(["GET", "PATCH", "DELETE"])
@@ -660,11 +699,15 @@ def sanitation_renewal_detail(request, renewal_id):
             "establishment", "establishment__business_type").get(pk=renewal.pk)
         was_released = renewal.stage == RENEWAL_STAGE_RELEASED
         action = request.data.get("action")
-        if action == "advance_stage":
+        if was_released and action not in RENEWAL_PAYMENT_ACTIONS:
+            refusal = edit_released_renewal(renewal, request.data)
+            if refusal is not None:
+                return refusal
+        elif action == "advance_stage":
             renewal = advance_renewal_stage(renewal)
         elif action == "mark_released":
             renewal.stage = "released"
-            renewal = sync_renewal_progress(renewal)
+            renewal = sync_renewal_progress(renewal, was_released=was_released)
         elif action == "mark_paid":
             renewal = mark_renewal_paid(
                 renewal,
@@ -683,7 +726,7 @@ def sanitation_renewal_detail(request, renewal_id):
             )
             serializer.is_valid(raise_exception=True)
             renewal = serializer.save()
-            sync_renewal_progress(renewal)
+            sync_renewal_progress(renewal, was_released=was_released)
 
         log_activity(
             request,

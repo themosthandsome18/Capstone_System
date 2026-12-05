@@ -50,6 +50,17 @@ function getStageLabel(stage, recordedLabel) {
   return recordedLabel || stageOptions.find((item) => item.value === stage)?.label || stage || "Stage not recorded";
 }
 
+const isReleased = (row) => row.stage === "released";
+
+/** The establishment holds one permit expiry, the sanitary one: none is recorded for a Health Permit. */
+function currentPermitExpiry(row, establishments) {
+  if (String(row.permit_type || "").trim().toLowerCase() === "health permit") {
+    return "Not recorded for Health Permits";
+  }
+  const establishment = establishments.find((item) => String(item.id) === String(row.establishment));
+  return formatRecordedDate(establishment?.permit_expiry_date);
+}
+
 const initialForm = {
   establishment: "",
   permit_type: "Sanitary Permit",
@@ -237,22 +248,8 @@ function PermitRenewal() {
     }
   }
 
-  async function handleResolveOverdue(row) {
-    setSaving(true);
-    try {
-      const updated = await updateRenewal(row.id, { action: "resolve_overdue" });
-      if (updated) {
-        setDetail((current) =>
-          current && current.id === row.id ? { ...current, ...updated } : updated
-        );
-      }
-      await refreshRenewalData(filters);
-    } finally {
-      setSaving(false);
-    }
-  }
-
   async function handleToggleRequirementInDetail(row, requirement) {
+    if (isReleased(row)) return;
     const currentSubmitted = row.submitted_requirements || [];
     const exists = currentSubmitted.includes(requirement);
     const nextSubmitted = exists
@@ -383,8 +380,20 @@ function PermitRenewal() {
                   <td><strong>{row.establishment_name}</strong><small>{row.owner_name}</small></td>
                   <td>{row.business_type_name}</td>
                   <td>{row.barangay}</td>
-                  <td>{formatDate(row.expiration_date)}</td>
-                  <td className={getDaysLeft(row.expiration_date) < 0 ? "days-late" : ""}>{formatDaysLeft(row.expiration_date)}</td>
+                  {isReleased(row) ? (
+                    <>
+                      <td><small>Previous expiry </small>{formatDate(row.expiration_date)}</td>
+                      <td>
+                        Released on {formatRecordedDate(row.released_at)}
+                        <small> Current permit valid until {currentPermitExpiry(row, establishments)}</small>
+                      </td>
+                    </>
+                  ) : (
+                    <>
+                      <td>{formatDate(row.expiration_date)}</td>
+                      <td className={getDaysLeft(row.expiration_date) < 0 ? "days-late" : ""}>{formatDaysLeft(row.expiration_date)}</td>
+                    </>
+                  )}
                   <td><span className={`renewal-stage-pill ${row.stage}`}>{getStageLabel(row.stage, row.stage_label)}</span></td>
                   <td>
                     <div className="renewal-progress">
@@ -395,10 +404,12 @@ function PermitRenewal() {
                   <td>
                     <div className="renewal-actions">
                       <button type="button" onClick={() => { setActionError(""); setDetail(row); }} title="View Full Details" disabled={saving}><FiEye /></button>
-                      {row.stage !== "released" ? (
-                        <button type="button" onClick={() => handleAdvance(row)} title={getNextStageLabel(row.stage)} disabled={saving}><FiSend /></button>
+                      {!isReleased(row) ? (
+                        <>
+                          <button type="button" onClick={() => handleAdvance(row)} title={getNextStageLabel(row.stage)} disabled={saving}><FiSend /></button>
+                          <button type="button" onClick={() => handleRelease(row)} title="Mark as Released" disabled={saving}><FiPackage /></button>
+                        </>
                       ) : null}
-                      <button type="button" onClick={() => handleRelease(row)} title="Mark as Released" disabled={saving}><FiPackage /></button>
                     </div>
                   </td>
                 </tr>
@@ -495,7 +506,6 @@ function PermitRenewal() {
           onClose={() => setDetail(null)}
           onAdvance={() => handleAdvance(detail)}
           onRelease={() => handleRelease(detail)}
-          onResolveOverdue={(r) => handleResolveOverdue(r)}
           onToggleRequirement={(r, req) => handleToggleRequirementInDetail(r, req)}
           saving={saving}
           actionError={actionError}
@@ -524,13 +534,13 @@ function RenewalDetailModal({
   onClose,
   onAdvance,
   onRelease,
-  onResolveOverdue,
   onToggleRequirement,
   saving,
   actionError,
 }) {
+  const released = isReleased(row);
   const daysLeft = getDaysLeft(row.expiration_date);
-  const isOverdue = daysLeft < 0 || row.stage === "lapsed";
+  const isOverdue = !released && (daysLeft < 0 || row.stage === "lapsed");
   const currentStageIndex = activeStageOptions.findIndex((item) => item.value === row.stage);
 
   const submitted = row.submitted_requirements || [];
@@ -577,15 +587,6 @@ function RenewalDetailModal({
                 </p>
               </div>
             </div>
-            <button
-              type="button"
-              className="renewal-overdue-btn"
-              onClick={() => onResolveOverdue(row)}
-              disabled={saving}
-              title="Reset expiration to next year and restore good standing"
-            >
-              <FiRefreshCw /> ⚡ Clear Overdue &amp; Extend +1 Yr
-            </button>
           </div>
         )}
 
@@ -598,21 +599,31 @@ function RenewalDetailModal({
             label="Business Type"
             value={`${row.business_type_name} (${row.permit_size_label || "SP"})`}
           />
-          <Info label="Expiration" value={formatDate(row.expiration_date)} />
-          <Info
-            label="Days Remaining"
-            value={
-              isOverdue ? (
-                <span style={{ color: "#e11d48", fontWeight: "800" }}>
-                  {Math.abs(daysLeft)}d overdue
-                </span>
-              ) : (
-                <span style={{ color: "#059669", fontWeight: "700" }}>
-                  {daysLeft}d left
-                </span>
-              )
-            }
-          />
+          {released ? (
+            <>
+              <Info label="Previous expiry" value={formatDate(row.expiration_date)} />
+              <Info label="Released on" value={formatRecordedDate(row.released_at)} />
+              <Info label="Current permit valid until" value={currentPermitExpiry(row, establishments)} />
+            </>
+          ) : (
+            <>
+              <Info label="Expiration" value={formatDate(row.expiration_date)} />
+              <Info
+                label="Days Remaining"
+                value={
+                  isOverdue ? (
+                    <span style={{ color: "#e11d48", fontWeight: "800" }}>
+                      {Math.abs(daysLeft)}d overdue
+                    </span>
+                  ) : (
+                    <span style={{ color: "#059669", fontWeight: "700" }}>
+                      {daysLeft}d left
+                    </span>
+                  )
+                }
+              />
+            </>
+          )}
         </div>
 
         {/* TIMELINE */}
@@ -673,6 +684,7 @@ function RenewalDetailModal({
             style={{ width: `${progressPercent}%` }}
           />
         </div>
+        {released ? <p className="renewal-req-readonly-note">Released renewals are read-only.</p> : null}
         <div className="renewal-detail-requirements">
           {allRequirements.length === 0 ? (
             <p className="renewal-req-empty">No requirements configured yet.</p>
@@ -682,15 +694,16 @@ function RenewalDetailModal({
             return (
               <div
                 key={requirement}
-                className={`renewal-req-item ${isComplied ? "complied" : ""}`}
-                onClick={() => onToggleRequirement(row, requirement)}
-                title="Click to toggle requirement status"
+                className={`renewal-req-item ${isComplied ? "complied" : ""} ${released ? "readonly" : ""}`}
+                onClick={released ? undefined : () => onToggleRequirement(row, requirement)}
+                title={released ? undefined : "Click to toggle requirement status"}
               >
                 <div className="renewal-req-item-left">
                   <input
                     type="checkbox"
                     className="renewal-req-checkbox"
                     checked={isComplied}
+                    disabled={released}
                     onChange={() => onToggleRequirement(row, requirement)}
                     onClick={(e) => e.stopPropagation()}
                   />
@@ -824,6 +837,10 @@ function formatDate(value) {
     month: "short",
     day: "2-digit",
   });
+}
+
+function formatRecordedDate(value) {
+  return value ? formatDate(value) : "Not recorded";
 }
 
 function getDaysLeft(value) {

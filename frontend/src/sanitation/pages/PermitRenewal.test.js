@@ -470,7 +470,9 @@ describe("six-stage backend timeline compatibility", () => {
     expect(within(detail).queryByText(/Stage\s+\d+\s+of\s+\d+/)).toBeNull();
     expect(within(timeline).queryByText("Lapsed")).toBeNull();
     expect(timeline.querySelectorAll("li.done")).toHaveLength(0);
-    expect(within(detail).getByRole("button", { name: /Clear Overdue/ })).toBeTruthy();
+    // The overdue warning stays; "Clear Overdue" is not offered anywhere for now.
+    expect(within(detail).getByText("Overdue Application Warning")).toBeTruthy();
+    expect(within(detail).queryByRole("button", { name: /Clear Overdue/ })).toBeNull();
   });
 
   test.each([

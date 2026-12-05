@@ -1264,7 +1264,14 @@ def build_combined_geographic_hotspots(establishments, households):
     ]
 
 
+def renewal_covers_sanitary_permit(renewal):
+    """The establishment's permit fields are the SANITARY permit. A Health Permit renewal has no
+    fields of its own there, so it is recorded on the renewal only."""
+    return (renewal.permit_type or "").strip().lower() != "health permit"
+
+
 def advance_renewal_stage(renewal):
+    was_released = renewal.stage == RENEWAL_STAGE_RELEASED
     if renewal.stage == RENEWAL_STAGE_LAPSED:
         renewal.stage = RENEWAL_STAGE_APPLICATION_FILED
     elif renewal.stage == RENEWAL_STAGE_PAYMENT_PENDING:
@@ -1282,7 +1289,7 @@ def advance_renewal_stage(renewal):
     renewal.save(update_fields=fields)
     renewal.refresh_from_db(fields=["payment_status", "renewal_fee"])
 
-    if renewal.stage == RENEWAL_STAGE_RELEASED:
+    if renewal.stage == RENEWAL_STAGE_RELEASED and not was_released:
         sync_establishment_after_renewal_release(renewal)
 
     return renewal
@@ -1329,6 +1336,8 @@ def resolve_overdue_renewal(renewal):
     renewal.save(update_fields=["expiration_date", "stage", "progress", "remarks", "updated_at"])
     renewal.refresh_from_db(fields=["payment_status", "renewal_fee"])
 
+    if not renewal_covers_sanitary_permit(renewal):
+        return renewal
     establishment = renewal.establishment
     establishment.permit_expiry_date = renewal.expiration_date
     establishment.permit_status = PERMIT_STATUS_ACTIVE
@@ -1336,7 +1345,13 @@ def resolve_overdue_renewal(renewal):
     return renewal
 
 
-def sync_renewal_progress(renewal):
+def sync_renewal_progress(renewal, *, was_released=None):
+    """Keeps progress and the release date in step with the stage. The establishment's permit is
+    renewed only on the way INTO Released. `was_released`: whether the stored renewal was already
+    Released before this write; when not given, a Released renewal that already carries its
+    release date counts as already released."""
+    if was_released is None:
+        was_released = renewal.stage == RENEWAL_STAGE_RELEASED and renewal.released_at is not None
     renewal.progress = RENEWAL_STAGE_PROGRESS.get(renewal.stage, renewal.progress)
 
     if renewal.stage == RENEWAL_STAGE_RELEASED:
@@ -1348,13 +1363,15 @@ def sync_renewal_progress(renewal):
     renewal.save(update_fields=fields)
     renewal.refresh_from_db(fields=["payment_status", "renewal_fee"])
 
-    if renewal.stage == RENEWAL_STAGE_RELEASED:
+    if renewal.stage == RENEWAL_STAGE_RELEASED and not was_released:
         sync_establishment_after_renewal_release(renewal)
 
     return renewal
 
 
 def sync_establishment_after_renewal_release(renewal):
+    if not renewal_covers_sanitary_permit(renewal):
+        return
     establishment = renewal.establishment
     released_at = renewal.released_at or timezone.localdate()
 

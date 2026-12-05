@@ -71,10 +71,11 @@ class RenewalPaymentPreservationTests(TestCase):
         for payment in ("unpaid", "partial", "paid"):
             with self.subTest(payment=payment):
                 renewal = self.renewal(f"SYN-EDIT-{payment}", stage="released", payment=payment)
-                response = self.request(renewal, {"submitted_requirements": ["Synthetic requirement"]})
+                # The checklist of a released renewal is closed; an inspection note is not.
+                response = self.request(renewal, {"inspection_status": "Synthetic reviewed"})
                 self.assertEqual(response.status_code, 200, response.data)
                 self.assert_financials(renewal, payment)
-                self.assertEqual(renewal.submitted_requirements, ["Synthetic requirement"])
+                self.assertEqual(renewal.inspection_status, "Synthetic reviewed")
                 self.assertEqual(response.data["payment_status"], payment)
 
     def test_creation_at_released_stage_preserves_explicit_financial_values(self):
