@@ -1559,7 +1559,8 @@ class HouseholdSanitationRecordSerializer(SanitationLocationSerializer):
 
     class Meta:
         model = HouseholdSanitationRecord
-        extra_kwargs = {"remarks": {"trim_whitespace": False}}
+        # The status is computed from the answers on every save; a status sent by a client is ignored.
+        extra_kwargs = {"remarks": {"trim_whitespace": False}, "status": {"read_only": True}}
         fields = [
             "id",
             "household_code",
@@ -1647,9 +1648,6 @@ class HouseholdSanitationRecordSerializer(SanitationLocationSerializer):
         if toilet_type in ("pit_latrine", "none"):
             # Clear submitted or legacy values, including on unrelated updates.
             attrs["septic_tank_type"] = None
-        if "status" in attrs:
-            # Chosen by staff: saved exactly as given (never recomputed from the answers).
-            attrs["status_given"] = True
         return attrs
 
     def get_coordinates(self, obj):

@@ -1377,9 +1377,10 @@ HOUSEHOLD_STATUS_CHOICES = [
 
 
 def compute_household_status(toilet_type, water_level, waste_disposal):
-    """The status the server has always derived from the survey answers. Since the client decision of
-    2026-12-05 staff choose the status; this is used only for a NEW household saved without one (the
-    mobile APKs 1.2.6 / 1.2.7 and older), and as the web form's suggestion.
+    """The household status, derived from the survey answers on EVERY save (owner decision before the
+    defense, 2026-12-05: the status is automatic again on web and mobile; any status a client sends is
+    ignored). The web form previews it with the same rule (householdStatusRule.fixture.json is the
+    shared table both sides are tested against).
 
     violation when the toilet is None (or a legacy water level "none") or the waste is Dumped; otherwise
     a score of toilet (Water-Sealed 3, Pour-Flush 2, Pit Latrine 1) + water (Level III 3, Level II 2,
@@ -1469,22 +1470,10 @@ class HouseholdSanitationRecord(models.Model):
     def __str__(self):
         return f"{self.household_code} - {self.household_head}"
 
-    # Set (by the API serializer) when the status was chosen by staff: it is then saved as given. Not a
-    # database field; a property so that Model(status_given=True, ...) and setattr both work.
-    @property
-    def status_given(self):
-        return getattr(self, "_status_given", False)
-
-    @status_given.setter
-    def status_given(self, value):
-        self._status_given = bool(value)
-
     def save(self, *args, **kwargs):
-        # Staff choose the status (client decision 2026-12-05). Only a NEW household saved without a
-        # chosen status (older mobile apps) gets the computed one; an edit never changes the stored
-        # status unless a new one is given.
-        if self._state.adding and not self.status_given:
-            self.status = compute_household_status(self.toilet_type, self.water_level, self.waste_disposal)
+        # Automatic on every create and update (owner decision before the defense). Rows are not
+        # rewritten until they are saved again.
+        self.status = compute_household_status(self.toilet_type, self.water_level, self.waste_disposal)
 
         # Household coordinates are supplied locations; missing values stay unmapped.
         super().save(*args, **kwargs)

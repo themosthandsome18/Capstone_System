@@ -104,19 +104,14 @@ class HouseholdSepticTests(TestCase):
             record, _ = self.save_payload(record, partial=True, remarks="Updated")
             self.assertIsNone(record.septic_tank_type)
 
-    # Staff choose the status (client decision 2026-12-05): a status sent is saved as given; only a new
-    # household saved without one gets the computed status.
+    # The status is automatic again (owner decision before the defense): a status sent is ignored.
     def test_high_scoring_pit_latrine_is_for_completion(self):
-        record, _ = self.save_payload(toilet_type="pit_latrine")
-        self.assertEqual(record.status, "for_completion")
         record, _ = self.save_payload(toilet_type="pit_latrine", status="good_standing")
-        self.assertEqual(record.status, "good_standing")
+        self.assertEqual(record.status, "for_completion")
 
     def test_none_is_violation(self):
-        record, _ = self.save_payload(toilet_type="none")
-        self.assertEqual(record.status, "violation")
         record, _ = self.save_payload(toilet_type="none", status="good_standing")
-        self.assertEqual(record.status, "good_standing")
+        self.assertEqual(record.status, "violation")
 
     def test_status_matrix_preserves_existing_outcomes_except_pit_good(self):
         for toilet, water, waste in product(

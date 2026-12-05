@@ -1,0 +1,290 @@
+[
+ {
+  "toilet_type": "water_sealed",
+  "water_level": "level_1",
+  "waste_disposal": "collected",
+  "status": "good_standing"
+ },
+ {
+  "toilet_type": "water_sealed",
+  "water_level": "level_1",
+  "waste_disposal": "composted",
+  "status": "for_completion"
+ },
+ {
+  "toilet_type": "water_sealed",
+  "water_level": "level_1",
+  "waste_disposal": "burned",
+  "status": "for_completion"
+ },
+ {
+  "toilet_type": "water_sealed",
+  "water_level": "level_1",
+  "waste_disposal": "dumped",
+  "status": "violation"
+ },
+ {
+  "toilet_type": "water_sealed",
+  "water_level": "level_2",
+  "waste_disposal": "collected",
+  "status": "good_standing"
+ },
+ {
+  "toilet_type": "water_sealed",
+  "water_level": "level_2",
+  "waste_disposal": "composted",
+  "status": "good_standing"
+ },
+ {
+  "toilet_type": "water_sealed",
+  "water_level": "level_2",
+  "waste_disposal": "burned",
+  "status": "for_completion"
+ },
+ {
+  "toilet_type": "water_sealed",
+  "water_level": "level_2",
+  "waste_disposal": "dumped",
+  "status": "violation"
+ },
+ {
+  "toilet_type": "water_sealed",
+  "water_level": "level_3",
+  "waste_disposal": "collected",
+  "status": "good_standing"
+ },
+ {
+  "toilet_type": "water_sealed",
+  "water_level": "level_3",
+  "waste_disposal": "composted",
+  "status": "good_standing"
+ },
+ {
+  "toilet_type": "water_sealed",
+  "water_level": "level_3",
+  "waste_disposal": "burned",
+  "status": "good_standing"
+ },
+ {
+  "toilet_type": "water_sealed",
+  "water_level": "level_3",
+  "waste_disposal": "dumped",
+  "status": "violation"
+ },
+ {
+  "toilet_type": "pour_flush",
+  "water_level": "level_1",
+  "waste_disposal": "collected",
+  "status": "for_completion"
+ },
+ {
+  "toilet_type": "pour_flush",
+  "water_level": "level_1",
+  "waste_disposal": "composted",
+  "status": "for_completion"
+ },
+ {
+  "toilet_type": "pour_flush",
+  "water_level": "level_1",
+  "waste_disposal": "burned",
+  "status": "for_completion"
+ },
+ {
+  "toilet_type": "pour_flush",
+  "water_level": "level_1",
+  "waste_disposal": "dumped",
+  "status": "violation"
+ },
+ {
+  "toilet_type": "pour_flush",
+  "water_level": "level_2",
+  "waste_disposal": "collected",
+  "status": "good_standing"
+ },
+ {
+  "toilet_type": "pour_flush",
+  "water_level": "level_2",
+  "waste_disposal": "composted",
+  "status": "for_completion"
+ },
+ {
+  "toilet_type": "pour_flush",
+  "water_level": "level_2",
+  "waste_disposal": "burned",
+  "status": "for_completion"
+ },
+ {
+  "toilet_type": "pour_flush",
+  "water_level": "level_2",
+  "waste_disposal": "dumped",
+  "status": "violation"
+ },
+ {
+  "toilet_type": "pour_flush",
+  "water_level": "level_3",
+  "waste_disposal": "collected",
+  "status": "good_standing"
+ },
+ {
+  "toilet_type": "pour_flush",
+  "water_level": "level_3",
+  "waste_disposal": "composted",
+  "status": "good_standing"
+ },
+ {
+  "toilet_type": "pour_flush",
+  "water_level": "level_3",
+  "waste_disposal": "burned",
+  "status": "for_completion"
+ },
+ {
+  "toilet_type": "pour_flush",
+  "water_level": "level_3",
+  "waste_disposal": "dumped",
+  "status": "violation"
+ },
+ {
+  "toilet_type": "pit_latrine",
+  "water_level": "level_1",
+  "waste_disposal": "collected",
+  "status": "for_completion"
+ },
+ {
+  "toilet_type": "pit_latrine",
+  "water_level": "level_1",
+  "waste_disposal": "composted",
+  "status": "for_completion"
+ },
+ {
+  "toilet_type": "pit_latrine",
+  "water_level": "level_1",
+  "waste_disposal": "burned",
+  "status": "violation"
+ },
+ {
+  "toilet_type": "pit_latrine",
+  "water_level": "level_1",
+  "waste_disposal": "dumped",
+  "status": "violation"
+ },
+ {
+  "toilet_type": "pit_latrine",
+  "water_level": "level_2",
+  "waste_disposal": "collected",
+  "status": "for_completion"
+ },
+ {
+  "toilet_type": "pit_latrine",
+  "water_level": "level_2",
+  "waste_disposal": "composted",
+  "status": "for_completion"
+ },
+ {
+  "toilet_type": "pit_latrine",
+  "water_level": "level_2",
+  "waste_disposal": "burned",
+  "status": "for_completion"
+ },
+ {
+  "toilet_type": "pit_latrine",
+  "water_level": "level_2",
+  "waste_disposal": "dumped",
+  "status": "violation"
+ },
+ {
+  "toilet_type": "pit_latrine",
+  "water_level": "level_3",
+  "waste_disposal": "collected",
+  "status": "for_completion"
+ },
+ {
+  "toilet_type": "pit_latrine",
+  "water_level": "level_3",
+  "waste_disposal": "composted",
+  "status": "for_completion"
+ },
+ {
+  "toilet_type": "pit_latrine",
+  "water_level": "level_3",
+  "waste_disposal": "burned",
+  "status": "for_completion"
+ },
+ {
+  "toilet_type": "pit_latrine",
+  "water_level": "level_3",
+  "waste_disposal": "dumped",
+  "status": "violation"
+ },
+ {
+  "toilet_type": "none",
+  "water_level": "level_1",
+  "waste_disposal": "collected",
+  "status": "violation"
+ },
+ {
+  "toilet_type": "none",
+  "water_level": "level_1",
+  "waste_disposal": "composted",
+  "status": "violation"
+ },
+ {
+  "toilet_type": "none",
+  "water_level": "level_1",
+  "waste_disposal": "burned",
+  "status": "violation"
+ },
+ {
+  "toilet_type": "none",
+  "water_level": "level_1",
+  "waste_disposal": "dumped",
+  "status": "violation"
+ },
+ {
+  "toilet_type": "none",
+  "water_level": "level_2",
+  "waste_disposal": "collected",
+  "status": "violation"
+ },
+ {
+  "toilet_type": "none",
+  "water_level": "level_2",
+  "waste_disposal": "composted",
+  "status": "violation"
+ },
+ {
+  "toilet_type": "none",
+  "water_level": "level_2",
+  "waste_disposal": "burned",
+  "status": "violation"
+ },
+ {
+  "toilet_type": "none",
+  "water_level": "level_2",
+  "waste_disposal": "dumped",
+  "status": "violation"
+ },
+ {
+  "toilet_type": "none",
+  "water_level": "level_3",
+  "waste_disposal": "collected",
+  "status": "violation"
+ },
+ {
+  "toilet_type": "none",
+  "water_level": "level_3",
+  "waste_disposal": "composted",
+  "status": "violation"
+ },
+ {
+  "toilet_type": "none",
+  "water_level": "level_3",
+  "waste_disposal": "burned",
+  "status": "violation"
+ },
+ {
+  "toilet_type": "none",
+  "water_level": "level_3",
+  "waste_disposal": "dumped",
+  "status": "violation"
+ }
+]

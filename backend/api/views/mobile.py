@@ -1613,9 +1613,8 @@ def mobile_household_survey_submit(request):
     data["toilet_type"] = data.get("toilet_type") or "water_sealed"
     data["water_level"] = data.get("water_level") or "level_3"
     data["waste_disposal"] = data.get("waste_disposal") or "collected"
-    # A status sent by the app is the one staff chose and is saved as given; without one (APKs 1.2.6 /
-    # 1.2.7 and older) a new household gets the status computed from the answers by the model, and an
-    # upsert of an existing household keeps its stored status.
+    # The status is computed from the answers by the model on every save (create and upsert); a
+    # status sent by the app is ignored.
     data["last_survey_date"] = data.get("last_survey_date") or timezone.localdate().isoformat()
 
     household_code = data.get("household_code")
