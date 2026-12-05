@@ -187,6 +187,13 @@ const emptySchedule = {
   notify: true,
 };
 
+/** The inspector picker's id for a name, only when exactly one listed inspector has it. */
+export function inspectorIdFor(name, inspectors) {
+  if (!name || !Array.isArray(inspectors)) return undefined;
+  const matches = inspectors.filter((item) => item.name === name);
+  return matches.length === 1 ? matches[0].id : undefined;
+}
+
 function ComplaintsManagement() {
   const navigate = useNavigate();
   const {
@@ -429,6 +436,8 @@ function ComplaintsManagement() {
         status: "investigating",
         priority: targetPriority,
         assigned_inspector: schedule.inspector,
+        // Not stored: lets the server tell exactly this inspector (a shared name gets no id).
+        assigned_inspector_id: inspectorIdFor(schedule.inspector, inspectors),
         inspection_scheduled_date: schedule.date,
         inspection_scheduled_time: schedule.time,
         inspection_schedule_note: schedule.note,
