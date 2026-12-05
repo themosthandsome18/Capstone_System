@@ -542,3 +542,154 @@ class _NoticeTile extends StatelessWidget {
     );
   }
 }
+
+/// "Mon, 8 Dec 2026 · 9:30 AM" from the schedule's ISO date and "HH:MM" time ("" parts are left out).
+String sanitationScheduleLabel(String date, String time) {
+  const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  final parts = <String>[];
+  final day = DateTime.tryParse(date);
+  if (day != null) parts.add('${days[day.weekday - 1]}, ${day.day} ${months[day.month - 1]} ${day.year}');
+  final match = RegExp(r'^(\d{1,2}):(\d{2})').firstMatch(time);
+  if (match != null) {
+    final hour = int.parse(match.group(1)!);
+    parts.add('${hour % 12 == 0 ? 12 : hour % 12}:${match.group(2)} ${hour < 12 ? 'AM' : 'PM'}');
+  }
+  return parts.isEmpty ? 'Not scheduled yet' : parts.join(' · ');
+}
+
+/// An assigned inspection (from the "Inspection assigned" notice): the location on the map, centred,
+/// with a marker, and a details sheet over the map (place, address, schedule, inspector, notes).
+class SanitationAssignmentMapPage extends StatelessWidget {
+  const SanitationAssignmentMapPage({super.key, required this.complaint});
+
+  final SanitationComplaintItem complaint;
+
+  @override
+  Widget build(BuildContext context) {
+    final place = complaint.establishmentName.isNotEmpty ? complaint.establishmentName : complaint.category;
+    final details = _AssignmentDetails(complaint: complaint, place: place);
+    return Scaffold(
+      backgroundColor: AppColors.canvas,
+      appBar: AppBar(
+        title: const Text('Assigned inspection'),
+        backgroundColor: Colors.white,
+        foregroundColor: AppColors.ink,
+      ),
+      body: SafeArea(
+        child: complaint.canMap
+            ? LayoutBuilder(
+                builder: (context, constraints) => Stack(
+                  children: [
+                    Positioned.fill(
+                      child: FlutterMap(
+                        options: MapOptions(
+                          initialCenter: LatLng(complaint.latitude!, complaint.longitude!),
+                          initialZoom: 17,
+                          minZoom: 8,
+                          maxZoom: 19,
+                        ),
+                        children: [
+                          TileLayer(
+                            urlTemplate: sanitationOsmTileUrl,
+                            userAgentPackageName: sanitationOsmUserAgentPackageName,
+                          ),
+                          MarkerLayer(markers: [
+                            Marker(
+                              point: LatLng(complaint.latitude!, complaint.longitude!),
+                              width: 48,
+                              height: 48,
+                              child: Semantics(
+                                label: 'Location of $place',
+                                child: const MapPin(key: ValueKey('assignment-map-pin'), color: Color(0xFFB45309)),
+                              ),
+                            ),
+                          ]),
+                        ],
+                      ),
+                    ),
+                    const Positioned(
+                      right: 8,
+                      top: 8,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(color: Color(0xCCFFFFFF)),
+                        child: Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          child: Text('© OpenStreetMap contributors', style: TextStyle(fontSize: 10.5)),
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      left: 10,
+                      right: 10,
+                      bottom: 10,
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(maxHeight: constraints.maxHeight * 0.55),
+                        child: details,
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            : ListView(
+                padding: const EdgeInsets.all(14),
+                children: [
+                  const Card(
+                    key: ValueKey('assignment-no-map'),
+                    elevation: 0,
+                    color: Colors.white,
+                    child: Padding(
+                      padding: EdgeInsets.all(16),
+                      child: Text('This report has no exact map location (only its barangay).'),
+                    ),
+                  ),
+                  details,
+                ],
+              ),
+      ),
+    );
+  }
+}
+
+class _AssignmentDetails extends StatelessWidget {
+  const _AssignmentDetails({required this.complaint, required this.place});
+
+  final SanitationComplaintItem complaint;
+  final String place;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget row(IconData icon, String label, String value) => Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Icon(icon, size: 18, color: AppColors.deepGreen),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text.rich(TextSpan(children: [
+                TextSpan(text: '$label\n', style: const TextStyle(color: AppColors.muted, fontSize: 12)),
+                TextSpan(text: value, style: const TextStyle(color: AppColors.ink)),
+              ])),
+            ),
+          ]),
+        );
+    final address = [complaint.locationAddress.trim(), complaint.barangay.trim()].where((p) => p.isNotEmpty).join(', ');
+    return Material(
+      key: const ValueKey('assignment-details-sheet'),
+      elevation: 6,
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(14),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(place, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
+          Text('${complaint.reference} · ${complaint.category}', style: const TextStyle(color: AppColors.muted)),
+          row(Icons.place_outlined, 'Address', address.isEmpty ? '—' : address),
+          row(Icons.event_outlined, 'Schedule', sanitationScheduleLabel(complaint.scheduledDate, complaint.scheduledTime)),
+          if (complaint.assignedInspector.isNotEmpty) row(Icons.badge_outlined, 'Inspector', complaint.assignedInspector),
+          if (complaint.scheduleNote.trim().isNotEmpty) row(Icons.sticky_note_2_outlined, 'Schedule notes', complaint.scheduleNote.trim()),
+          if (complaint.description.trim().isNotEmpty) row(Icons.description_outlined, 'Report description', complaint.description.trim()),
+        ]),
+      ),
+    );
+  }
+}

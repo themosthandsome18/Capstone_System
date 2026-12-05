@@ -3355,8 +3355,13 @@ class _SanitationMobileShellState extends State<SanitationMobileShell> {
     );
   }
 
-  /// The screen of a notice, when the app has one: complaints, households, the establishment records.
+  /// The screen of a notice, when the app has one: an assigned inspection (its location on the map),
+  /// complaints, households, the establishment records.
   void _openNotice(StaffNotification notice) {
+    if (notice.title == 'Inspection assigned' && notice.relatedModel == 'SanitaryComplaint') {
+      _openAssignment(notice);
+      return;
+    }
     final kind = staffNoticeKind(notice);
     final model = notice.relatedModel;
     final toRecords = kind == 'establishment' || kind == 'violation' ||
@@ -3370,6 +3375,31 @@ class _SanitationMobileShellState extends State<SanitationMobileShell> {
     } else {
       _filterEstablishments();
     }
+  }
+
+  SanitationComplaintItem? _assignedComplaint(StaffNotification notice) {
+    final id = int.tryParse(notice.relatedObjectId);
+    if (id == null) return null;
+    for (final complaint in _bootstrap.complaints) {
+      if (complaint.id == id) return complaint;
+    }
+    return null;
+  }
+
+  Future<void> _openAssignment(StaffNotification notice) async {
+    var complaint = _assignedComplaint(notice);
+    if (complaint == null) {
+      await _loadStaffRecords(); // a report assigned after the last refresh
+      if (!mounted) return;
+      complaint = _assignedComplaint(notice);
+    }
+    if (complaint == null) {
+      showAppMessage(context, 'This report is no longer in the open reports list.');
+      return;
+    }
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (context) => SanitationAssignmentMapPage(complaint: complaint!)),
+    );
   }
 
   Future<void> _refreshBootstrap({bool silent = false}) async {

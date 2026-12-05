@@ -865,6 +865,15 @@ class SanitationComplaintItem {
     required this.actionTaken,
     this.locationAddress = '',
     this.createdAt,
+    this.id,
+    this.latitude,
+    this.longitude,
+    this.mapLocationEligible = false,
+    this.establishmentName = '',
+    this.assignedInspector = '',
+    this.scheduledDate = '',
+    this.scheduledTime = '',
+    this.scheduleNote = '',
   });
 
   final String reference;
@@ -877,6 +886,22 @@ class SanitationComplaintItem {
   final String priority;
   final String actionTaken;
   final DateTime? createdAt;
+
+  // The schedule and location of the staff bootstrap rows (an assigned inspection opens them).
+  final int? id;
+  final double? latitude;
+  final double? longitude;
+  final bool mapLocationEligible;
+  final String establishmentName;
+  final String assignedInspector;
+  final String scheduledDate;
+  final String scheduledTime;
+  final String scheduleNote;
+
+  /// A point the map may show: an eligible (reporter- or staff-provided) pair, never an approximation.
+  bool get canMap =>
+      mapLocationEligible && latitude != null && longitude != null &&
+      latitude!.isFinite && longitude!.isFinite && latitude!.abs() <= 90 && longitude!.abs() <= 180;
 
   String get priorityTag => priority == 'high' ? 'URGENT' : 'STANDARD';
 
@@ -893,6 +918,15 @@ class SanitationComplaintItem {
       priority: '${json['priority'] ?? 'medium'}',
       actionTaken: '${json['action_taken'] ?? ''}',
       createdAt: DateTime.tryParse('${json['created_at'] ?? ''}'),
+      id: json['id'] is int ? json['id'] as int : null,
+      latitude: json['latitude'] is num ? (json['latitude'] as num).toDouble() : null,
+      longitude: json['longitude'] is num ? (json['longitude'] as num).toDouble() : null,
+      mapLocationEligible: json['map_location_eligible'] == true,
+      establishmentName: json['establishment_name'] is String ? json['establishment_name'] as String : '',
+      assignedInspector: json['assigned_inspector'] is String ? json['assigned_inspector'] as String : '',
+      scheduledDate: json['inspection_scheduled_date'] is String ? json['inspection_scheduled_date'] as String : '',
+      scheduledTime: json['inspection_scheduled_time'] is String ? json['inspection_scheduled_time'] as String : '',
+      scheduleNote: json['inspection_schedule_note'] is String ? json['inspection_schedule_note'] as String : '',
     );
   }
 }

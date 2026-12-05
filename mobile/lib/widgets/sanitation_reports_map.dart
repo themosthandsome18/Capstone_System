@@ -164,64 +164,119 @@ class _SanitationReportsMapState extends State<SanitationReportsMap> {
           SanitationOsmMapFrame(
             mapHeight: 360,
             borderRadius: 18,
-            map: FlutterMap(
-              options: const MapOptions(
-                initialCenter: LatLng(14.185, 121.731),
-                initialZoom: 12,
-                minZoom: 8,
-                maxZoom: 18,
-              ),
+            // The details open ON the map (a sheet over its lower part): drawn below the map, as
+            // before, they were off the screen of a phone, so a tap seemed to do nothing.
+            map: Stack(
               children: [
-                TileLayer(
-                  urlTemplate: sanitationOsmTileUrl,
-                  userAgentPackageName: sanitationOsmUserAgentPackageName,
+                Positioned.fill(
+                  child: FlutterMap(
+                    options: const MapOptions(
+                      initialCenter: LatLng(14.185, 121.731),
+                      initialZoom: 12,
+                      minZoom: 8,
+                      maxZoom: 18,
+                    ),
+                    children: [
+                      TileLayer(
+                        urlTemplate: sanitationOsmTileUrl,
+                        userAgentPackageName: sanitationOsmUserAgentPackageName,
+                      ),
+                      MarkerLayer(
+                        markers: pins
+                            .map(
+                              (report) => Marker(
+                                point: LatLng(report.latitude!, report.longitude!),
+                                width: 48,
+                                height: 48,
+                                child: Semantics(
+                                  button: true,
+                                  label: 'Report ${report.reference}',
+                                  child: GestureDetector(
+                                    key: ValueKey('report-map-pin-${report.id}'),
+                                    behavior: HitTestBehavior.opaque,
+                                    onTap: () {
+                                      if (_sameSession()) {
+                                        setState(() => _selected = report.id);
+                                      }
+                                    },
+                                    child: Center(
+                                      child: SizedBox(
+                                        width: 42,
+                                        height: 42,
+                                        child: MapPin(color: _color(report)),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            )
+                            .toList(),
+                      ),
+                    ],
+                  ),
                 ),
-                MarkerLayer(
-                  markers: pins
-                      .map(
-                        (report) => Marker(
-                          point: LatLng(report.latitude!, report.longitude!),
-                          width: 42,
-                          height: 42,
-                          child: Semantics(
-                            button: true,
-                            label: 'Report ${report.reference}',
-                            child: GestureDetector(
-                              key: ValueKey('report-map-pin-${report.id}'),
-                              onTap: () {
-                                if (_sameSession()) {
-                                  setState(() => _selected = report.id);
-                                }
-                              },
-                              child: MapPin(color: _color(report)),
-                            ),
-                          ),
-                        ),
-                      )
-                      .toList(),
-                ),
+                if (selected != null)
+                  Positioned(
+                    left: 8,
+                    right: 8,
+                    bottom: 8,
+                    child: _ReportDetailsSheet(
+                      report: selected,
+                      onClose: () => setState(() => _selected = null),
+                    ),
+                  ),
               ],
             ),
           ),
-        if (selected != null)
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
+      ],
+    );
+  }
+}
+
+/// The details of a tapped report, over the lower part of the map (reference, category, status,
+/// where the location came from). Never the reporter's name, contact, description or photos.
+class _ReportDetailsSheet extends StatelessWidget {
+  const _ReportDetailsSheet({required this.report, required this.onClose});
+
+  final SanitationMapReport report;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      key: const ValueKey('report-map-details-sheet'),
+      elevation: 6,
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(14),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxHeight: 230),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(14, 6, 6, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Report: ${selected.reference}'),
-                  Text(
-                    'Category: ${selected.category.isEmpty ? 'Unavailable' : selected.category}',
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 10),
+                      child: Text('Report: ${report.reference}',
+                          style: const TextStyle(fontWeight: FontWeight.w900)),
+                    ),
                   ),
-                  Text('Status: ${selected.statusLabel}'),
-                  Text(selected.provenanceLabel),
-                  const Text('Location is not independently GPS-verified.'),
+                  IconButton(tooltip: 'Close details', onPressed: onClose, icon: const Icon(Icons.close)),
                 ],
               ),
-            ),
+              Text('Category: ${report.category.isEmpty ? 'Unavailable' : report.category}'),
+              Text('Status: ${report.statusLabel}'),
+              Text(report.provenanceLabel),
+              const Text('Location is not independently GPS-verified.',
+                  style: TextStyle(color: AppColors.muted, fontSize: 12)),
+            ],
           ),
-      ],
+        ),
+      ),
     );
   }
 }
