@@ -1647,6 +1647,9 @@ class HouseholdSanitationRecordSerializer(SanitationLocationSerializer):
         if toilet_type in ("pit_latrine", "none"):
             # Clear submitted or legacy values, including on unrelated updates.
             attrs["septic_tank_type"] = None
+        if "status" in attrs:
+            # Chosen by staff: saved exactly as given (never recomputed from the answers).
+            attrs["status_given"] = True
         return attrs
 
     def get_coordinates(self, obj):

@@ -1613,7 +1613,9 @@ def mobile_household_survey_submit(request):
     data["toilet_type"] = data.get("toilet_type") or "water_sealed"
     data["water_level"] = data.get("water_level") or "level_3"
     data["waste_disposal"] = data.get("waste_disposal") or "collected"
-    data["status"] = household_status_from_payload(data)
+    # A status sent by the app is the one staff chose and is saved as given; without one (APKs 1.2.6 /
+    # 1.2.7 and older) a new household gets the status computed from the answers by the model, and an
+    # upsert of an existing household keeps its stored status.
     data["last_survey_date"] = data.get("last_survey_date") or timezone.localdate().isoformat()
 
     household_code = data.get("household_code")
@@ -1758,20 +1760,6 @@ def generate_household_code():
         count += 1
         code = f"{prefix}-{count:04d}"
     return code
-
-
-def household_status_from_payload(data):
-    toilet_type = data.get("toilet_type")
-    water_level = data.get("water_level")
-    waste_disposal = data.get("waste_disposal")
-
-    if toilet_type == "none" or waste_disposal in ["burned", "dumped"]:
-        return "violation"
-
-    if toilet_type == "pit_latrine" or water_level == "level_1":
-        return "for_completion"
-
-    return "good_standing"
 
 
 def ensure_mobile_reference_data(include_barangays=False):

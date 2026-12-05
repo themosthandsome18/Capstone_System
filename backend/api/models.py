@@ -1376,6 +1376,29 @@ HOUSEHOLD_STATUS_CHOICES = [
 ]
 
 
+def compute_household_status(toilet_type, water_level, waste_disposal):
+    """The status the server has always derived from the survey answers. Since the client decision of
+    2026-12-05 staff choose the status; this is used only for a NEW household saved without one (the
+    mobile APKs 1.2.6 / 1.2.7 and older), and as the web form's suggestion.
+
+    violation when the toilet is None (or a legacy water level "none") or the waste is Dumped; otherwise
+    a score of toilet (Water-Sealed 3, Pour-Flush 2, Pit Latrine 1) + water (Level III 3, Level II 2,
+    Level I 1) + waste (Collected 3, Composted 2, Burned 1): 7-9 good_standing (for_completion with a
+    Pit Latrine), 4-6 for_completion, below 4 violation."""
+    toilet_score = {"water_sealed": 3, "pour_flush": 2, "pit_latrine": 1, "none": 0}.get(toilet_type, 0)
+    water_score = {"level_3": 3, "level_2": 2, "level_1": 1, "none": 0}.get(water_level, 0)
+    waste_score = {"collected": 3, "composted": 2, "burned": 1, "dumped": 0}.get(waste_disposal, 0)
+    total_score = toilet_score + water_score + waste_score
+
+    if toilet_type == "none" or water_level == "none" or waste_disposal == "dumped":
+        return "violation"
+    if 7 <= total_score <= 9:
+        return "for_completion" if toilet_type == "pit_latrine" else "good_standing"
+    if 4 <= total_score <= 6:
+        return "for_completion"
+    return "violation"
+
+
 class HouseholdSanitationRecord(models.Model):
     household_code = models.CharField(max_length=30, unique=True)
     household_head = models.CharField(max_length=160)
@@ -1446,40 +1469,22 @@ class HouseholdSanitationRecord(models.Model):
     def __str__(self):
         return f"{self.household_code} - {self.household_head}"
 
+    # Set (by the API serializer) when the status was chosen by staff: it is then saved as given. Not a
+    # database field; a property so that Model(status_given=True, ...) and setattr both work.
+    @property
+    def status_given(self):
+        return getattr(self, "_status_given", False)
+
+    @status_given.setter
+    def status_given(self, value):
+        self._status_given = bool(value)
+
     def save(self, *args, **kwargs):
-        toilet_score = {
-            "water_sealed": 3,
-            "pour_flush": 2,
-            "pit_latrine": 1,
-            "none": 0,
-        }.get(self.toilet_type, 0)
-
-        water_score = {
-            "level_3": 3,
-            "level_2": 2,
-            "level_1": 1,
-            "none": 0,
-        }.get(self.water_level, 0)
-
-        waste_score = {
-            "collected": 3,
-            "composted": 2,
-            "burned": 1,
-            "dumped": 0,
-        }.get(self.waste_disposal, 0)
-
-        total_score = toilet_score + water_score + waste_score
-
-        if self.toilet_type == "none" or self.water_level == "none" or self.waste_disposal == "dumped":
-            self.status = "violation"
-        elif 7 <= total_score <= 9:
-            self.status = (
-                "for_completion" if self.toilet_type == "pit_latrine" else "good_standing"
-            )
-        elif 4 <= total_score <= 6:
-            self.status = "for_completion"
-        else:
-            self.status = "violation"
+        # Staff choose the status (client decision 2026-12-05). Only a NEW household saved without a
+        # chosen status (older mobile apps) gets the computed one; an edit never changes the stored
+        # status unless a new one is given.
+        if self._state.adding and not self.status_given:
+            self.status = compute_household_status(self.toilet_type, self.water_level, self.waste_disposal)
 
         # Household coordinates are supplied locations; missing values stay unmapped.
         super().save(*args, **kwargs)
