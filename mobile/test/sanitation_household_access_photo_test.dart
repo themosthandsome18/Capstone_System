@@ -173,7 +173,7 @@ void main() {
             householdRecords: [household],
             onRefresh: () async {},
             refreshing: false,
-            onEditHousehold: opened.add,
+            onOpenHousehold: (household) async => opened.add(household),
           ),
         ),
       ));
@@ -183,7 +183,12 @@ void main() {
       final pin = find.byKey(const ValueKey('household-map-pin-HH-H2B'));
       expect(pin, findsOneWidget);
       await tester.tap(pin);
-      await tester.pump();
+      await settle(tester);
+      // The pin opens the card; the card opens the household.
+      expect(opened, isEmpty);
+      expect(find.byKey(const ValueKey('household-map-card')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('household-map-card-open')));
+      await settle(tester);
       expect(opened.map((h) => h.householdCode), ['HH-H2B']);
     });
 

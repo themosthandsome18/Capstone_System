@@ -3014,7 +3014,8 @@ class _SanitationMobileShellState extends State<SanitationMobileShell> {
         onOpenMenu: () => _scaffoldKey.currentState?.openDrawer(),
         onRefresh: _refreshBootstrap,
         refreshing: _refreshing,
-        onEditHousehold: _openHouseholdSurvey,
+        onOpenHousehold: _openHouseholdProfile,
+        onSessionError: _expireSession,
       ),
       SanitationHouseholdsPage(
         householdRecords: _bootstrap.householdRecords,
@@ -3944,7 +3945,8 @@ class SanitationMapPage extends StatefulWidget {
     this.onOpenMenu,
     required this.onRefresh,
     required this.refreshing,
-    this.onEditHousehold,
+    this.onOpenHousehold,
+    this.onSessionError,
     this.api,
   });
 
@@ -3954,7 +3956,11 @@ class SanitationMapPage extends StatefulWidget {
   final VoidCallback? onOpenMenu;
   final Future<void> Function() onRefresh;
   final bool refreshing;
-  final ValueChanged<HouseholdSanitationItem>? onEditHousehold;
+  /// Opens a household's read-only profile; completes when the user is back on the map.
+  final Future<void> Function(HouseholdSanitationItem)? onOpenHousehold;
+
+  /// A rejected sign-in met by the map's household card.
+  final ValueChanged<ApiException>? onSessionError;
 
   @override
   State<SanitationMapPage> createState() => _SanitationMapPageState();
@@ -3978,9 +3984,35 @@ class _SanitationMapPageState extends State<SanitationMapPage> {
   List<BarangayPolygon> _barangayPolygons = [];
   bool _isLoadingGeoJson = true;
   String? _selectedBarangay;
-  
+  // The household whose card is open, and a counter that re-reads it after its profile.
+  String? _selectedHousehold;
+  int _cardGeneration = 0;
+
   // Create a hitNotifier for flutter_map 8.0 Polygon layer
   final _hitNotifier = ValueNotifier<LayerHitResult<Object>?>(null);
+
+  static String _householdKey(HouseholdSanitationItem item) =>
+      '${item.surveyValues?['id'] ?? item.householdCode}';
+
+  void _closeHouseholdCard() {
+    if (mounted && _selectedHousehold != null) setState(() => _selectedHousehold = null);
+  }
+
+  /// A changed barangay filter also closes the card.
+  void _selectBarangay(String? name) {
+    if (name == _selectedBarangay) return;
+    setState(() {
+      _selectedBarangay = name;
+      _selectedHousehold = null;
+    });
+  }
+
+  Future<void> _openHousehold(HouseholdSanitationItem item) async {
+    final open = widget.onOpenHousehold;
+    if (open == null) return;
+    await open(item);
+    if (mounted) setState(() => _cardGeneration++);
+  }
 
   String _normalizeBgyName(String? name) {
     if (name == null) return '';
@@ -3997,18 +4029,11 @@ class _SanitationMapPageState extends State<SanitationMapPage> {
   void initState() {
     super.initState();
     _loadGeoJson();
-    
+    staffSessionRevision.addListener(_closeHouseholdCard);
+
     _hitNotifier.addListener(() {
       final hit = _hitNotifier.value;
-      if (hit != null && hit.hitValues.isNotEmpty) {
-        setState(() {
-          _selectedBarangay = hit.hitValues.first as String;
-        });
-      } else {
-        setState(() {
-          _selectedBarangay = null;
-        });
-      }
+      _selectBarangay(hit != null && hit.hitValues.isNotEmpty ? hit.hitValues.first as String : null);
     });
   }
 
@@ -4090,6 +4115,7 @@ class _SanitationMapPageState extends State<SanitationMapPage> {
 
   @override
   void dispose() {
+    staffSessionRevision.removeListener(_closeHouseholdCard);
     _hitNotifier.dispose();
     super.dispose();
   }
@@ -4107,6 +4133,9 @@ class _SanitationMapPageState extends State<SanitationMapPage> {
     final pinCount = _showHouseholds
         ? householdPins.length
         : establishmentPins.length;
+    final selectedHousehold = _showHouseholds
+        ? householdPins.where((item) => _householdKey(item) == _selectedHousehold).firstOrNull
+        : null;
 
     final aggregates = _calculateAggregates();
     
@@ -4197,6 +4226,7 @@ class _SanitationMapPageState extends State<SanitationMapPage> {
               onSelectionChanged: (value) => setState(() {
                 _mode = value.single;
                 _selectedBarangay = null;
+                _selectedHousehold = null;
               }),
             );
             if (!stackOptions) return selector;
@@ -4211,8 +4241,8 @@ class _SanitationMapPageState extends State<SanitationMapPage> {
           alignment: Alignment.centerLeft,
           child: InputChip(
             label: Text('Barangay: $_selectedBarangay'),
-            onSelected: (_) => setState(() => _selectedBarangay = null),
-            onDeleted: () => setState(() => _selectedBarangay = null),
+            onSelected: (_) => _selectBarangay(null),
+            onDeleted: () => _selectBarangay(null),
             deleteButtonTooltipMessage: 'Clear barangay filter',
           ),
         ),
@@ -4229,12 +4259,15 @@ class _SanitationMapPageState extends State<SanitationMapPage> {
         SanitationOsmMapFrame(
           mapHeight: 360,
           borderRadius: 18,
-          map: FlutterMap(
+          map: Stack(children: [
+          Positioned.fill(child: FlutterMap(
               options: MapOptions(
                 initialCenter: const LatLng(14.185, 121.731),
                 initialZoom: 12,
                 minZoom: 8,
                 maxZoom: 18,
+                // A tap on empty map closes the household card.
+                onTap: (_, _) => _closeHouseholdCard(),
               ),
               children: [
                 TileLayer(
@@ -4272,9 +4305,7 @@ class _SanitationMapPageState extends State<SanitationMapPage> {
                                   child: GestureDetector(
                                     key: ValueKey('household-map-pin-${item.householdCode}'),
                                     behavior: HitTestBehavior.opaque,
-                                    onTap: widget.onEditHousehold == null
-                                        ? null
-                                        : () => widget.onEditHousehold!(item),
+                                    onTap: () => setState(() => _selectedHousehold = _householdKey(item)),
                                     child: MapPin(
                                       color: householdMapStatusColor(item.status),
                                     ),
@@ -4305,7 +4336,22 @@ class _SanitationMapPageState extends State<SanitationMapPage> {
                           .toList(),
                 ),
               ],
+            )),
+          if (selectedHousehold != null)
+            Positioned(
+              left: 8,
+              right: 8,
+              bottom: 8,
+              child: HouseholdMapCard(
+                key: ValueKey('household-card-sheet-${_householdKey(selectedHousehold)}-$_cardGeneration'),
+                api: widget.api ?? const TourismApi(),
+                household: selectedHousehold,
+                onOpen: () => _openHousehold(selectedHousehold),
+                onClose: _closeHouseholdCard,
+                onSessionError: widget.onSessionError,
+              ),
             ),
+          ]),
         ),
         Container(
           margin: const EdgeInsets.only(top: 8),
@@ -4357,7 +4403,7 @@ class _SanitationMapPageState extends State<SanitationMapPage> {
               .take(20)
               .map(
                 (item) => GestureDetector(
-                  onTap: () => widget.onEditHousehold?.call(item),
+                  onTap: () => _openHousehold(item),
                   child: SimpleInfoCard(
                     icon: Icons.home_work_outlined,
                     title: item.householdHead,
