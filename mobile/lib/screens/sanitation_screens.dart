@@ -198,7 +198,7 @@ class HouseholdRemarksView extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('Remarks (from the web, read-only)',
+          const Text('Remarks',
               style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
           const SizedBox(height: 6),
           Text(remarks, key: const ValueKey('household-remarks-text'), softWrap: true),
@@ -3021,7 +3021,7 @@ class _SanitationMobileShellState extends State<SanitationMobileShell> {
         filters: _householdFilters,
         onFiltersChanged: (filters) => setState(() => _householdFilters = filters),
         onOpenHouseholdSurvey: _openHouseholdSurvey,
-        onOpenHousehold: _openHouseholdSurvey,
+        onOpenHousehold: _openHouseholdProfile,
         onOpenMenu: () => _scaffoldKey.currentState?.openDrawer(),
         onRefresh: _refreshBootstrap,
         refreshing: _refreshing,
@@ -3141,6 +3141,7 @@ class _SanitationMobileShellState extends State<SanitationMobileShell> {
           return date.year == now.year && date.month == now.month;
         }).toList(),
         onOpenHouseholdSurvey: () => _openHouseholdSurvey(),
+        onOpenHousehold: (item) => _openHouseholdProfile(item, onEdited: refresh),
         onRefresh: refresh,
         refreshing: _refreshing,
       );
@@ -3313,7 +3314,33 @@ class _SanitationMobileShellState extends State<SanitationMobileShell> {
     }
   }
 
-  Future<void> _openHouseholdSurvey([HouseholdSanitationItem? household]) async {
+  Future<void> _openHouseholdProfile(HouseholdSanitationItem household,
+      {Future<void> Function()? onEdited}) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => HouseholdProfilePage(
+          api: widget.api,
+          household: household,
+          onLogout: widget.onLogout,
+          onSessionExpired: widget.onSessionExpired,
+          onEdit: (current) async {
+            final refreshed = await _openHouseholdSurvey(current);
+            if (!mounted) return;
+            // The list is refreshed on return from the form, saved or not (a photo or the
+            // location may have changed); the profile re-reads its own record.
+            if (onEdited != null) {
+              unawaited(onEdited());
+            } else if (!refreshed) {
+              unawaited(_refreshBootstrap(silent: true));
+            }
+          },
+        ),
+      ),
+    );
+  }
+
+  /// Completes true when something was saved and the records were reloaded.
+  Future<bool> _openHouseholdSurvey([HouseholdSanitationItem? household]) async {
     final receipt = await Navigator.of(context).push<MobileHouseholdSurveyReceipt>(
       MaterialPageRoute(
         builder: (context) => HouseholdSurveyPage(
@@ -3326,10 +3353,10 @@ class _SanitationMobileShellState extends State<SanitationMobileShell> {
       ),
     );
 
-    if (receipt != null) {
-      setState(() => _householdSurveys.insert(0, receipt));
-      await _refreshBootstrap(silent: true);
-    }
+    if (receipt == null) return false;
+    setState(() => _householdSurveys.insert(0, receipt));
+    await _refreshBootstrap(silent: true);
+    return true;
   }
 
   Future<void> _openPermits() async {
@@ -4427,7 +4454,7 @@ class SanitationHouseholdsPage extends StatefulWidget {
 
   final List<HouseholdSanitationItem> householdRecords;
   final VoidCallback onOpenHouseholdSurvey;
-  /// Opens an existing household (profile and front photo); null keeps cards read-only.
+  /// Opens an existing household's read-only profile; null makes the cards do nothing.
   final ValueChanged<HouseholdSanitationItem>? onOpenHousehold;
   final VoidCallback? onOpenMenu;
   final Future<void> Function() onRefresh;

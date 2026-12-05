@@ -48,6 +48,9 @@ class HouseholdServer {
         201,
       );
     }
+    if (request.method == 'GET' && path == '/api/households/records/71/') {
+      return http.Response(jsonEncode(storedHousehold()), 200);
+    }
     if (path.endsWith('/front-photo/') && request.method == 'GET') {
       return photoStored
           ? http.Response.bytes(photoBytes, 200, headers: {'content-type': 'image/png'})
@@ -192,11 +195,14 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const ValueKey('household-card-HH-H2B')));
         await tester.pumpAndSettle();
-        expect(find.byType(HouseholdSurveyPage), findsOneWidget);
-        expect(find.byType(HouseholdFrontPhotoPanel), findsOneWidget);
+        // A list tap opens the read-only profile; the edit form and its photo controls do not open.
+        expect(find.byType(HouseholdProfilePage), findsOneWidget);
+        expect(find.byType(HouseholdSurveyPage), findsNothing);
+        expect(find.byType(HouseholdFrontPhotoPanel), findsNothing);
         expect(savedPhoto(), findsOneWidget);
         // No Sitio choices are loaded any more (finding #5).
         expect(server.requests.map((request) => request.url.path), unorderedEquals([
+          '/api/households/records/71/',
           '/api/households/records/71/front-photo/',
         ]));
         expect(server.requests.every((request) => request.method == 'GET'), isTrue);

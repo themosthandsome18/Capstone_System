@@ -53,6 +53,7 @@ part 'screens/common_screens.dart';
 part 'screens/tourism_screens.dart';
 part 'screens/sanitation_screens.dart';
 part 'screens/sanitation_notifications.dart';
+part 'screens/sanitation_household_profile.dart';
 part 'screens/qr_scanner_screen.dart';
 part 'screens/tourist_qr_checkin_screens.dart';
 part 'widgets/striped_polygon_layer.dart';
