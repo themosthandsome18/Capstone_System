@@ -2142,10 +2142,13 @@ String _inspectionTimestamp(Object? value) {
 }
 
 class InspectionStateRequirement {
-  const InspectionStateRequirement(this.id, this.name, this.isComplied, this.fromBase);
+  const InspectionStateRequirement(this.id, this.name, this.isComplied, this.fromBase, {this.note = ''});
   final int id;
   final String name;
   final bool isComplied, fromBase;
+
+  /// The previous inspection's note for this requirement, when it may be carried forward.
+  final String note;
 }
 
 class SanitationRequirementState {
@@ -2165,7 +2168,10 @@ class SanitationRequirementState {
       }
       final id = _inspectionId(raw['requirement_id']);
       if (!ids.add(id)) throw const FormatException('Duplicate catalogue identity.');
-      return InspectionStateRequirement(id, _inspectionString(raw['name']), raw['is_complied'] as bool, raw['from_base'] as bool);
+      // An older server sends no `note`: absent or null is an empty note.
+      final note = raw['note'] == null ? '' : _inspectionString(raw['note']);
+      return InspectionStateRequirement(id, _inspectionString(raw['name']), raw['is_complied'] as bool,
+          raw['from_base'] as bool, note: note);
     }));
     if (zeroRequirements != requirements.isEmpty) throw const FormatException('Inconsistent zero requirements.');
   }

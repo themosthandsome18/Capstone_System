@@ -5937,8 +5937,10 @@ class _InspectionNoteEditor extends StatefulWidget {
   const _InspectionNoteEditor({
     super.key, required this.label, required this.value, required this.onChanged,
     required this.readOnly, required this.enabled, this.semanticLabel,
-    this.shownKey, this.hideWhenEmpty = false,
+    this.shownKey, this.hideWhenEmpty = false, this.startExpanded = false,
   });
+  /// The note field is open when the editor first appears.
+  final bool startExpanded;
   final String label, value;
   final String? semanticLabel;
   final ValueChanged<String> onChanged;
@@ -5954,7 +5956,7 @@ class _InspectionNoteEditor extends StatefulWidget {
 
 class _InspectionNoteEditorState extends State<_InspectionNoteEditor> {
   late final TextEditingController _controller;
-  bool _expanded = false;
+  late bool _expanded = widget.startExpanded;
 
   @override
   void initState() {
@@ -6068,7 +6070,7 @@ class _SanitationInspectionPageState extends State<SanitationInspectionPage> {
     try {
       final state=await widget.api.fetchSanitationRequirementState(id,expectedSessionToken:_identityToken!);
       if (!mounted || request!=_requirementsRequest || id!=_establishment.id || !_checkIdentitySession()) return;
-      setState((){_state=state;_requirementsLoading=false;_checks=state.requirements.map((r)=>InspectionChecklistDraft(r.name,r.isComplied)).toList();_dirty=false;_formRevision++;});
+      setState((){_state=state;_requirementsLoading=false;_checks=state.requirements.map((r)=>InspectionChecklistDraft(r.name,r.isComplied,notes:r.note)).toList();_dirty=false;_formRevision++;});
       await _loadHistory(request,id);
     } catch(error) {
       if (!mounted || request!=_requirementsRequest) return;
@@ -6368,6 +6370,8 @@ class _SanitationInspectionPageState extends State<SanitationInspectionPage> {
           _InspectionNoteEditor(key:_noteKey(_checkNoteIdentity(i)),label:_readOnly?'Note':'Item notes',
             shownKey:_readOnly?'inspection-note-text-${_checkNoteIdentity(i)}':null,hideWhenEmpty:true,
             semanticLabel:'${_checks[i].requirementName} (item ${i+1})',value:_checks[i].notes,
+            // A note carried into a new inspection is shown at once; saved drafts stay collapsed.
+            startExpanded:_draft==null && _checks[i].notes.isNotEmpty,
             enabled:!_submitting&&!_identityInvalid,readOnly:_readOnly||_submitting||_identityInvalid,
             onChanged:(value){setState((){_checks[i]=_checks[i].copyWith(notes:value);_dirty=true;});}),
         ],

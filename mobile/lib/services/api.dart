@@ -311,6 +311,8 @@ class TourismApi {
       'inspection_date': inspectionDate, 'next_due_date': nextDueDate.isEmpty ? null : nextDueDate,
       'findings': findings, 'remarks': remarks, 'is_draft': true,
       'checklist_items': checklistItems.map((row) => row.toJson()).toList(),
+      // Create only: the form showed the previous requirement notes, so a blank one was removed.
+      'notes_prefilled': true,
     });
     final result = SanitationInspectionRecord.fromJson(Map<String, dynamic>.from(raw as Map));
     if (result.establishmentId != establishmentId || !result.isDraft ||
