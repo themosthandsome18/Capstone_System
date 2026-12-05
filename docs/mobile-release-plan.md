@@ -198,3 +198,25 @@ Source d99748f (pushed). Same procedure as 1.2.6+16: fresh committed export, val
 - Saved as `Sanitation App.apk` in `Capstone_Release_Backups/groupmates-1.2.7+17-d99748f-15fd5abe` with its receipt.
 - Owner installs through Google Drive; no agent ADB installation. Physical-device acceptance is PENDING.
   Read-only remarks appear once backend 3659acd is deployed (no Render deployment done by the agent).
+
+## Release 1.2.8+18: defense build (2026-12-05)
+
+Source 93b2178 (pushed). Same procedure as 1.2.7+17: fresh committed export, validated lock snapshot,
+`flutter pub get --offline --enforce-lockfile`, then `flutter build apk --release --no-pub --flavor sanitation
+-t lib/main_sanitation.dart --build-name=1.2.8 --build-number=18 --dart-define=APP_MODULE=sanitation
+--dart-define=API_BASE_URL=https://capstone-backend-stzr.onrender.com/api`.
+
+- Contains everything in 1.2.7+17 plus Households search/filters and staff in-app notifications (N3), both
+  93b2178. Confirmed by compiled strings in arm64-v8a, armeabi-v7a and x86_64 libapp.so (the new strings are
+  absent from 1.2.7+17; every 1.2.7+17 string is still present).
+- Lock SHA-256 and 122 resolved package paths unchanged; 278 exported committed files verified after the build;
+  registrant identical to 1.2.7+17 (11 plugins); registrant DEX section identical, 11 compiled registry calls.
+- APK: package `com.mauban.sanitation`, versionName 1.2.8, versionCode 18, 81,784,816 bytes,
+  SHA-256 `65f3f9f0156481b8ee9873ac95492467c07caf982637e2911cdfbd4dd26528c9`, certificate SHA-256
+  `98214ff2f499cbb6bd5f18938e6a50dac789a26143dd3ca39011e8e44c01c86b` (existing debug signer, unchanged).
+- Native verifier PASS; verifier regressions 8/8; defective 1.2.2+12 and 1.2.3+13 still rejected.
+- Saved as `Sanitation App.apk` in `Capstone_Release_Backups/defense-1.2.8+18-93b2178-65f3f9f0` with its receipt.
+- Owner installs through Google Drive; no agent ADB installation. Physical-device acceptance is PENDING.
+  Notifications need backend 33d97a0 (with N1 11c4746 and e6f2b65) deployed; no Render deployment done by the agent.
+- Note: the 1.2.7+17 folder now holds that APK as `Mauban Sanitation.apk` (same SHA-256 15fd5abe…), not
+  `Sanitation App.apk` as recorded above; the file was found under that name when this build was compared.
