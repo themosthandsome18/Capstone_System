@@ -45,7 +45,7 @@ export function InspectionPhotoPicker({ file, onChange, disabled }) {
       {file ? (
         <div className="inspection-photo-selected" {...dropHandlers}>
           {preview && !unshowable
-            ? <img src={preview} alt="Selected photo preview" onError={() => setUnshowable(true)} />
+            ? <img src={preview} alt="Preview of the chosen file" onError={() => setUnshowable(true)} />
             : <p>No preview for this file. It will still be saved.</p>}
           <div>
             <span className="inspection-photo-name">{file.name}</span>
@@ -76,7 +76,7 @@ export function SavedInspectionPhoto({ value }) {
   if (failed) return <p className="inspection-photo-note">The photo could not be loaded.</p>;
   return (
     <a className="inspection-photo-saved" href={url} target="_blank" rel="noopener noreferrer">
-      <img src={url} alt="Inspection photo" onError={() => setFailed(true)} />
+      <img src={url} alt="Attached to this inspection" onError={() => setFailed(true)} />
     </a>
   );
 }

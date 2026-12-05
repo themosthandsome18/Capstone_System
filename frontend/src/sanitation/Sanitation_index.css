@@ -6422,6 +6422,19 @@
   cursor: default;
 }
 
+.renewal-notice {
+  margin: 0 0 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #047857;
+}
+
+.renewal-quiet-note {
+  margin: 0 0 8px;
+  font-size: 12px;
+  color: #64748b;
+}
+
 .renewal-req-readonly-note {
   margin: 0 0 8px;
   font-size: 12px;

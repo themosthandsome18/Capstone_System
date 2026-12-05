@@ -47,7 +47,7 @@ async function open() {
 const input = () => screen.getByLabelText("Inspection photo file");
 const dropBox = () => screen.getByRole("button", { name: /Drag & drop a photo here, or click to upload/ });
 const choose = (...files) => fireEvent.change(input(), { target: { files } });
-const preview = () => screen.queryByRole("img", { name: "Selected photo preview" });
+const preview = () => screen.queryByRole("img", { name: "Preview of the chosen file" });
 const saveDraft = async () => {
   fireEvent.click(screen.getByText("Save Draft"));
   await waitFor(() => expect(mockCtx.createInspection).toHaveBeenCalledTimes(1));
@@ -156,7 +156,7 @@ test("after the first save the saved photo replaces the upload control", async (
   choose(jpeg());
   fireEvent.click(screen.getByText("Submit Inspection"));
   await waitFor(() => expect(screen.getByText("Synthetic failure")).toBeInTheDocument());
-  expect(screen.getByRole("img", { name: "Inspection photo" })).toHaveAttribute("src", SHOWN);
+  expect(screen.getByRole("img", { name: "Attached to this inspection" })).toHaveAttribute("src", SHOWN);
   expect(screen.queryByLabelText("Inspection photo file")).toBeNull();
   expect(preview()).toBeNull();
 });
@@ -164,7 +164,7 @@ test("after the first save the saved photo replaces the upload control", async (
 test("a resumed draft shows its saved photo read-only, from the API host", async () => {
   mockCtx.inspections = [{ ...draft, photo_documentation: STORED }];
   await open();
-  const image = screen.getByRole("img", { name: "Inspection photo" });
+  const image = screen.getByRole("img", { name: "Attached to this inspection" });
   expect(image).toHaveAttribute("src", SHOWN);
   expect(image.closest("a")).toHaveAttribute("href", SHOWN);
   expect(image.closest("a")).toHaveAttribute("rel", "noopener noreferrer");
@@ -190,12 +190,12 @@ function detailOf(record) {
 test("the details of a finalized inspection show its photo", () => {
   const detail = detailOf({ photo_documentation: STORED });
   expect(detail.getByRole("heading", { name: "Photo Documentation" })).toBeInTheDocument();
-  expect(detail.getByRole("img", { name: "Inspection photo" })).toHaveAttribute("src", SHOWN);
+  expect(detail.getByRole("img", { name: "Attached to this inspection" })).toHaveAttribute("src", SHOWN);
 });
 
 test("a whole storage address is used as it is", () => {
   const url = "https://storage.example.invalid/media/inspections/a.jpg";
-  expect(detailOf({ photo_documentation: url }).getByRole("img", { name: "Inspection photo" })).toHaveAttribute("src", url);
+  expect(detailOf({ photo_documentation: url }).getByRole("img", { name: "Attached to this inspection" })).toHaveAttribute("src", url);
 });
 
 test("without a photo the details say so", () => {
