@@ -1925,6 +1925,32 @@
   color: #111;
 }
 
+.requirements-print-button {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  margin-left: 12px;
+  padding: 0 14px;
+  border: 1px solid #176b46;
+  border-radius: 8px;
+  background: #fff;
+  color: #176b46;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.requirements-print-button:hover {
+  background: #f0f6f2;
+}
+
+.requirements-print-button:focus-visible {
+  outline: 3px solid #2674ad;
+  outline-offset: 2px;
+}
+
 /* SIZE TOGGLE */
 
 .size-toggle {

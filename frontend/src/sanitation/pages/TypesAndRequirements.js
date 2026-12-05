@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { FiCalendar, FiCheckCircle } from "react-icons/fi";
+import { FiCalendar, FiCheckCircle, FiPrinter } from "react-icons/fi";
 import { useSanitationData } from "../context/SanitationDataContext";
+import { printRequirementsSheet } from "../utils/requirementsSheet";
 
 const STANDARD_REQUIREMENT_NAMES = [
   "Xerox copy of DTI/SEC/CDA",
@@ -37,6 +38,8 @@ const BUSINESS_TYPE_ORDER = [
 function TypesAndRequirements() {
   const { businessTypes, loading, error } = useSanitationData();
   const [selectedTypeId, setSelectedTypeId] = useState("");
+  // The type whose print window the browser blocked, if any.
+  const [blockedTypeId, setBlockedTypeId] = useState("");
 
   const orderedBusinessTypes = useMemo(() => {
     return [...businessTypes].sort((first, second) => {
@@ -94,6 +97,16 @@ function TypesAndRequirements() {
     );
   }, [requirements]);
 
+  function printSelectedType() {
+    const opened = printRequirementsSheet({
+      typeName: selectedType.name,
+      frequency: formatFrequency(selectedType.inspection_frequency),
+      standard: standardRequirements,
+      additional: additionalRequirements,
+    });
+    setBlockedTypeId(opened ? "" : String(selectedType.id));
+  }
+
   if (loading) {
     return (
       <div className="sanitary-requirements-page">
@@ -150,7 +163,15 @@ function TypesAndRequirements() {
                     </strong>
                   </p>
                 </div>
+                <button type="button" className="requirements-print-button" onClick={printSelectedType}>
+                  <FiPrinter aria-hidden="true" /> Print requirements
+                </button>
               </div>
+              {blockedTypeId === String(selectedType.id) ? (
+                <p className="sanitation-error-text" role="alert">
+                  The browser blocked the print window. Allow pop-ups and try again.
+                </p>
+              ) : null}
 
               <div className="requirements-checklist">
                 <h3>
