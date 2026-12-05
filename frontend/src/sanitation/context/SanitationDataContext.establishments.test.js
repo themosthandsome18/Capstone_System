@@ -113,25 +113,28 @@ test.each(["create", "update"])("%s returns saved data despite refresh failure a
   expect(api.fetchHouseholdBootstrap).toHaveBeenCalledTimes(1);
 });
 
-test.each([false, true])("background refresh failure=%s cannot clear a concurrent household loading state", async refreshFails => {
+// A household save no longer waits for its refresh (owner request before the defense): the save
+// shows only the "Please wait..." overlay and the household refresh runs quietly. A concurrent
+// establishment save, whose own refresh may fail, still never shows the full-screen loader and
+// never clears the household data the quiet refresh brings.
+test.each([false, true])("background refresh failure=%s during a household save's quiet refresh keeps household data", async refreshFails => {
   render(<SanitationDataProvider><Probe /></SanitationDataProvider>);
   await waitFor(() => expect(context.loading).toBe(false));
   let finishHouseholds;
   api.fetchHouseholdBootstrap.mockImplementationOnce(() => new Promise(resolve => { finishHouseholds = resolve; }));
   api.updateHouseholdRecord.mockResolvedValue({ id: 4 });
-  let householdPending;
-  await act(async () => { householdPending = context.updateHousehold(4, {}); });
-  expect(context.loading).toBe(true);
-  expect(context.actionLoading).toBe(true);
+  await act(async () => { await context.updateHousehold(4, {}); });
+  expect(context.loading).toBe(false);
+  expect(context.actionLoading).toBe(false);
   api.createSanitationEstablishment.mockResolvedValue({ id: 2 });
   if (refreshFails) api.fetchSanitationBootstrap.mockRejectedValueOnce(new Error("Refresh unavailable"));
   await act(async () => { await context.createEstablishment({}); });
-  expect(context.loading).toBe(true);
-  expect(context.actionLoading).toBe(true);
-  await act(async () => { finishHouseholds({ householdRecords: [{ id: 4 }], barangays: ["Daungan"], householdDashboardData: { total: 1 } }); await householdPending; });
   expect(context.loading).toBe(false);
   expect(context.actionLoading).toBe(false);
+  await act(async () => { finishHouseholds({ householdRecords: [{ id: 4 }], barangays: ["Daungan"], householdDashboardData: { total: 1 } }); });
+  expect(context.loading).toBe(false);
   expect(context.householdRecords).toEqual([{ id: 4 }]);
+  expect(context.householdDashboardData).toEqual({ total: 1 });
 });
 
 test("deferred household failure is explicit without changing core readiness", async () => {

@@ -267,11 +267,15 @@ export function SanitationDataProvider({ children }) {
 
   // A complete snapshot owns readiness. Keep the last good snapshot while
   // reloading, but never let consumers treat stale or unavailable data as ready.
-  const reloadHouseholds = useCallback(async () => {
+  // `quiet`: a background refresh after a save. The household data stays "success" (no
+  // "Refreshing..." notice, editing stays enabled) and a failure keeps what is shown.
+  const reloadHouseholds = useCallback(async ({ quiet = false } = {}) => {
     const requestId = ++householdRequest.current;
-    setState((current) => requestId === householdRequest.current ? {
-      ...current, householdStatus: "loading", householdError: "",
-    } : current);
+    if (!quiet) {
+      setState((current) => requestId === householdRequest.current ? {
+        ...current, householdStatus: "loading", householdError: "",
+      } : current);
+    }
 
     try {
       const data = await fetchHouseholdBootstrap();
@@ -293,6 +297,7 @@ export function SanitationDataProvider({ children }) {
       return data;
     } catch (requestError) {
       if (requestId !== householdRequest.current) return null;
+      if (quiet) return null;
       const detail = requestError?.details?.detail;
       const message = (typeof detail === "string" && detail) || requestError?.message ||
         "Unable to load household data. Please retry.";
@@ -372,22 +377,6 @@ export function SanitationDataProvider({ children }) {
   useEffect(() => {
     loadSanitationData();
   }, [loadSanitationData]);
-
-  async function loadHouseholdData() {
-    setLoading(true);
-    setError("");
-
-    try {
-      await Promise.all([
-        reloadHouseholds(),
-        reloadRememberedReport(),
-      ]);
-    } catch (requestError) {
-      setError(requestError.message || "Unable to load household data.");
-    } finally {
-      setLoading(false);
-    }
-  }
 
   // Manual reads return what the server sent, but only publish it when no
   // newer read or completed save has already replaced that list.
@@ -679,11 +668,36 @@ export function SanitationDataProvider({ children }) {
     }
   }
 
+  // A household save shows ONE loader: the "Please wait..." overlay covers only the save
+  // request. The saved household is shown from the response at once and the list,
+  // dashboard and remembered report refresh quietly afterwards (never the full-screen
+  // loader). Starting a new household read drops any older one still in flight, so an
+  // older answer never overwrites a newer save (same approach as the inspection save).
+  function showSavedHousehold(saved, removedId = null) {
+    householdRequest.current += 1;
+    setState((current) => {
+      let rows = current.householdRecords || [];
+      if (removedId != null) rows = rows.filter((item) => item.id !== removedId);
+      if (saved && saved.id != null) {
+        rows = rows.some((item) => item.id === saved.id)
+          ? rows.map((item) => (item.id === saved.id ? saved : item))
+          : [saved, ...rows];
+      }
+      return { ...current, householdRecords: rows };
+    });
+  }
+
+  const refreshAfterHouseholdSave = useCallback(() => {
+    reloadHouseholds({ quiet: true }).catch(() => {});
+    reloadRememberedReport().catch(() => {});
+  }, [reloadHouseholds, reloadRememberedReport]);
+
   async function createHousehold(payload) {
     setActionLoading(true);
     try {
       const created = await createHouseholdRecord(payload);
-      await loadHouseholdData();
+      showSavedHousehold(created);
+      refreshAfterHouseholdSave();
       return created;
     } finally {
       setActionLoading(false);
@@ -694,7 +708,8 @@ export function SanitationDataProvider({ children }) {
     setActionLoading(true);
     try {
       const updated = await updateHouseholdRecord(id, payload);
-      await loadHouseholdData();
+      showSavedHousehold(updated);
+      refreshAfterHouseholdSave();
       return updated;
     } finally {
       setActionLoading(false);
@@ -705,7 +720,8 @@ export function SanitationDataProvider({ children }) {
     setActionLoading(true);
     try {
       await deleteHouseholdRecord(id);
-      await loadHouseholdData();
+      showSavedHousehold(null, id);
+      refreshAfterHouseholdSave();
     } finally {
       setActionLoading(false);
     }
