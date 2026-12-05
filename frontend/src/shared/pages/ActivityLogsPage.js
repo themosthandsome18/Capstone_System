@@ -227,11 +227,11 @@ function ServerPagedActivityLogs({ module }) {
 }
 
 
-export function ActivityPager({ page, lastPage, pageSize, count, disabled, onPage, onPageSize }) {
+export function ActivityPager({ page, lastPage, pageSize, count, disabled, onPage, onPageSize, ariaLabel = "Activity log pages" }) {
   const first = count ? (page - 1) * pageSize + 1 : 0;
   const last = Math.min(page * pageSize, count);
   return (
-    <nav className="activity-pager" aria-label="Activity log pages">
+    <nav className="activity-pager" aria-label={ariaLabel}>
       <label className="activity-pager-size">
         <span>Rows per page</span>
         <select value={pageSize} onChange={(event) => onPageSize(Number(event.target.value))}>

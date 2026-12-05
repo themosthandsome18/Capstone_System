@@ -3,7 +3,7 @@
 // is still shown read-only where it was shown, and its label is hidden when there is none.
 import React from "react";
 import "@testing-library/jest-dom";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import HouseholdRecords, { printHouseholdProfile } from "./HouseholdRecords";
 import RegisterEstablishmentModal from "../components/RegisterEstablishmentModal";
 import { initialForm, nextEstablishmentForm, submitNewEstablishment } from "../utils/establishmentForm";
@@ -50,6 +50,7 @@ test("the add household form has no Sitio input and creates without a Sitio", as
   fireEvent.change(screen.getByLabelText("Barangay *"), { target: { value: "Abo-abo" } });
   fireEvent.click(screen.getByRole("radio", { name: "Other", exact: true }));
   fireEvent.click(screen.getByRole("radio", { name: "Level 2", exact: true }));
+  fireEvent.click(screen.getByRole("radio", { name: "Good Standing", exact: true })); // status is now required (staff choose it)
   fireEvent.click(screen.getByRole("button", { name: "Save Household" }));
   await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
   expect(sentKeys(mockCreate).filter((key) => SITIO_KEYS.includes(key))).toEqual([]);
@@ -79,7 +80,8 @@ test("the details view hides the Sitio label when there is none", () => {
   render(<HouseholdRecords />);
   fireEvent.click(screen.getByTitle("View Household Details"));
   expect(screen.queryByText("Sitio")).toBeNull();
-  expect(screen.getByText("01-A")).toBeInTheDocument();
+  // In the details view (the list now also shows the house number in its House No. column).
+  expect(within(document.querySelector(".hh-modal")).getByText("01-A")).toBeInTheDocument();
 });
 
 test.each([

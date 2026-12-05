@@ -207,6 +207,7 @@ test("new household interaction preserves POST payload behavior", async () => {
   });
   fireEvent.click(screen.getByRole("radio", { name: "Other", exact: true }));
   fireEvent.click(screen.getByRole("radio", { name: "Level 2", exact: true }));
+  fireEvent.click(screen.getByRole("radio", { name: "Good Standing", exact: true })); // status is now required (staff choose it)
   fireEvent.click(screen.getByRole("button", { name: "Save Household" }));
 
   await waitFor(() =>

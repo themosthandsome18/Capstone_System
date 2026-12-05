@@ -37,6 +37,7 @@ function open(mode) {
     fireEvent.change(screen.getByLabelText("Barangay *"), { target: { value: "Abo-abo" } });
     fireEvent.click(screen.getByRole("radio", { name: "Other", exact: true }));
     fireEvent.click(screen.getByRole("radio", { name: "Level 2", exact: true }));
+    fireEvent.click(screen.getByRole("radio", { name: "Good Standing", exact: true })); // status is now required (staff choose it)
   }
   return screen.getByRole("group", { name: "Household Members" });
 }

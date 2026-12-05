@@ -7,8 +7,6 @@ import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   FiAlertTriangle,
-  FiChevronLeft,
-  FiChevronRight,
   FiDownload,
   FiDroplet,
   FiEdit2,
@@ -25,6 +23,8 @@ import {
 import { datedCsvFilename, exportCsv } from "../../shared/csvExport";
 import { useSanitationData } from "../context/SanitationDataContext";
 import HouseholdFrontPhoto from "../components/HouseholdFrontPhoto";
+import { ActivityPager } from "../../shared/pages/ActivityLogsPage";
+import "./HouseholdRecords.css";
 
 export const OFFICIAL_MAUBAN_BARANGAYS = [
   "Abo-abo",
@@ -241,10 +241,36 @@ const wasteOptions = [
 ];
 
 const statusFormOptions = [
-  { value: "good_standing", label: "Good Standing" },
-  { value: "for_completion", label: "For Compliance" },
-  { value: "violation", label: "Needs Assistance" },
+  { value: "good_standing", label: "Good Standing", tone: "green" },
+  { value: "for_completion", label: "For Compliance", tone: "amber" },
+  { value: "violation", label: "Needs Assistance", tone: "red" },
 ];
+
+// The status the server still computes for a NEW household saved without one (the mobile APKs 1.2.6 /
+// 1.2.7 and older; backend compute_household_status). Staff choose the status (client decision
+// 2026-12-05): on the form this is only a suggestion, never selected for them.
+const TOILET_SCORE = { water_sealed: 3, pour_flush: 2, pit_latrine: 1 };
+const WATER_SCORE = { level_3: 3, level_2: 2, level_1: 1 };
+const WASTE_SCORE = { collected: 3, composted: 2, burned: 1 };
+const scoreOf = (table, value) => (Object.prototype.hasOwnProperty.call(table, value) ? table[value] : null);
+
+export function suggestHouseholdStatus({ toilet_type: toilet, water_level: water, waste_disposal: waste }) {
+  if (toilet === "none") return { status: "violation", reason: "no toilet" };
+  if (waste === "dumped") return { status: "violation", reason: "waste is dumped" };
+  if (water === "none") return { status: "violation", reason: "no water level" };
+  const parts = [scoreOf(TOILET_SCORE, toilet), scoreOf(WATER_SCORE, water), scoreOf(WASTE_SCORE, waste)];
+  if (parts.includes(null)) return null;
+  const score = parts.reduce((sum, part) => sum + part, 0);
+  if (score >= 7) {
+    return toilet === "pit_latrine"
+      ? { status: "for_completion", reason: `pit latrine, score ${score} of 9` }
+      : { status: "good_standing", reason: `score ${score} of 9` };
+  }
+  if (score >= 4) return { status: "for_completion", reason: `score ${score} of 9` };
+  return { status: "violation", reason: `score ${score} of 9` };
+}
+
+export const HOUSEHOLD_PAGE_SIZES = [10, 25, 50];
 
 const emptyForm = {
   first_name: "",
@@ -260,7 +286,7 @@ const emptyForm = {
   water_level: "",
   water_source: "",
   waste_disposal: "collected",
-  status: "good_standing",
+  status: "",
   last_survey_date: new Date().toISOString().slice(0, 10),
   remarks: "",
 };
@@ -279,6 +305,7 @@ const EDITABLE_HOUSEHOLD_FIELDS = [
   "water_source",
   "water_level",
   "waste_disposal",
+  "status",
   "remarks",
   "latitude",
   "longitude",
@@ -349,6 +376,10 @@ function HouseholdRecords() {
   const [barangayFilter, setBarangayFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [search, setSearch] = useState("");
+  // Paging of the list (all rows are in the browser): a filter or search change goes back to page 1;
+  // a refresh keeps the page while it still exists (the page is clamped to the last one).
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(HOUSEHOLD_PAGE_SIZES[0]);
 
   // Modal states
   const [viewRecord, setViewRecord] = useState(null);
@@ -518,6 +549,29 @@ function HouseholdRecords() {
       .sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at));
   }, [barangayRecords, search, statusFilter]);
 
+  const lastPage = Math.max(1, Math.ceil(filteredHouseholds.length / pageSize));
+  const currentPage = Math.min(Math.max(1, page), lastPage);
+  const pagedHouseholds = filteredHouseholds.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+
+  // One barangay: what its households' status and answers say (the bars by barangay are for All).
+  const barangayBreakdown = useMemo(() => {
+    const count = (test) => barangayRecords.filter(test).length;
+    return {
+      total: barangayRecords.length,
+      status: [
+        { key: "good_standing", label: "Good Standing", tone: "green", value: count((item) => item.status === "good_standing") },
+        { key: "for_completion", label: "For Compliance", tone: "amber", value: count((item) => item.status === "for_completion") },
+        { key: "violation", label: "Needs Assistance", tone: "red", value: count((item) => item.status === "violation") },
+      ],
+      risks: [
+        { key: "no_toilet", label: "No toilet (None)", tone: "red", value: count((item) => item.toilet_type === "none") },
+        { key: "dumped_or_burned", label: "Waste dumped or burned", tone: "amber",
+          value: count((item) => item.waste_disposal === "dumped" || item.waste_disposal === "burned") },
+        { key: "level_1", label: "Level I water", tone: "amber", value: count((item) => item.water_level === "level_1") },
+      ],
+    };
+  }, [barangayRecords]);
+
   const highestRiskBarangay = useMemo(() => {
     const rowsWithRisk = riskByBarangay.filter((item) => item.atRisk > 0);
 
@@ -633,7 +687,8 @@ function HouseholdRecords() {
       water_level: record.water_level,
       water_source: record.water_source,
       waste_disposal: record.waste_disposal || "collected",
-      status: record.status || "good_standing",
+      // The stored status, as chosen (an unknown legacy value selects nothing and is kept unless changed).
+      status: record.status || "",
       last_survey_date: record.last_survey_date || "",
       remarks: record.remarks || "",
     });
@@ -703,6 +758,10 @@ function HouseholdRecords() {
     }
     if (!waterLevelOptions.some((option) => option.value === form.water_level)) {
       setFormError("Select a water level.");
+      return;
+    }
+    if (!statusFormOptions.some((option) => option.value === form.status)) {
+      setFormError("Choose the household status.");
       return;
     }
     setSaving(true);
@@ -950,10 +1009,10 @@ function HouseholdRecords() {
           <div className="household-chart-title">
             <div>
               <h3>High Risk Households {barangayFilter !== "all" ? `(Brgy. ${barangayFilter})` : "by Barangay"}</h3>
-              <p>{barangayFilter !== "all" ? `Brgy. ${barangayFilter} - Needs Assistance status` : "Across all barangays - Needs Assistance status"}</p>
+              <p>{barangayFilter !== "all" ? `Brgy. ${barangayFilter} - status and risk indicators` : "Across all barangays - Needs Assistance status"}</p>
             </div>
 
-            {highestRiskBarangay ? (
+            {barangayFilter === "all" && highestRiskBarangay ? (
               <div className="risk-badge">
                 <span>Priority Area</span>
                 <strong>Brgy. {highestRiskBarangay.barangay}</strong>
@@ -964,6 +1023,9 @@ function HouseholdRecords() {
             ) : null}
           </div>
 
+          {barangayFilter !== "all" ? (
+            <HouseholdBarangayBreakdown barangay={barangayFilter} breakdown={barangayBreakdown} />
+          ) : (
           <div className="risk-bar-list">
             {riskByBarangay.length ? (
               riskByBarangay.map((item) => (
@@ -992,6 +1054,7 @@ function HouseholdRecords() {
               <p className="household-empty-text">No barangay risk data found.</p>
             )}
           </div>
+          )}
         </section>
 
         <section className="household-chart-card">
@@ -1130,8 +1193,9 @@ function HouseholdRecords() {
       <section className="household-table-card">
         <div className="household-table-tools">
           <select
+            aria-label="Barangay filter"
             value={barangayFilter}
-            onChange={(event) => setBarangayFilter(event.target.value)}
+            onChange={(event) => { setBarangayFilter(event.target.value); setPage(1); }}
           >
             {barangayOptions.map((barangay) => (
               <option key={barangay} value={barangay}>
@@ -1148,13 +1212,14 @@ function HouseholdRecords() {
               <input
                 placeholder="Search households..."
                 value={search}
-                onChange={(event) => setSearch(event.target.value)}
+                onChange={(event) => { setSearch(event.target.value); setPage(1); }}
               />
             </div>
 
             <select
+              aria-label="Status filter"
               value={statusFilter}
-              onChange={(event) => setStatusFilter(event.target.value)}
+              onChange={(event) => { setStatusFilter(event.target.value); setPage(1); }}
             >
               {statusOptions.map((status) => (
                 <option key={status.value} value={status.value}>
@@ -1171,6 +1236,7 @@ function HouseholdRecords() {
               <tr>
                 <th>ID</th>
                 <th>Household Head</th>
+                <th>House No.</th>
                 <th>Members</th>
                 <th>Toilet Type</th>
                 <th>Water Source</th>
@@ -1181,8 +1247,8 @@ function HouseholdRecords() {
             </thead>
 
             <tbody>
-              {filteredHouseholds.length ? (
-                filteredHouseholds.map((row) => (
+              {pagedHouseholds.length ? (
+                pagedHouseholds.map((row) => (
                   <tr key={row.id}>
                     <td>{row.household_code}</td>
 
@@ -1191,6 +1257,7 @@ function HouseholdRecords() {
                       <small>{row.barangay}</small>
                     </td>
 
+                    <td>{row.house_number ? row.house_number : "—"}</td>
                     <td>{row.total_members}</td>
                     <td>{row.toilet_type_label}</td>
                     <td>
@@ -1244,7 +1311,7 @@ function HouseholdRecords() {
                 ))
               ) : (
                 <tr>
-                  <td colSpan="8" className="household-empty">
+                  <td colSpan="9" className="household-empty">
                     {householdReady ? "No household records found." : "The last successful snapshot has no matching records; current household data is unverified."}
                   </td>
                 </tr>
@@ -1253,19 +1320,16 @@ function HouseholdRecords() {
           </table>
         </div>
 
-        <div className="household-pagination">
-          <span>
-            Showing {filteredHouseholds.length} of {barangayRecords.length}
-          </span>
-
-          <div>
-            <button type="button">
-              <FiChevronLeft />
-            </button>
-            <button type="button">
-              <FiChevronRight />
-            </button>
-          </div>
+        <div className="hh-pager">
+          <ActivityPager
+            ariaLabel="Household pages"
+            page={currentPage}
+            lastPage={lastPage}
+            pageSize={pageSize}
+            count={filteredHouseholds.length}
+            onPage={setPage}
+            onPageSize={(size) => { setPageSize(size); setPage(1); }}
+          />
         </div>
       </section>
 
@@ -1552,24 +1616,16 @@ function HouseholdForm({ form, updateField, formError, barangays, record, isEdit
         />
       </div>
 
-      <div className="hh-form-group">
-        <label>Status</label>
-        <select
-          value={form.status}
-          onChange={(e) => updateField("status", e.target.value)}
-        >
-          {statusFormOptions.map((o) => (
-            <option key={o.value} value={o.value}>
-              {o.label}
-            </option>
-          ))}
-        </select>
-      </div>
+      {/* Staff choose the status (client decision 2026-12-05); the answers only suggest one. */}
+      <HouseholdChoices label="Status *" name="status" value={form.status}
+        options={statusFormOptions} onChange={updateField} toned />
+      <HouseholdStatusHint form={form} />
 
       {/* Row 8: Remarks */}
       <div className="hh-form-group hh-full">
-        <label>Remarks</label>
+        <label htmlFor="hh-remarks">Remarks</label>
         <textarea
+          id="hh-remarks"
           rows={4}
           value={form.remarks}
           onChange={(e) => updateField("remarks", e.target.value)}
@@ -1580,13 +1636,56 @@ function HouseholdForm({ form, updateField, formError, barangays, record, isEdit
   );
 }
 
-function HouseholdChoices({ label, name, value, options, onChange }) {
+function HouseholdStatusHint({ form }) {
+  const suggestion = suggestHouseholdStatus(form);
+  const label = suggestion && statusFormOptions.find((option) => option.value === suggestion.status)?.label;
+  return (
+    <p className="hh-status-hint hh-full" aria-live="polite">
+      {suggestion
+        ? `Suggested from answers: ${label} (${suggestion.reason})`
+        : "Answer the toilet, water level and waste disposal questions to see a suggested status."}
+    </p>
+  );
+}
+
+function HouseholdBarangayBreakdown({ barangay, breakdown }) {
+  if (!breakdown.total) {
+    return <p className="household-empty-text">No households recorded in Brgy. {barangay} yet.</p>;
+  }
+  const rows = (items) => items.map((item) => (
+    <div className={`hh-breakdown-row ${item.tone}`} key={item.key}>
+      <div className="hh-breakdown-line">
+        <span>{item.label}</span>
+        <strong data-count={item.key}>{item.value}</strong>
+      </div>
+      <div className="risk-track">
+        <b style={{ width: item.value ? `${Math.max(4, Math.round((item.value / breakdown.total) * 100))}%` : "0%" }} />
+      </div>
+    </div>
+  ));
+  return (
+    <div className="hh-breakdown">
+      <div className="hh-breakdown-group">
+        <h4>Status breakdown</h4>
+        {rows(breakdown.status)}
+      </div>
+      <div className="hh-breakdown-group">
+        <h4>Risk indicators</h4>
+        {rows(breakdown.risks)}
+      </div>
+      <small className="hh-breakdown-note">Out of {breakdown.total} households in Brgy. {barangay}.</small>
+    </div>
+  );
+}
+
+function HouseholdChoices({ label, name, value, options, onChange, toned = false }) {
   return (
     <fieldset className="hh-choice-group" role="radiogroup" aria-label={label}>
       <legend>{label}</legend>
       <div className="hh-choice-options">
         {options.map((option) => (
-          <label key={option.value} className={`hh-choice-card${value === option.value ? " is-selected" : ""}`}>
+          <label key={option.value}
+            className={`hh-choice-card${value === option.value ? " is-selected" : ""}${toned && value === option.value ? ` ${option.tone}` : ""}`}>
             <input type="radio" name={name} value={option.value} checked={value === option.value}
               onChange={() => onChange(name, option.value)} />
             <span>{option.label}</span>

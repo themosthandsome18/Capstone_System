@@ -1,0 +1,135 @@
+/* Household fixes (2026-12-05): paging, the one-barangay breakdown and the chosen status. */
+
+/* Paging: the Activity Logs pager inside the household table card (its own styles; the old
+   fixed-height .household-pagination row is no longer used). */
+.hh-pager .activity-pager {
+  margin-top: 0;
+  padding: 12px 4px;
+}
+
+/* One barangay: status breakdown and risk indicators side by side (green / amber / red as elsewhere),
+   compact enough for the fixed-height chart card. */
+.hh-breakdown {
+  margin-top: 14px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 20px;
+}
+
+.hh-breakdown-group {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+}
+
+.hh-breakdown h4 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: #374151;
+}
+
+.hh-breakdown-row {
+  display: grid;
+  gap: 4px;
+}
+
+.hh-breakdown-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  color: #4b5563;
+}
+
+.hh-breakdown-line strong {
+  font-size: 13.5px;
+  color: #111;
+}
+
+.hh-breakdown-row .risk-track {
+  height: 12px;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.hh-breakdown-row.green .risk-track b { background: #16a34a; }
+.hh-breakdown-row.amber .risk-track b { background: #f59e0b; }
+.hh-breakdown-row.red .risk-track b { background: #ef2222; }
+
+.hh-breakdown-note {
+  grid-column: 1 / -1;
+  margin-top: 6px;
+  color: #6b7280;
+  font-size: 12px;
+}
+
+/* The status the staff choose: coloured when selected. */
+.hh-form-grid .hh-choice-card.is-selected.green {
+  border-color: #15803d;
+  background: #f0fdf4;
+  color: #14532d;
+}
+
+.hh-form-grid .hh-choice-card.is-selected.amber {
+  border-color: #b45309;
+  background: #fffbeb;
+  color: #78350f;
+}
+
+.hh-form-grid .hh-choice-card.is-selected.red {
+  border-color: #b91c1c;
+  background: #fef2f2;
+  color: #7f1d1d;
+}
+
+.hh-form-grid .hh-choice-card.is-selected.amber input[type="radio"] { accent-color: #b45309; }
+.hh-form-grid .hh-choice-card.is-selected.red input[type="radio"] { accent-color: #b91c1c; }
+
+.hh-form-grid .hh-status-hint {
+  grid-column: 1 / -1;
+  margin: -4px 0 0;
+  color: #4b5563;
+  font-size: 12.5px;
+}
+
+@media (max-width: 520px) {
+  .hh-breakdown {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Phones: the same narrow layout Establishment Records has (sidebar above, page full width), so the
+   household list, its pager and the charts fit the screen; the table itself scrolls sideways. */
+@media (max-width: 760px) {
+  .sanitation-layout:has(.household-page) { flex-direction: column; }
+  .sanitation-layout:has(.household-page) > .sanitation-sidebar {
+    position: static;
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    height: auto;
+    max-height: 240px;
+  }
+  .sanitation-main:has(.household-page) {
+    margin-left: 0;
+    width: 100%;
+    min-width: 0;
+  }
+  .sanitation-main:has(.household-page) .sanitation-topbar {
+    height: auto;
+    min-height: 70px;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 14px;
+  }
+  .sanitation-main:has(.household-page) .topbar-title { flex-basis: 100%; }
+  .sanitation-main:has(.household-page) .sanitation-top-actions { width: 100%; min-width: 0; gap: 12px; }
+  .sanitation-main:has(.household-page) .admin { flex: 1; min-width: 0; }
+  .sanitation-content:has(.household-page) { min-width: 0; }
+  .household-page { min-width: 0; padding: 14px; }
+  .household-page .household-table-card { min-width: 0; padding: 12px; }
+  .household-page .household-table-tools select { width: 100%; min-width: 0; }
+  .household-page .household-right-tools { flex-wrap: wrap; }
+  .household-page .activity-pager { flex-wrap: wrap; justify-content: center; }
+}

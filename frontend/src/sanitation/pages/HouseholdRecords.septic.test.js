@@ -79,6 +79,7 @@ function openNewRecord() {
   });
   choose("Water Source *", "Other");
   choose("Water Level *", "level_2");
+  choose("Status *", "good_standing"); // status is now required (staff choose it)
 }
 
 test("new applicable records show the exact septic choices and require one", () => {

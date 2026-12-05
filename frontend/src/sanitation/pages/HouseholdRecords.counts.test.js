@@ -31,6 +31,7 @@ function open(mode, record = stored) {
     fireEvent.change(screen.getByLabelText("Barangay *"), { target: { value: "Abo-abo" } });
     fireEvent.click(screen.getByRole("radio", { name: "Other", exact: true }));
     fireEvent.click(screen.getByRole("radio", { name: "Level 2", exact: true }));
+    fireEvent.click(screen.getByRole("radio", { name: "Good Standing", exact: true })); // status is now required (staff choose it)
   }
 }
 const change = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } });

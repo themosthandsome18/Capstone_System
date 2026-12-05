@@ -1,6 +1,6 @@
 import React from "react";
 import "@testing-library/jest-dom";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import HouseholdRecords, { buildHouseholdEditPayload, printHouseholdProfile } from "./HouseholdRecords";
 const mockUpdate = jest.fn();
 const mockCreate = jest.fn();
@@ -33,6 +33,7 @@ test("creation sends separate text fields and barangay without a fabricated comb
  change("House Number", "01-b"); change("Barangay *", "Abo-abo");
  fireEvent.click(screen.getByRole("radio", { name: "Other", exact: true }));
  fireEvent.click(screen.getByRole("radio", { name: "Level 2", exact: true }));
+ fireEvent.click(screen.getByRole("radio", { name: "Good Standing", exact: true })); // status is now required (staff choose it)
  fireEvent.click(screen.getByRole("button", { name: "Save Household" }));
  await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
  expect(mockCreate.mock.calls[0][0]).toEqual(expect.objectContaining({ house_number: "01-b", barangay: "Abo-abo", address: "" }));
@@ -40,7 +41,8 @@ test("creation sends separate text fields and barangay without a fabricated comb
 });
 test("details display all address information", () => {
  render(<HouseholdRecords />); fireEvent.click(screen.getByTitle("View Household Details"));
- for (const value of ["House Number", "01-A", "Sitio", "lower sitio"]) expect(screen.getByText(value)).toBeInTheDocument();
+ // In the details view (the list now also shows the house number in its House No. column).
+ for (const value of ["House Number", "01-A", "Sitio", "lower sitio"]) expect(within(document.querySelector(".hh-modal")).getByText(value)).toBeInTheDocument();
  expect(screen.getByText(stored.address, { normalizer: (text) => text })).toBeInTheDocument();
 });
 test.each([["House Number", "house_number", "B-9"],
