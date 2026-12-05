@@ -2218,6 +2218,9 @@ class SanitationInspectionRecord {
     nextDueDate = json['next_due_date'] as String? ?? '';
     inspectorName = json['inspector_name'] as String? ?? '';
     findings = _inspectionString(json['findings']); remarks = _inspectionString(json['remarks']);
+    // Display only: a missing or unusable value is no photo, never a broken record.
+    final photo = json['photo_documentation'];
+    photoDocumentation = photo is String ? photo.trim() : '';
     final rowIds = <int>{};
     checklistItems = List.unmodifiable((json['checklist_items'] as List).map((raw) {
       if (raw is! Map || raw['is_complied'] is! bool) throw const FormatException('Invalid saved observation.');
@@ -2231,6 +2234,7 @@ class SanitationInspectionRecord {
   late final bool isDraft, baseInspectionKnownEmpty;
   late final int? baseInspectionId;
   late final String status, inspectionDate, createdAt, nextDueDate, inspectorName, findings, remarks;
+  late final String photoDocumentation;
   late final String? finalizedAt;
   late final Map<String, dynamic>? expectedRequirementCatalogue;
   late final List<InspectionChecklistDraft> checklistItems;

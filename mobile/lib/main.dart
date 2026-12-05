@@ -49,6 +49,7 @@ part 'services/my_visits_store.dart';
 part 'widgets/widgets.dart';
 part 'widgets/household_front_photo.dart';
 part 'widgets/household_map_card.dart';
+part 'widgets/inspection_photo.dart';
 part 'widgets/tourism_loading_screen.dart';
 part 'screens/common_screens.dart';
 part 'screens/tourism_screens.dart';

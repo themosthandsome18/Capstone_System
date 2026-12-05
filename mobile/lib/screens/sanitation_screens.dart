@@ -6462,6 +6462,7 @@ class _SanitationInspectionPageState extends State<SanitationInspectionPage> {
           enabled:!_submitting&&!_identityInvalid,readOnly:_readOnly||_submitting||_identityInvalid,
           onChanged:(value)=>setState((){_remarks.text=value;_dirty=true;})),
       ]))),
+      if(_draft!=null && _draft!.photoDocumentation.isNotEmpty)InspectionPhotoSection(stored:_draft!.photoDocumentation),
       if(_formError!=null)...[SelectableText(_formError!,key:const ValueKey('inspection-feedback')),
         TextButton(onPressed:()async{await Clipboard.setData(ClipboardData(text:[_findings.text,_remarks.text,..._checks.map((r)=>'${r.requirementName}: ${r.notes}')].join('\n')));},child:const Text('Copy unsaved notes'))],
       if(!_readOnly)...[
