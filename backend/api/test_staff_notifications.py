@@ -84,8 +84,8 @@ class Fixture:
     def notices(self, related_model, **extra):
         return Notification.objects.filter(module='sanitation', related_model=related_model, **extra)
 
-    def assert_management_except(self, queryset, *actors):
-        self.assertEqual(self.names(queryset), sorted(MANAGEMENT - set(actors)))
+    def assert_management_except(self, queryset, *actors, plus=()):
+        self.assertEqual(self.names(queryset), sorted((MANAGEMENT | set(plus)) - set(actors)))
 
     def assert_private(self, queryset, *secrets):
         for notice in queryset:
@@ -128,7 +128,7 @@ class StaffNotificationTests(Fixture, TestCase):
         self.assertEqual(response.status_code, 201, response.content)
         complaint = SanitaryComplaint.objects.get()
         notices = self.notices('SanitaryComplaint', related_object_id=str(complaint.pk))
-        self.assert_management_except(notices)
+        self.assert_management_except(notices, plus=FIELD_TYPES)  # field accounts too (owner decision)
         notice = notices.first()
         self.assertEqual((notice.notification_type, notice.title), ('system', 'New community report'))
         for part in (complaint.complaint_id, 'Contaminated Water Source', 'Daungan', 'High'):
@@ -137,7 +137,7 @@ class StaffNotificationTests(Fixture, TestCase):
         replay = self.report(client_submission_id='syn-ntf-replay-1')
         self.assertEqual(replay.status_code, 200, replay.content)
         self.assertEqual(SanitaryComplaint.objects.count(), 1)
-        self.assertEqual(self.notices('SanitaryComplaint').count(), len(MANAGEMENT))
+        self.assertEqual(self.notices('SanitaryComplaint').count(), len(MANAGEMENT) + len(FIELD_TYPES))
 
     def test_staff_web_report_does_not_notify_its_author(self):
         response = self.client_for('office').post('/api/sanitation/complaints/', {
@@ -146,7 +146,7 @@ class StaffNotificationTests(Fixture, TestCase):
             'reported_date': self.today.isoformat(), 'priority': 'medium', 'status': 'pending'}, format='json')
         self.assertEqual(response.status_code, 201, response.content)
         notices = self.notices('SanitaryComplaint')
-        self.assert_management_except(notices, 'office')
+        self.assert_management_except(notices, 'office', plus=FIELD_TYPES)
         self.assert_private(notices, *REPORTER.values())
 
     def test_complaint_status_change_is_off(self):
@@ -212,8 +212,9 @@ class StaffNotificationTests(Fixture, TestCase):
             'business_type': self.kind.pk, 'address': 'Synthetic', 'barangay': 'Daungan'}, format='json')
         self.assertEqual(response.status_code, 201, response.content)
         notices = self.notices('SanitaryEstablishment', related_object_id=str(response.json()['id']))
-        # admin2, superuser, head, office; never the actor, field types, unclassified, tourism or inactive.
-        self.assert_management_except(notices, 'admin')
+        # admin2, superuser, head, office and the Establishment Inspector (owner decision); never the actor,
+        # the other field types, unclassified, tourism or inactive.
+        self.assert_management_except(notices, 'admin', plus=('establishment_inspector',))
         notice = notices.first()
         self.assertEqual((notice.notification_type, notice.title), ('system', 'New establishment'))
         self.assertIn('Synthetic New Cafe', notice.message)
@@ -388,8 +389,9 @@ class StaffNotificationTests(Fixture, TestCase):
         self.assertEqual((body['unread_count'], body['module_unread_count'], len(body['results'])), (2, 2, 1))
         self.assertLessEqual(len(queries), 4)
         self.assertEqual(office.get('/api/notifications/?module=tourism').status_code, 403)
+        # A field account sees only its own row: the community report (owner decision), not the household digest.
         field = self.client_for('household_surveyor').get('/api/notifications/?module=sanitation').json()
-        self.assertEqual((field['unread_count'], field['results']), (0, []))
+        self.assertEqual((field['unread_count'], [item['title'] for item in field['results']]), (1, ['New community report']))
         self.assertEqual(self.client_for().get('/api/notifications/?module=sanitation').status_code, 401)
         # Each person marks only their own.
         self.assertEqual(office.post('/api/notifications/mark-all-read/?module=sanitation').json()['count'], 2)
@@ -505,7 +507,7 @@ class StaffNotificationHTTPTests(Fixture, LiveServerTestCase):
             'address': 'Synthetic', 'barangay': 'Daungan'}, user='office')
         self.assertEqual(status_code, 201, body)
         self.assert_management_except(self.notices('SanitaryEstablishment', related_object_id=str(body['id'])),
-                                      'office')
+                                      'office', plus=('establishment_inspector',))
 
         household = {'household_head': 'Head Secretname', 'barangay': 'Daungan', 'toilet_type': 'water_sealed',
                      'water_level': 'level_3', 'waste_disposal': 'collected'}
@@ -522,13 +524,15 @@ class StaffNotificationHTTPTests(Fixture, LiveServerTestCase):
         self.assertEqual(self.http('POST', '/api/mobile/sanitation/reports/', report)[0], 201)
         self.assertEqual(self.http('POST', '/api/mobile/sanitation/reports/', report)[0], 200)
         reports = self.notices('SanitaryComplaint')
-        self.assert_management_except(reports)
+        self.assert_management_except(reports, plus=FIELD_TYPES)
         self.assert_private(reports, *REPORTER.values())
 
         status_code, body = self.http('GET', '/api/notifications/?module=sanitation&limit=1', user='head')
         self.assertEqual((status_code, body['module_unread_count'], len(body['results'])), (200, 3, 1))
-        self.assertEqual(self.http('GET', '/api/notifications/?module=sanitation', user='establishment_inspector')[1]
-                         ['unread_count'], 0)
+        # The Establishment Inspector has its own two (the new establishment and the community report; owner
+        # decision), never the household digest.
+        status_code, body = self.http('GET', '/api/notifications/?module=sanitation', user='establishment_inspector')
+        self.assertEqual(sorted(item['title'] for item in body['results']), ['New community report', 'New establishment'])
 
 
 @skipUnless(connection.vendor == 'postgresql', 'needs real locks (owned PostgreSQL runner)')

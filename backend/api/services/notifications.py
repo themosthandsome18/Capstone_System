@@ -22,8 +22,10 @@ from ..models import (
     NOTIFICATION_TYPE_VIOLATION_ALERT,
     COMPLAINT_PRIORITY_HIGH,
     SANITARY_STATUS_CHOICES,
+    SANITATION_ACCOUNT_ESTABLISHMENT_INSPECTOR,
     SANITATION_ACCOUNT_OFFICE,
     SANITATION_ACCOUNT_TYPE_CHOICES,
+    SANITATION_FIELD_ACCOUNT_TYPES,
     HouseholdSanitationRecord,
     Notification,
     ROLE_ADMIN,
@@ -177,8 +179,8 @@ def notify_safely(make_notices, subject, **extra):
 # save. No migration: the events reuse notification_type "system" and are told apart by related_model / related_object_id and the title.
 #
 # Who: "Sanitation management" = admin (role admin or superuser), the Sanitation head and Office accounts (staff_access admin/head/manager).
-# Staff-account events go to admin + head only. Field and unclassified accounts, Tourism and inactive accounts are never told; neither is the
-# actor. What: IDs, category, barangay, priority, a business name or an account label; NEVER a reporter's name, contact, description or photos,
+# Community reports also go to every field account and new establishments to Establishment Inspectors; staff-account events go to admin +
+# head only. Unclassified accounts, Tourism and inactive accounts are never told; neither is the actor. What: IDs, category, barangay, priority, a business name or an account label; NEVER a reporter's name, contact, description or photos,
 # a household head's name, inspection findings or an archive reason.
 # ---------------------------------------------------------------------------------------------------------------------------------------------------
 
@@ -194,6 +196,23 @@ def sanitation_management():
         Q(is_superuser=True)
         | Q(profile__role=ROLE_ADMIN)
         | Q(profile__role=ROLE_SANITATION, profile__sanitation_account_type=SANITATION_ACCOUNT_OFFICE)
+    )
+
+
+def sanitation_management_and_field():
+    """Management plus every active field account (Barangay Sanidad, Establishment Inspector,
+    Household Surveyor). Never an unclassified sanitation account."""
+    return User.objects.filter(is_active=True).filter(
+        Q(pk__in=sanitation_management().values("pk"))
+        | Q(profile__role=ROLE_SANITATION, profile__sanitation_account_type__in=SANITATION_FIELD_ACCOUNT_TYPES)
+    )
+
+
+def sanitation_management_and_establishment_inspectors():
+    """Management plus every active Establishment Inspector."""
+    return User.objects.filter(is_active=True).filter(
+        Q(pk__in=sanitation_management().values("pk"))
+        | Q(profile__role=ROLE_SANITATION, profile__sanitation_account_type=SANITATION_ACCOUNT_ESTABLISHMENT_INSPECTOR)
     )
 
 
@@ -323,12 +342,16 @@ def _head_changed(user, made=True):
 
 MANAGEMENT = sanitation_management
 ACCOUNT_ADMINS = sanitation_account_admins
+# Owner decision before the defense: field accounts are told about new community reports (all field
+# types) and new establishments (Establishment Inspectors). Every other event stays management only.
+MANAGEMENT_AND_FIELD = sanitation_management_and_field
+MANAGEMENT_AND_INSPECTORS = sanitation_management_and_establishment_inspectors
 
 # event: (who is told, what the notice says). "household_created" is grouped (see notify_household_created).
 EVENT_POLICY = {
-    "community_report_submitted": (MANAGEMENT, _community_report),
+    "community_report_submitted": (MANAGEMENT_AND_FIELD, _community_report),
     "household_created": (MANAGEMENT, None),
-    "establishment_created": (MANAGEMENT, _establishment_created),
+    "establishment_created": (MANAGEMENT_AND_INSPECTORS, _establishment_created),
     "establishment_archived": (MANAGEMENT, _establishment_archived),
     "establishment_restored": (MANAGEMENT, _establishment_restored),
     "inspection_finalized": (MANAGEMENT, _inspection_finalized),
