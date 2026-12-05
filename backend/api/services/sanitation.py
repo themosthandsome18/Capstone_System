@@ -54,7 +54,9 @@ from ..models import (
 )
 from ..seeders import ensure_initial_sanitation_data
 from .requirements import current_requirement_catalogue, match_rows_to_catalogue
-from .inspection_rules import current_inspection, finalized_inspections_newest_first, lock_requirement_catalogue
+from .inspection_rules import (
+    current_inspection, finalized_inspections_newest_first, lock_requirement_catalogue, may_pass_on_notes,
+)
 from ..serializers import (
     SanitaryComplaintSerializer,
     SanitaryEstablishmentSerializer,
@@ -137,16 +139,18 @@ def with_establishment_rollups(queryset):
     )
 
 
-def build_requirement_state(establishment, include_notes=False):
+def build_requirement_state(establishment, include_notes=False, staff_prefill=False):
     """Today's catalogue, ticked from the current inspection. Read-only.
 
-    Carries no notes unless ``include_notes`` (only the Establishment Portal asks):
-    then each item also has ``note``, the exact text of the matched row's note, or
-    None when the item was not observed or the note is empty."""
+    Carries no notes unless asked: ``include_notes`` (the Establishment Portal, which applies
+    its own cutoff) or ``staff_prefill`` (the staff requirement state, only the notes a new
+    inspection would carry). Each item then also has ``note``, the exact text of the matched
+    row's note, or None when the item was not observed, the note is empty or may not travel."""
     base = current_inspection(establishment)
+    read_notes = include_notes or (staff_prefill and may_pass_on_notes(base))
     base_rows = []
     if base is not None:
-        columns = ("requirement_name", "is_complied", "notes") if include_notes else ("requirement_name", "is_complied")
+        columns = ("requirement_name", "is_complied", "notes") if read_notes else ("requirement_name", "is_complied")
         base_rows = list(base.checklist_items.order_by("id").values_list(*columns))
 
     catalogue = list(current_requirement_catalogue(establishment))
@@ -161,8 +165,8 @@ def build_requirement_state(establishment, include_notes=False):
             "from_base": row is not None,
             "is_complied": row[1] if row else False,
         }
-        if include_notes:
-            item["note"] = row[2] if row and row[2] != "" else None
+        if include_notes or staff_prefill:
+            item["note"] = row[2] if read_notes and row and row[2] != "" else None
         requirements.append(item)
 
     return {

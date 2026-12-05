@@ -968,7 +968,9 @@ function InspectionFormModal({
         throw new Error("The requirement-state response is incomplete. Reload against the updated backend.");
       }
       setRequirementState(state);
-      setChecks(state.requirements.map(row => ({ requirement_name: row.name, is_complied: row.is_complied, notes: "" })));
+      // `note` is the previous inspection's requirement note, when it may be carried forward.
+      setChecks(state.requirements.map(row => ({ requirement_name: row.name, is_complied: row.is_complied,
+        notes: typeof row.note === "string" ? row.note : "" })));
     }).catch(error => { if (active) setLoadError(error.message || "Unable to load requirements."); })
       .finally(() => { if (active) setLoadingRequirements(false); });
     return () => { active = false; };
@@ -1046,7 +1048,8 @@ function InspectionFormModal({
       if (!saved) {
         // Capture the server catalogue before finalization. Never create a second
         // inspection if the second request fails: retain the returned draft IDs.
-        saved = await createInspection({ ...payload, is_draft: true }, { refresh: isDraft });
+        // The notes were shown in this form, so a blank one was removed: the server must not refill it.
+        saved = await createInspection({ ...payload, is_draft: true, notes_prefilled: true }, { refresh: isDraft });
         reloadOwed = !isDraft;
         setDraft(saved);
         setChecks(saved.checklist_items);

@@ -194,12 +194,57 @@ describe("compact inspection observations", () => {
     expect(mockCtx.updateInspection).not.toHaveBeenCalled();
   });
 });
-test("new form loads authoritative ticks, without importing old notes or manual status", async () => {
+const carried = "  Carried note\n second line  ";
+const stateWithNote = { ...state, requirements: [{ ...state.requirements[0], note: carried }] };
+const noteToggle = (modal, action) =>
+  within(modal).getByRole("button", { name: new RegExp(`${action} note for Recorded requirement`) });
+const noteBox = modal => within(modal).getByRole("textbox", { name: /Note Recorded requirement/ });
+
+test("new form loads authoritative ticks and the carried requirement notes, without manual status", async () => {
+  fetchSanitationRequirementState.mockResolvedValue(stateWithNote);
   const modal = await open();
   await waitFor(() => expect(fetchSanitationRequirementState).toHaveBeenCalledWith(1));
   expect(within(modal).getByRole("checkbox")).toBeChecked();
   expect(within(modal).queryByText("Status After Inspection")).toBeNull();
+  expect(within(modal).getByText("Has note")).toBeVisible();
+  fireEvent.click(noteToggle(modal, "Edit"));
+  expect(noteBox(modal)).toHaveValue(carried);
   expect(mockCtx.createInspection).not.toHaveBeenCalled();
+});
+test.each([[undefined], [null]])("a requirement state note of %p leaves the new note empty", async note => {
+  fetchSanitationRequirementState.mockResolvedValue({ ...state, requirements: [{ ...state.requirements[0], note }] });
+  const modal = await open();
+  expect(within(modal).queryByText("Has note")).toBeNull();
+  fireEvent.click(noteToggle(modal, "Add"));
+  expect(noteBox(modal)).toHaveValue("");
+});
+test("an untouched carried note is sent on create and finalization, flagged on create only", async () => {
+  fetchSanitationRequirementState.mockResolvedValue(stateWithNote);
+  await open(); fireEvent.click(screen.getByText("Submit Inspection"));
+  await waitFor(() => expect(mockCtx.updateInspection).toHaveBeenCalledTimes(1));
+  const [created] = mockCtx.createInspection.mock.calls[0];
+  const [, updated] = mockCtx.updateInspection.mock.calls[0];
+  expect(created.notes_prefilled).toBe(true);
+  expect(created.checklist_items[0].notes).toBe(carried);
+  expect(updated.checklist_items[0].notes).toBe(carried);
+  expect(updated).not.toHaveProperty("notes_prefilled");
+});
+test("removing a carried note and saving sends a blank flagged as prefilled", async () => {
+  fetchSanitationRequirementState.mockResolvedValue(stateWithNote);
+  const modal = await open();
+  fireEvent.click(noteToggle(modal, "Edit"));
+  fireEvent.change(noteBox(modal), { target: { value: "" } });
+  fireEvent.click(screen.getByText("Save Draft"));
+  await waitFor(() => expect(mockCtx.createInspection).toHaveBeenCalledTimes(1));
+  const [created] = mockCtx.createInspection.mock.calls[0];
+  expect(created.notes_prefilled).toBe(true);
+  expect(created.checklist_items).toEqual([{ requirement_name: "Recorded requirement", is_complied: true, notes: "" }]);
+});
+test("saving a resumed draft never sends the create-only flag", async () => {
+  mockCtx.inspections = [draft]; await open();
+  fireEvent.click(screen.getByText("Save Draft"));
+  await waitFor(() => expect(mockCtx.updateInspection).toHaveBeenCalledTimes(1));
+  expect(mockCtx.updateInspection.mock.calls[0][1]).not.toHaveProperty("notes_prefilled");
 });
 test("new draft explicitly captures the base and sends no manual result", async () => {
   await open(); fireEvent.click(screen.getByText("Save Draft"));

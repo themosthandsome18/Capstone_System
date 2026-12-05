@@ -12,6 +12,7 @@ from .services.requirements import (
     match_rows_to_catalogue,
 )
 from .services.inspection_rules import (
+    carry_requirement_notes,
     catalogue_snapshot,
     check_against_current,
     current_inspection,
@@ -1265,6 +1266,9 @@ class SanitaryInspectionCreateSerializer(serializers.ModelSerializer):
         min_value=1,
         write_only=True,
     )
+    # Create only. True: the client showed the previous requirement notes, so a blank note was
+    # removed on purpose. Absent or false (older apps): a blank note is carried forward.
+    notes_prefilled = serializers.BooleanField(required=False, write_only=True)
 
     class Meta:
         model = SanitaryInspection
@@ -1280,6 +1284,7 @@ class SanitaryInspectionCreateSerializer(serializers.ModelSerializer):
             "photo_documentation",
             "is_draft",
             "checklist_items",
+            "notes_prefilled",
             "base_inspection_id",
             "base_inspection_known_empty",
             "expected_requirement_catalogue",
@@ -1454,6 +1459,9 @@ class SanitaryInspectionCreateSerializer(serializers.ModelSerializer):
 
     def create(self, validated_data):
         checklist_items = validated_data.pop("checklist_items", [])
+        if not validated_data.pop("notes_prefilled", False):
+            # Read before the new row exists, under the establishment lock.
+            carry_requirement_notes(current_inspection(validated_data["establishment"]), checklist_items)
         if not validated_data.get("is_draft", False):
             validated_data["finalized_at"] = timezone.now()
         if self._store_base:
@@ -1475,6 +1483,7 @@ class SanitaryInspectionCreateSerializer(serializers.ModelSerializer):
 
     def update(self, instance, validated_data):
         checklist_items = validated_data.pop("checklist_items", None)
+        validated_data.pop("notes_prefilled", None)  # An update never carries notes.
         if instance.is_draft and not validated_data.get("is_draft", True):
             validated_data["finalized_at"] = timezone.now()
 

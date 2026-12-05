@@ -19,7 +19,7 @@ from api.models import (
 T0 = datetime(2026, 3, 10, 2, 0, tzinfo=dt_timezone.utc)
 RESPONSE_KEYS = {"establishment_id", "base_inspection_id", "base_inspection_date",
                  "zero_requirements", "requirements"}
-ITEM_KEYS = {"requirement_id", "name", "is_complied", "from_base"}
+ITEM_KEYS = {"requirement_id", "name", "is_complied", "from_base", "note"}
 
 
 def state_url(establishment_id):
@@ -81,7 +81,7 @@ class RequirementStateTests(Fixture, TestCase):
             "base_inspection_date": None, "zero_requirements": False,
             "requirements": [
                 {"requirement_id": row.pk, "name": row.requirement_name,
-                 "is_complied": False, "from_base": False}
+                 "is_complied": False, "from_base": False, "note": None}
                 for row in (self.c, self.a, self.b)],
         })
 
@@ -208,13 +208,20 @@ class RequirementStateTests(Fixture, TestCase):
     def test_nothing_private_is_returned_or_carried_over(self):
         base = self.inspection(
             [], inspector_name="SECRET-INSPECTOR", findings="SECRET-FINDINGS", remarks="SECRET-REMARKS",
-            photo_documentation="SECRET-PHOTO")
+            photo_documentation="SECRET-PHOTO", finalized_at=timezone.now())
         base.checklist_items.create(requirement_name="Alpha", is_complied=True, notes="SECRET-NOTE")
-        state = self.state()
+        # No portal-notes cutoff configured: the requirement note stays private too.
+        with self.settings(PORTAL_REQUIREMENT_NOTES_FROM=""):
+            state = self.state()
         self.assertEqual(set(state), RESPONSE_KEYS)
         for row in state["requirements"]:
             self.assertEqual(set(row), ITEM_KEYS)
         self.assertNotIn("SECRET-", str(state))
+        # A source finalized at or after the cutoff passes on its requirement note, and only that.
+        with self.settings(PORTAL_REQUIREMENT_NOTES_FROM="2000-01-01T00:00:00+08:00"):
+            state = self.state()
+        self.assertEqual([row["note"] for row in state["requirements"]], [None, "SECRET-NOTE", None])
+        self.assertEqual(str(state).count("SECRET-"), 1)
 
     def test_the_returned_list_can_be_submitted_and_becomes_the_next_state(self):
         items = [{"requirement_name": row["name"], "is_complied": row["name"] != "Bravo"}

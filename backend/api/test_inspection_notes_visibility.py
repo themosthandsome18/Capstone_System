@@ -51,14 +51,15 @@ class NotesHTTP(Fixture):
         with response:
             return response.status, json.loads(response.read())
 
-    def body(self, notes=(NOTE_A, NOTE_B), ticks=(True, False), findings=FINDINGS, remarks=REMARKS):
+    def body(self, notes=(NOTE_A, NOTE_B), ticks=(True, False), findings=FINDINGS, remarks=REMARKS, **extra):
         current = (SanitaryInspection.objects.filter(establishment=self.record, is_draft=False)
                    .order_by('-inspection_date', '-id').first())
         return {'establishment': self.record.pk, 'inspection_date': self.today.isoformat(),
                 'base_inspection_id': current.pk if current else None, 'is_draft': True,
                 'findings': findings, 'remarks': remarks,
                 'checklist_items': [{'requirement_name': name, 'is_complied': tick, 'notes': note}
-                                    for name, tick, note in zip(['Requirement A', 'Requirement B'], ticks, notes)]}
+                                    for name, tick, note in zip(['Requirement A', 'Requirement B'], ticks, notes)],
+                **extra}
 
     def draft_then_finalize(self, create_path, **kwargs):
         """Create a draft at ``create_path`` (web or mobile) and finalize it as both clients do."""
@@ -142,7 +143,8 @@ class InspectionNotesHTTPTests(NotesHTTP, LiveServerTestCase):
         self.assertEqual(status_code, 201)
         self.assertEqual([item['note'] for item in self.portal()['requirements']], ['First visit A', 'First visit B'])
         SanitaryInspection.objects.filter(is_draft=True).delete()
-        self.draft_then_finalize(WEB, notes=('', 'Second visit B'))
+        # The blank note is a deliberate removal: the client had shown the previous note.
+        self.draft_then_finalize(WEB, notes=('', 'Second visit B'), notes_prefilled=True)
         self.assertEqual([item['note'] for item in self.portal()['requirements']], [None, 'Second visit B'])
 
     def test_portal_note_is_null_for_requirements_not_from_the_inspection(self):

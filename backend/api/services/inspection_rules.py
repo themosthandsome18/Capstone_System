@@ -13,6 +13,7 @@ from rest_framework.exceptions import APIException
 
 from ..models import SanitaryInspection, SanitaryRequirement
 from .requirements import match_rows_to_catalogue
+from .tracking_codes import portal_requirement_notes_from
 
 MANILA = ZoneInfo("Asia/Manila")
 
@@ -71,6 +72,28 @@ def current_inspection(establishment):
     return finalized_inspections_newest_first(
         SanitaryInspection.objects.filter(establishment=establishment)
     ).first()
+
+
+def may_pass_on_notes(source):
+    """Whether `source`'s requirement notes may pre-fill a newer inspection. Only notes already
+    allowed on the portal travel (PORTAL_REQUIREMENT_NOTES_FROM): older ones stay private, and an
+    unset or invalid setting passes on nothing."""
+    if source is None or source.finalized_at is None:
+        return False
+    notes_from = portal_requirement_notes_from()
+    return notes_from is not None and source.finalized_at >= notes_from
+
+
+def carry_requirement_notes(source, items):
+    """On a new inspection only: give each checklist item without a note the note of the matching
+    row of `source` (the current finalized inspection). Notes only; nothing else is copied."""
+    if not may_pass_on_notes(source):
+        return
+    rows = source.checklist_items.order_by("id").values_list("requirement_name", "notes")
+    matches = match_rows_to_catalogue([item["requirement_name"] for item in items], rows).matches
+    for item, row in zip(items, matches):
+        if row and row[1] and not item.get("notes"):
+            item["notes"] = row[1]
 
 
 def today_in_manila():

@@ -257,7 +257,7 @@ def sanitation_establishment_unarchive(request, establishment_id):
 def sanitation_establishment_requirement_state(request, establishment_id):
     # Pre-fill for web and mobile. Read-only: no seeding and no activity entry.
     establishment = get_object_or_404(SanitaryEstablishment, pk=establishment_id)
-    return Response(build_requirement_state(establishment))
+    return Response(build_requirement_state(establishment, staff_prefill=True))
 
 
 @api_view(["POST"])
