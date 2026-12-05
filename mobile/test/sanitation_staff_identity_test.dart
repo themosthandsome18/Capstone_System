@@ -43,6 +43,10 @@ Future<void> withIdentity(
   addTearDown(tester.view.resetDevicePixelRatio);
   final requests = <http.Request>[];
   final client = MockClient((request) async {
+    // The staff shell now also polls its own notifications (N3); those requests are not part of what this test checks.
+    if (request.url.path == '/api/notifications/') {
+      return http.Response(jsonEncode({'unread_count': 0, 'module_unread_count': 0, 'results': []}), 200);
+    }
     requests.add(request);
     return http.Response(jsonEncode({'user': user}), status);
   });
@@ -157,7 +161,8 @@ void main() {
     await withIdentity(tester, inspector, (_) async {
       await tester.tap(find.byIcon(Icons.notifications_outlined));
       await tester.pumpAndSettle();
-      expect(find.byType(NotificationPage), findsOneWidget);
+      // N3: the bell opens the staff notifications page (the account's own notices + advisories).
+      expect(find.byType(SanitationStaffNotificationsPage), findsOneWidget);
     });
   });
 

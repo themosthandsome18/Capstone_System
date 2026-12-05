@@ -149,9 +149,9 @@ void main() {
       expect(find.text(sanitationSubtitle), findsOneWidget, reason: 'the default of the page is the sanitation words, unchanged');
     });
 
-    test('the sanitation screen still passes the same words and asks for no line', () {
+    test('the sanitation screen asks for no line (its bell now opens the staff notifications page, N3)', () {
       final source = File('lib/screens/sanitation_screens.dart').readAsStringSync();
-      expect(source, contains("subtitle: 'Sanitary advisories and compliance updates'"));
+      expect(source, contains('SanitationStaffNotificationsPage('));
       expect(source, isNot(contains('severityStripe')));
     });
   });

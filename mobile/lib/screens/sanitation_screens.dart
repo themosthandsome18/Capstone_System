@@ -2759,6 +2759,13 @@ class _SanitationMobileShellState extends State<SanitationMobileShell> {
   bool _refreshing = false;
   String _establishmentFilterStatus = 'All Status';
   String _establishmentFilterPermit = 'All Permits';
+  // Kept here so the Households filters survive refresh, tab changes and returning from a
+  // household; this shell (and so the filters) is gone on sign-out.
+  HouseholdListFilters _householdFilters = const HouseholdListFilters();
+  // N3: this session's notifications (badge polling, list). Created here, so it exists only while
+  // signed in, starts on login and stops on sign-out (this shell is disposed).
+  late final SanitationNotificationCenter _notices =
+      SanitationNotificationCenter(widget.api, onUnauthorized: _expireSession);
 
   @override
   void initState() {
@@ -2768,6 +2775,13 @@ class _SanitationMobileShellState extends State<SanitationMobileShell> {
     _loadDrafts();
     _loadStaffIdentity();
     _loadStaffRecords();
+    _notices.start();
+  }
+
+  @override
+  void dispose() {
+    _notices.dispose();
+    super.dispose();
   }
 
   Future<void> _loadStaffIdentity() async {
@@ -3004,6 +3018,8 @@ class _SanitationMobileShellState extends State<SanitationMobileShell> {
       ),
       SanitationHouseholdsPage(
         householdRecords: _bootstrap.householdRecords,
+        filters: _householdFilters,
+        onFiltersChanged: (filters) => setState(() => _householdFilters = filters),
         onOpenHouseholdSurvey: _openHouseholdSurvey,
         onOpenHousehold: _openHouseholdSurvey,
         onOpenMenu: () => _scaffoldKey.currentState?.openDrawer(),
@@ -3026,7 +3042,10 @@ class _SanitationMobileShellState extends State<SanitationMobileShell> {
       ),
     ];
 
-    return Scaffold(
+    return SanitationNotificationScope(
+      center: _notices,
+      open: _openNotifications,
+      child: Scaffold(
       key: _scaffoldKey,
       drawer: _buildSanitationDrawer(context),
       body: SafeArea(
@@ -3058,6 +3077,7 @@ class _SanitationMobileShellState extends State<SanitationMobileShell> {
             label: 'Profile',
           ),
         ],
+      ),
       ),
       ),
     );
@@ -3324,12 +3344,32 @@ class _SanitationMobileShellState extends State<SanitationMobileShell> {
   Future<void> _openNotifications() async {
     await Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (context) => NotificationPage(
-          notifications: _bootstrap.notifications,
-          subtitle: 'Sanitary advisories and compliance updates',
+        builder: (context) => SanitationStaffNotificationsPage(
+          center: _notices,
+          // Public advisories stay on this page; the computed complaint/permit rows are replaced by
+          // the real notifications (the bootstrap still sends them for older apps).
+          advisories: _bootstrap.notifications.where((item) => item.id.startsWith('advisory-')).toList(),
+          onOpen: _openNotice,
         ),
       ),
     );
+  }
+
+  /// The screen of a notice, when the app has one: complaints, households, the establishment records.
+  void _openNotice(StaffNotification notice) {
+    final kind = staffNoticeKind(notice);
+    final model = notice.relatedModel;
+    final toRecords = kind == 'establishment' || kind == 'violation' ||
+        model == 'SanitaryEnforcementStage' || model == 'SanitaryInspection';
+    if (kind != 'report' && kind != 'household' && !toRecords) return; // mark read only
+    Navigator.of(context).pop();
+    if (kind == 'report') {
+      _openComplaints();
+    } else if (kind == 'household') {
+      setState(() => _index = 3);
+    } else {
+      _filterEstablishments();
+    }
   }
 
   Future<void> _refreshBootstrap({bool silent = false}) async {
@@ -3507,7 +3547,7 @@ class SanitationDashboardPage extends StatelessWidget {
             IconButton(tooltip: 'Refresh', onPressed: refreshing ? null : onRefresh,
               icon: const Icon(Icons.refresh, color: _sanitationHomePrimary)),
             IconButton(tooltip: 'Notifications', onPressed: onOpenNotifications,
-              icon: const Icon(Icons.notifications_outlined, color: _sanitationHomePrimary)),
+              icon: const SanitationBellIcon(color: _sanitationHomePrimary)),
           ]),
           const SizedBox(height: 16),
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -4311,7 +4351,38 @@ class _SanitationMapPageState extends State<SanitationMapPage> {
   }
 }
 
-class SanitationHouseholdsPage extends StatelessWidget {
+/// The search and filters of the Households list (client-side on the loaded list). Kept by the
+/// staff shell, so they survive pull-to-refresh, tab changes and returning from a household, and
+/// are gone on sign-out (the shell is). Empty [barangay] / [status] mean "all".
+class HouseholdListFilters {
+  const HouseholdListFilters({this.query = '', this.barangay = '', this.status = ''});
+
+  final String query;
+  final String barangay;
+  final String status;
+
+  bool get isActive => query.trim().isNotEmpty || barangay.isNotEmpty || status.isNotEmpty;
+
+  HouseholdListFilters copyWith({String? query, String? barangay, String? status}) => HouseholdListFilters(
+        query: query ?? this.query,
+        barangay: barangay ?? this.barangay,
+        status: status ?? this.status,
+      );
+
+  /// Search: head name, house number or household code; trimmed, any case.
+  bool matchesSearch(HouseholdSanitationItem item) {
+    final needle = query.trim().toLowerCase();
+    if (needle.isEmpty) return true;
+    return [item.householdHead, item.houseNumber, item.householdCode]
+        .any((text) => text.toLowerCase().contains(needle));
+  }
+
+  bool matchesBarangay(HouseholdSanitationItem item) => barangay.isEmpty || item.barangay == barangay;
+}
+
+const _householdStatusChips = ['good_standing', 'for_completion', 'violation'];
+
+class SanitationHouseholdsPage extends StatefulWidget {
   const SanitationHouseholdsPage({
     super.key,
     required this.householdRecords,
@@ -4320,6 +4391,8 @@ class SanitationHouseholdsPage extends StatelessWidget {
     this.onOpenMenu,
     required this.onRefresh,
     required this.refreshing,
+    this.filters,
+    this.onFiltersChanged,
   });
 
   final List<HouseholdSanitationItem> householdRecords;
@@ -4330,49 +4403,239 @@ class SanitationHouseholdsPage extends StatelessWidget {
   final Future<void> Function() onRefresh;
   final bool refreshing;
 
+  /// The filters kept by the caller (the staff shell); without them the page keeps its own.
+  final HouseholdListFilters? filters;
+  final ValueChanged<HouseholdListFilters>? onFiltersChanged;
+
+  @override
+  State<SanitationHouseholdsPage> createState() => _SanitationHouseholdsPageState();
+}
+
+class _SanitationHouseholdsPageState extends State<SanitationHouseholdsPage> {
+  late HouseholdListFilters _filters = widget.filters ?? const HouseholdListFilters();
+  late final TextEditingController _search = TextEditingController(text: _filters.query);
+
+  @override
+  void didUpdateWidget(SanitationHouseholdsPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final kept = widget.filters;
+    if (kept != null && kept != _filters) _filters = kept;
+  }
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  void _set(HouseholdListFilters next) {
+    setState(() => _filters = next);
+    widget.onFiltersChanged?.call(next);
+  }
+
+  void _clear() {
+    _search.clear();
+    _set(const HouseholdListFilters());
+  }
+
   @override
   Widget build(BuildContext context) {
+    final records = widget.householdRecords;
+    final barangays = {
+      for (final item in records)
+        if (item.barangay.trim().isNotEmpty) item.barangay,
+    }.toList()
+      ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    // A barangay that is no longer in the list is not offered (and filters nothing out).
+    final filters = barangays.contains(_filters.barangay) ? _filters : _filters.copyWith(barangay: '');
+    final searched = records.where((item) => filters.matchesSearch(item) && filters.matchesBarangay(item)).toList();
+    final counts = {
+      for (final status in _householdStatusChips) status: searched.where((item) => item.status == status).length,
+    };
+    final shown = filters.status.isEmpty ? searched : searched.where((item) => item.status == filters.status).toList();
+    final place = filters.barangay.isEmpty ? 'All barangays' : filters.barangay;
     return ListView(
       padding: const EdgeInsets.fromLTRB(18, 12, 18, 24),
       children: [
         SanitationTopBar(
           title: 'Households',
-          onMenuTap: onOpenMenu,
-          showMenu: onOpenMenu != null,
-          onRefresh: onRefresh,
-          refreshing: refreshing,
+          onMenuTap: widget.onOpenMenu,
+          showMenu: widget.onOpenMenu != null,
+          onRefresh: widget.onRefresh,
+          refreshing: widget.refreshing,
         ),
         FilledButton.icon(
-          onPressed: onOpenHouseholdSurvey,
+          onPressed: widget.onOpenHouseholdSurvey,
           icon: const Icon(Icons.assignment_outlined),
           label: const Text('New Household Survey'),
         ),
         const SizedBox(height: 12),
-        if (householdRecords.isEmpty)
+        if (records.isEmpty)
           const EmptyState(
             icon: Icons.home_work_outlined,
             title: 'No household records loaded',
           )
-        else
-          ...householdRecords.map(
-            (item) => GestureDetector(
-              key: ValueKey('household-card-${item.householdCode}'),
-              behavior: HitTestBehavior.opaque,
-              onTap: onOpenHousehold == null ? null : () => onOpenHousehold!(item),
-              child: SimpleInfoCard(
-                icon: Icons.home_work_outlined,
-                title: item.householdHead,
-                subtitle: [
-                  item.barangay,
-                  if (item.surveyDate.trim().isNotEmpty) 'Survey: ${item.surveyDate}',
-                ].join(' - '),
-                trailing: householdStatusLabel(item.status),
-                statusColor: householdStatusColor(item.status),
-                statusBackground: householdStatusBackground(item.status), statusBorder: householdStatusBorder(item.status),
-              ),
+        else ...[
+          TextField(
+            key: const ValueKey('household-search'),
+            controller: _search,
+            onChanged: (value) => _set(_filters.copyWith(query: value)),
+            textInputAction: TextInputAction.search,
+            decoration: InputDecoration(
+              hintText: 'Search name, house no. or ID',
+              prefixIcon: const Icon(Icons.search),
+              suffixIcon: _search.text.isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: 'Clear search',
+                      icon: const Icon(Icons.close),
+                      onPressed: () {
+                        _search.clear();
+                        _set(_filters.copyWith(query: ''));
+                      },
+                    ),
+              filled: true,
+              fillColor: Colors.white,
+              constraints: const BoxConstraints(minHeight: 48),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
             ),
           ),
+          const SizedBox(height: 10),
+          DropdownButtonFormField<String>(
+            key: const ValueKey('household-barangay'),
+            initialValue: filters.barangay,
+            isExpanded: true,
+            decoration: InputDecoration(
+              labelText: 'Barangay',
+              filled: true,
+              fillColor: Colors.white,
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+            items: [
+              const DropdownMenuItem(value: '', child: Text('All barangays')),
+              for (final name in barangays)
+                DropdownMenuItem(value: name, child: Text(name, overflow: TextOverflow.ellipsis)),
+            ],
+            onChanged: (value) => _set(_filters.copyWith(barangay: value ?? '')),
+          ),
+          const SizedBox(height: 10),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(children: [
+              _HouseholdStatusChip(
+                key: const ValueKey('household-status-chip-all'),
+                label: 'All (${searched.length})',
+                selected: filters.status.isEmpty,
+                onSelected: () => _set(_filters.copyWith(status: '')),
+              ),
+              for (final status in _householdStatusChips)
+                _HouseholdStatusChip(
+                  key: ValueKey('household-status-chip-$status'),
+                  label: '${householdStatusLabel(status)} (${counts[status]})',
+                  selected: filters.status == status,
+                  color: householdStatusColor(status),
+                  background: householdStatusBackground(status),
+                  onSelected: () => _set(_filters.copyWith(status: status)),
+                ),
+            ]),
+          ),
+          const SizedBox(height: 6),
+          Row(children: [
+            Expanded(
+              child: Text(
+                '${shown.length} ${shown.length == 1 ? 'household' : 'households'} · $place',
+                key: const ValueKey('household-result-line'),
+                style: const TextStyle(color: AppColors.muted, fontWeight: FontWeight.w700),
+              ),
+            ),
+            if (filters.isActive)
+              TextButton(
+                style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+                onPressed: _clear,
+                child: const Text('Clear filters'),
+              ),
+          ]),
+          const SizedBox(height: 6),
+          if (shown.isEmpty)
+            Card(
+              elevation: 0,
+              color: Colors.white,
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(children: [
+                  const Icon(Icons.filter_alt_off_outlined, size: 36, color: AppColors.muted),
+                  const SizedBox(height: 10),
+                  const Text(
+                    'No households match these filters',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontWeight: FontWeight.w900),
+                  ),
+                  const SizedBox(height: 6),
+                  TextButton(
+                    style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+                    onPressed: _clear,
+                    child: const Text('Clear filters'),
+                  ),
+                ]),
+              ),
+            )
+          else
+            ...shown.map(
+              (item) => GestureDetector(
+                key: ValueKey('household-card-${item.householdCode}'),
+                behavior: HitTestBehavior.opaque,
+                onTap: widget.onOpenHousehold == null ? null : () => widget.onOpenHousehold!(item),
+                child: SimpleInfoCard(
+                  icon: Icons.home_work_outlined,
+                  title: item.householdHead,
+                  subtitle: [
+                    item.barangay,
+                    'House No. ${item.houseNumber.trim().isEmpty ? '—' : item.houseNumber.trim()}',
+                    if (item.surveyDate.trim().isNotEmpty) 'Survey: ${item.surveyDate}',
+                  ].join(' - '),
+                  trailing: householdStatusLabel(item.status),
+                  statusColor: householdStatusColor(item.status),
+                  statusBackground: householdStatusBackground(item.status), statusBorder: householdStatusBorder(item.status),
+                ),
+              ),
+            ),
+        ],
       ],
+    );
+  }
+}
+
+class _HouseholdStatusChip extends StatelessWidget {
+  const _HouseholdStatusChip({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onSelected,
+    this.color = AppColors.deepGreen,
+    this.background = const Color(0xFFE7F3EC),
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onSelected;
+  final Color color;
+  final Color background;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: ChoiceChip(
+        label: Text(label),
+        selected: selected,
+        showCheckmark: false,
+        onSelected: (_) => onSelected(),
+        materialTapTargetSize: MaterialTapTargetSize.padded,
+        selectedColor: background,
+        backgroundColor: Colors.white,
+        side: BorderSide(color: selected ? color : AppColors.border),
+        labelStyle: TextStyle(color: selected ? color : AppColors.ink, fontWeight: FontWeight.w700),
+      ),
     );
   }
 }
@@ -5088,8 +5351,9 @@ class SanitationTopBar extends StatelessWidget {
               ),
             if (onRefresh != null) const SizedBox(width: 8),
             IconButton.filledTonal(
-              onPressed: onNotifications,
-              icon: const Icon(Icons.notifications_outlined),
+              tooltip: 'Notifications',
+              onPressed: onNotifications ?? SanitationNotificationScope.maybeOf(context)?.open,
+              icon: const SanitationBellIcon(),
             ),
           ],
         ),

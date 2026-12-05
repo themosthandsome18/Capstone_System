@@ -224,6 +224,33 @@ class TourismApi {
     );
   }
 
+  /// N3: the signed-in staff account's own Sanitation notifications (the latest [limit]; limit 1
+  /// for the badge, which reads only the unread count).
+  Future<Map<String, dynamic>> fetchSanitationNotifications({int limit = 30}) async {
+    final token = await _getStaffAuthToken();
+    return _getWithQuery(
+      '/notifications/',
+      {'module': 'sanitation', 'limit': '$limit'},
+      headers: {'Authorization': 'Token $token'},
+    );
+  }
+
+  Future<Map<String, dynamic>> markSanitationNotificationRead(int id) async {
+    final token = await _getStaffAuthToken();
+    final revision = staffSessionRevision.value;
+    final response = await http.patch(
+      Uri.parse('$apiBaseUrl/notifications/$id/read/'),
+      headers: {'Authorization': 'Token $token'},
+    ).timeout(_requestTimeout);
+    return _decodeProtected(response, token, revision);
+  }
+
+  Future<Map<String, dynamic>> markAllSanitationNotificationsRead() async {
+    final token = await _getStaffAuthToken();
+    return _post('/notifications/mark-all-read/?module=sanitation', const {},
+        headers: {'Authorization': 'Token $token'});
+  }
+
   Future<Object?> _inspectionRequest(String method, String path,
       String expectedSessionToken, [Map<String, dynamic>? body]) async {
     final prefs = await SharedPreferences.getInstance();

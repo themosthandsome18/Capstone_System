@@ -335,6 +335,7 @@ void main() {
     await pumpHome(tester, DashboardUiApi());
     await tester.tap(find.byIcon(Icons.notifications_outlined));
     await tester.pumpAndSettle();
-    expect(find.byType(NotificationPage), findsOneWidget);
+    // N3: the bell opens the staff notifications page (the account's own notices + advisories).
+    expect(find.byType(SanitationStaffNotificationsPage), findsOneWidget);
   });
 }

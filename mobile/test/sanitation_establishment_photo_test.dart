@@ -24,6 +24,8 @@ class EstablishmentPhotoServer {
   Iterable<http.Request> get uploads => requests.where((r) => r.method == 'PUT');
 
   MockClient get client => MockClient((request) async {
+    // The staff shell now also polls its own notifications (N3); those requests are not part of what this test checks.
+    if (request.url.path == '/api/notifications/') return http.Response('{"results": []}', 200);
     requests.add(request);
     final match = RegExp(r'^/api/sanitation/establishments/(\d+)/front-photo/$').firstMatch(request.url.path);
     if (match == null) return http.Response('{"detail":"unexpected"}', 599);
