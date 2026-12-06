@@ -4331,13 +4331,25 @@ class _SanitationMapPageState extends State<SanitationMapPage> {
                                 item.latitude,
                                 item.longitude,
                               ),
-                              width: 42,
-                              height: 42,
+                              width: MapMarker.markerBox,
+                              height: MapMarker.markerBox,
+                              // A building stands on its location (its bottom centre).
+                              alignment: Alignment.topCenter,
                               child: Tooltip(
                                 message: '${item.businessName} · ${sanitationEstablishmentMapStatus(item.complianceStatus).label} · ${item.barangay}',
-                                child: MapPin(
-                                  key: ValueKey('establishment-map-pin-${item.id}'),
-                                  color: sanitationEstablishmentMapStatus(item.complianceStatus).color,
+                                // The accessible name is the Semantics label below, not the tooltip text as well.
+                                excludeFromSemantics: true,
+                                child: Semantics(
+                                  // Its own node: pins that are not buttons would otherwise merge into one label.
+                                  container: true,
+                                  label: '${item.businessName} — ${sanitationEstablishmentMapStatus(item.complianceStatus).label}',
+                                  child: Align(
+                                    alignment: Alignment.bottomCenter,
+                                    child: BuildingMarker(
+                                      key: ValueKey('establishment-map-pin-${item.id}'),
+                                      color: sanitationEstablishmentMapStatus(item.complianceStatus).color,
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
@@ -4390,12 +4402,12 @@ class _SanitationMapPageState extends State<SanitationMapPage> {
                 children: [
                   if (_showHouseholds) ...[
                     for (final status in ['good_standing', 'for_completion', 'violation', 'unknown'])
-                      _buildLegendItem(householdMapStatusColor(status), householdStatusLabel(status), house: true),
+                      _buildLegendItem(householdMapStatusColor(status), householdStatusLabel(status), shape: MapMarkerShape.house),
                   ] else ...[
                     for (final entry in sanitationEstablishmentMapStatuses.entries)
-                      _buildLegendItem(entry.value.color, entry.value.label, key: ValueKey('establishment-map-legend-${entry.key}')),
+                      _buildLegendItem(entry.value.color, entry.value.label, key: ValueKey('establishment-map-legend-${entry.key}'), shape: MapMarkerShape.building),
                     if (establishmentPins.any((item) => !sanitationEstablishmentMapStatuses.containsKey(item.complianceStatus)))
-                      _buildLegendItem(AppColors.muted, 'Other / Unknown'),
+                      _buildLegendItem(AppColors.muted, 'Other / Unknown', shape: MapMarkerShape.building),
                   ],
                 ],
               ),
@@ -4440,13 +4452,13 @@ class _SanitationMapPageState extends State<SanitationMapPage> {
     );
   }
 
-  Widget _buildLegendItem(Color color, String label, {Key? key, bool house = false}) {
+  Widget _buildLegendItem(Color color, String label, {Key? key, MapMarkerShape? shape}) {
     return Row(
       key: key,
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (house)
-          HouseMarker(color: color, width: 18)
+        if (shape != null)
+          MapMarker.of(shape, color, width: 18)
         else
           Container(
             width: 10,

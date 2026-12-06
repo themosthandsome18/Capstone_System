@@ -96,7 +96,9 @@ void main() {
         find.byWidgetPredicate((widget) => widget is SegmentedButton),
         findsOneWidget,
       );
-      expect(find.byType(MapPin), findsOneWidget);
+      // An establishment is a building now, not the round pin.
+      expect(find.byKey(const ValueKey('establishment-map-pin-1')), findsOneWidget);
+      expect(find.byType(MapPin), findsNothing);
 
       await tester.tap(find.text('Households'));
       await tester.pump();

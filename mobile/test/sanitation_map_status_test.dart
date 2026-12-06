@@ -240,9 +240,10 @@ void main() {
       for (final entry in expectedStatuses.entries.indexed) {
         final marker = markers(tester)[entry.$1];
         final tooltip = marker.child as Tooltip;
-        final pin = tooltip.child as MapPin;
+        // An establishment is a building now, not the round pin; its colour rule is unchanged.
+        final pin = tester.widget<BuildingMarker>(find.descendant(of: find.byWidget(tooltip), matching: find.byType(BuildingMarker)));
         expect(pin.color, entry.$2.value.$2);
-        colours.add(pin.color!);
+        colours.add(pin.color);
         expect(marker.point.latitude, 14.185 + entry.$1 * 0.001);
         expect(marker.point.longitude, 121.731);
         expect(tooltip.message, contains(entry.$2.value.$1));
@@ -253,10 +254,11 @@ void main() {
           find.descendant(of: legend, matching: find.text(entry.$2.value.$1)),
           findsOneWidget,
         );
-        final swatch = tester.widget<Container>(
-          find.descendant(of: legend, matching: find.byType(Container)),
+        // The legend shows the same building, in the same colour.
+        final swatch = tester.widget<BuildingMarker>(
+          find.descendant(of: legend, matching: find.byType(BuildingMarker)),
         );
-        expect((swatch.decoration as BoxDecoration).color, pin.color);
+        expect(swatch.color, pin.color);
         final info = tester
             .widgetList<SimpleInfoCard>(find.byType(SimpleInfoCard))
             .singleWhere((item) => item.title == 'Store ${entry.$2.key}');
@@ -265,7 +267,9 @@ void main() {
       }
       expect(colours, hasLength(6));
       expect(
-        ((markers(tester).last.child as Tooltip).child as MapPin).color,
+        tester
+            .widget<BuildingMarker>(find.descendant(of: find.byWidget(markers(tester).last.child), matching: find.byType(BuildingMarker)))
+            .color,
         AppColors.muted,
       );
       expect(find.text('Other / Unknown'), findsOneWidget);

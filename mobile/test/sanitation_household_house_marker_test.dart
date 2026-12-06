@@ -172,7 +172,7 @@ void main() {
   });
 
   group('the other map pins are unchanged', () {
-    testWidgets('establishments keep their round pin and legend dots', (tester) async {
+    testWidgets('establishments are buildings, not houses or the round pin', (tester) async {
       setView(tester, const Size(430, 2600));
       await tester.pumpWidget(MaterialApp(
         home: Scaffold(
@@ -190,7 +190,8 @@ void main() {
         ),
       ));
       await tester.pumpAndSettle();
-      expect(find.byType(MapPin), findsOneWidget);
+      expect(find.byKey(const ValueKey('establishment-map-pin-1')).evaluate().single.widget.runtimeType.toString(), 'BuildingMarker');
+      expect(find.byType(MapPin), findsNothing);
       expect(houses(), findsNothing);
       expect(find.text('Establishment GIS Status Legend'), findsOneWidget);
     });

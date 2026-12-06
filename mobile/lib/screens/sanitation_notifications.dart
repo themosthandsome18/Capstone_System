@@ -597,11 +597,16 @@ class SanitationAssignmentMapPage extends StatelessWidget {
                           MarkerLayer(markers: [
                             Marker(
                               point: LatLng(complaint.latitude!, complaint.longitude!),
-                              width: 48,
-                              height: 48,
+                              width: MapMarker.markerBox,
+                              height: MapMarker.markerBox,
+                              // The report's location is where the megaphone stands (its bottom centre).
+                              alignment: Alignment.topCenter,
                               child: Semantics(
                                 label: 'Location of $place',
-                                child: const MapPin(key: ValueKey('assignment-map-pin'), color: Color(0xFFB45309)),
+                                child: const Align(
+                                  alignment: Alignment.bottomCenter,
+                                  child: MegaphoneMarker(key: ValueKey('assignment-map-pin'), color: Color(0xFFB45309)),
+                                ),
                               ),
                             ),
                           ]),
