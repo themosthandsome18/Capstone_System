@@ -13,6 +13,7 @@ import { useSanitationData } from "../context/SanitationDataContext";
 import useSanitationAutoRefresh from "../context/useSanitationAutoRefresh";
 import { fetchHouseholdRecords } from "../services/sanitationApi";
 import { isArchived } from "../utils/establishmentArchive";
+import { HOUSE_DOOR, HOUSE_PATH, HOUSE_VIEW_BOX, houseIconSpec, houseMarkerHtml } from "../utils/houseMarker";
 import {
   HOUSEHOLD_BAND_COLORS, bandStops, gradientVector, householdBarangayShares, largestStatuses, normalizeBarangayName,
 } from "../utils/householdBands";
@@ -241,6 +242,28 @@ function createCustomPin(color, isSelected = false) {
     iconAnchor: [size / 2, height],
     popupAnchor: [0, -height + 4],
   });
+}
+
+/** A household is a small house (establishments and community reports keep the round pin). */
+function createHouseIcon(color, label, isSelected = false) {
+  const { width, height, anchor, popupAnchor } = houseIconSpec(isSelected);
+  return L.divIcon({
+    className: `gis-pin-marker gis-house-marker ${isSelected ? "selected" : ""}`,
+    html: houseMarkerHtml({ color, selected: isSelected, label }),
+    iconSize: [width, height],
+    iconAnchor: anchor,
+    popupAnchor,
+  });
+}
+
+/** The same house, small, for the legend. */
+function HouseGlyph({ color }) {
+  return (
+    <svg className="gis-house-glyph" width="22" height="18" viewBox={HOUSE_VIEW_BOX} aria-hidden="true" focusable="false">
+      <path d={HOUSE_PATH} fill={color} stroke="white" strokeWidth="2.5" strokeLinejoin="round" />
+      <rect x={HOUSE_DOOR.x} y={HOUSE_DOOR.y} width={HOUSE_DOOR.width} height={HOUSE_DOOR.height} rx={HOUSE_DOOR.rx} fill="white" opacity="0.95" />
+    </svg>
+  );
 }
 
 function formatHouseholdStatus(status) {
@@ -833,9 +856,9 @@ function SanitaryGISMap() {
           ) : isHouseholdMode ? (
             <>
               {householdStatusFilters.slice(1).map(({ value, label }) => (
-                <span key={value}><i style={{ background: getPinColor({ status: value }, "households") }} />{label}</span>
+                <span key={value}><HouseGlyph color={getPinColor({ status: value }, "households")} />{label}</span>
               ))}
-              <span><i style={{ background: "#64748b" }} />Unknown status</span>
+              <span><HouseGlyph color={getPinColor({ status: "" }, "households")} />Unknown status</span>
             </>
           ) : (
             <>
@@ -931,13 +954,18 @@ function SanitaryGISMap() {
             {filteredItems.map((item) => {
               const isSelected = selectedItem?.id === item.id;
               const pinColor = getPinColor(item, mapMode);
-              const pinIcon = createCustomPin(pinColor, isSelected);
+              const markerName = isHouseholdMode ? `${item.household_head} — ${formatHouseholdStatus(item.status)}` : "";
+              const pinIcon = isHouseholdMode
+                ? createHouseIcon(pinColor, markerName, isSelected)
+                : createCustomPin(pinColor, isSelected);
               const catMeta = isCommunityMode ? getCategoryMeta(item.category) : null;
 
               return (
                 <Marker
                   key={`${mapMode}-marker-${item.id}`}
-                  title={`${item.business_name || item.household_head || item.complaint_id}: ${isHouseholdMode ? formatHouseholdStatus(item.status) : isCommunityMode ? formatReportStatus(item.status) : formatEstablishmentStatus(item.compliance_status)}`}
+                  title={isHouseholdMode
+                    ? markerName
+                    : `${item.business_name || item.household_head || item.complaint_id}: ${isCommunityMode ? formatReportStatus(item.status) : formatEstablishmentStatus(item.compliance_status)}`}
                   position={item.position}
                   icon={pinIcon}
                   eventHandlers={{

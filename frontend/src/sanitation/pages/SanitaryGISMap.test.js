@@ -342,7 +342,7 @@ test.each(["All Barangays", "Daungan", "Lual", "Alitap"].flatMap(b => ["all", ..
   expect(document.querySelectorAll(".gis-list .gis-item")).toHaveLength(expected.length);
   const markers = screen.queryAllByTestId("map-marker"); expect(markers).toHaveLength(mapped.length);
   mapped.forEach(i => {
-    const marker = markers.find(el => el.title.startsWith(`${i.household_head}:`));
+    const marker = markers.find(el => el.title.startsWith(`${i.household_head} —`));
     expect(marker).toHaveAttribute("data-position", JSON.stringify([i.latitude, i.longitude]));
     expect(marker.getAttribute("data-icon")).toContain(householdStatuses.find(s => s[0] === i.status)[2]);
   });

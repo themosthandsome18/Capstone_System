@@ -49,7 +49,7 @@ async function mount(withRecords = false) {
  render(<SanitationDataProvider><Probe /><SanitaryGISMap />{withRecords && <HouseholdRecords />}</SanitationDataProvider>);
  await waitFor(() => expect(context.loading).toBe(false));
  fireEvent.click(gis().getByRole('button', { name: 'Households', exact: true }));
- await waitFor(() => expect(marker()).toHaveAttribute('title', 'Synthetic, Household: Good Standing'));
+ await waitFor(() => expect(marker()).toHaveAttribute('title', 'Synthetic, Household — Good Standing'));
 }
 async function edit() {
  fireEvent.click(screen.getByTitle('Edit Household Record'));
@@ -65,7 +65,7 @@ test('successful real Household Records edit refreshes the mounted GIS complianc
  await waitFor(() => expect(context.householdRecords[0].status).toBe('violation'));
  await waitFor(() => expect(context.loading).toBe(false));
  observe('provider saved violation, GIS must follow');
- await waitFor(() => expect(marker()).toHaveAttribute('title', 'Synthetic, Household: Needs Assistance'));
+ await waitFor(() => expect(marker()).toHaveAttribute('title', 'Synthetic, Household — Needs Assistance'));
  expect(marker().dataset.icon).toContain('#dc2626');
  expect(within(marker()).getByText(SAVED.address)).toBeVisible();
  expect(api.updateHouseholdRecord.mock.calls[0][1]).not.toHaveProperty('latitude');
@@ -81,7 +81,7 @@ test('returning to the mounted browser tab reads authoritative address and store
 test('rejected Household Records edit does not invent saved GIS data or a successful refresh', async () => {
  await mount(true); api.updateHouseholdRecord.mockRejectedValueOnce(new Error('Synthetic edit rejected'));
  await edit(); await screen.findByText('Synthetic edit rejected'); observe('rejected edit');
- expect(marker()).toHaveAttribute('title', 'Synthetic, Household: Good Standing');
+ expect(marker()).toHaveAttribute('title', 'Synthetic, Household — Good Standing');
  expect(within(marker()).getByText(OLD.address)).toBeVisible();
  expect(api.fetchHouseholdRecords).toHaveBeenCalledTimes(1);
  expect(context.householdRecords[0]).toEqual(OLD);
@@ -135,7 +135,7 @@ test('existing failed mode-entry fetch clears markers and offers retry', async (
  await waitFor(() => expect(gis().getByRole('alert')).toHaveTextContent('Synthetic entry failure'));
  expect(gis().queryAllByTestId('marker')).toHaveLength(0);
  fireEvent.click(gis().getByRole('button', { name: 'Retry household GIS' }));
- await waitFor(() => expect(marker()).toHaveAttribute('title', 'Synthetic, Household: Good Standing'));
+ await waitFor(() => expect(marker()).toHaveAttribute('title', 'Synthetic, Household — Good Standing'));
 });
 
 test('establishment GIS still follows successful real-provider updates', async () => {
