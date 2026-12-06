@@ -51,7 +51,8 @@ function context(establishments) {
 }
 const mapCalls = () => mockMap.flyTo.mock.calls.length + mockMap.fitBounds.mock.calls.length + mockMap.setView.mock.calls.length;
 const marker = (name) => screen.getAllByTestId("map-marker").find((el) => el.title.startsWith(name));
-const sideCard = () => document.querySelector(".gis-selected-card");
+// The chosen record is its highlighted row in the panel list (there is no separate card).
+const sideCard = () => document.querySelector(".gis-item.active");
 const NOTICE = "The selected establishment no longer matches the current filters";
 
 async function refresh(view, establishments) {

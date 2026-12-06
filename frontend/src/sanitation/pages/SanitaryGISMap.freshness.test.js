@@ -103,7 +103,7 @@ test('activation refresh preserves filters and selected household while updating
  await waitFor(() => expect(within(marker()).getByText('Fresh same-status address')).toBeVisible());
  expect(gis().getByLabelText('Barangay:')).toHaveValue('Alitap');
  expect(gis().getByLabelText('Status:')).toHaveValue('good_standing');
- expect(document.querySelector('.gis-selected-card')).toHaveTextContent(OLD.household_head);
+ expect(document.querySelector('.gis-item.active')).toHaveTextContent(OLD.household_head);
 });
 
 test('paired repeated activation events coalesce one pending refresh and never loop', async () => {

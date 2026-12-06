@@ -17,10 +17,15 @@ class StripedPolygonLayer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final camera = MapCamera.of(context);
-    return IgnorePointer(
-      child: CustomPaint(
-        size: camera.size,
-        painter: _StripedPainter(camera, polygons, redPct, yellowPct, greenPct),
+    // Like every flutter_map layer, drawn through MobileLayerTransformer: it turns the layer with the
+    // map when the map is rotated (a pinch turns it slightly), so the fill stays on the outline.
+    // The points are projected with the current camera on every frame.
+    return MobileLayerTransformer(
+      child: IgnorePointer(
+        child: CustomPaint(
+          size: camera.size,
+          painter: _StripedPainter(camera, polygons, redPct, yellowPct, greenPct),
+        ),
       ),
     );
   }

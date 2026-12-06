@@ -2655,8 +2655,11 @@ class SanitationStaffIdentity {
     this.displayName = '',
     this.username = '',
     this.roleLabel = '',
+    this.id,
   });
 
+  /// The account id (`/auth/me/`), used to tell which reports are assigned to this account.
+  final int? id;
   final String displayName;
   final String username;
   final String roleLabel;
@@ -2674,6 +2677,7 @@ class SanitationStaffIdentity {
       displayName: '${user['display_name'] ?? ''}'.trim(),
       username: '${user['username'] ?? ''}'.trim(),
       roleLabel: '${profile['role_label'] ?? profile['role'] ?? ''}'.trim(),
+      id: user['id'] is int ? user['id'] as int : null,
     );
   }
 }
@@ -2783,6 +2787,46 @@ class _SanitationMobileShellState extends State<SanitationMobileShell> {
     _notices.dispose();
     super.dispose();
   }
+
+  /// The inspector picker's accounts, to tell which reports are assigned to this account. Null until
+  /// read, and null again if it cannot be: then nothing is claimed as assigned.
+  List<SanitationInspectorOption>? _inspectors;
+  bool _inspectorsFailed = false, _inspectorsLoading = false;
+
+  /// Only asked when a report names an inspector, so a phone with no such report makes no extra request.
+  void _maybeLoadInspectors() {
+    if (_inspectors != null || _inspectorsFailed || _inspectorsLoading || _sessionExpired || _identity.id == null) return;
+    if (!_bootstrap.complaints.any((item) => item.isActive && item.assignedInspector.trim().isNotEmpty)) return;
+    _inspectorsLoading = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_loadInspectors());
+    });
+  }
+
+  Future<void> _loadInspectors() async {
+    try {
+      final rows = await widget.api.fetchSanitationInspectors();
+      _inspectorsLoading = false;
+      if (!mounted || _sessionExpired) return;
+      setState(() {
+        _inspectorsFailed = false;
+        _inspectors = [
+          for (final row in rows)
+            if (row['id'] is int && row['name'] is String) SanitationInspectorOption(row['id'] as int, row['name'] as String),
+        ];
+      });
+    } catch (_) {
+      _inspectorsLoading = false;
+      if (!mounted || _sessionExpired) return;
+      setState(() {
+        _inspectors = null;
+        _inspectorsFailed = true;
+      });
+    }
+  }
+
+  List<SanitationComplaintItem> get _assignedToMe => reportsAssignedTo(
+      accountId: _identity.id, inspectors: _inspectors, reports: _bootstrap.complaints);
 
   Future<void> _loadStaffIdentity() async {
     try {
@@ -2977,11 +3021,15 @@ class _SanitationMobileShellState extends State<SanitationMobileShell> {
   @override
   Widget build(BuildContext context) {
     setWebBranding(WebBrandingModule.sanitation);
+    _maybeLoadInspectors();
     final pages = [
       SanitationDashboardPage(
         identity: _identity,
         bootstrap: _bootstrap,
         dashboard: _dashboard,
+        api: widget.api,
+        assignedToMe: _assignedToMe,
+        assignedUnavailable: _inspectorsFailed,
         onOpenInspection: _openInspection,
         onOpenComplaints: _openComplaints,
         onOpenNotifications: _openNotifications,
@@ -3181,8 +3229,10 @@ class _SanitationMobileShellState extends State<SanitationMobileShell> {
                   complaintsOnly: pendingOnly,
                   reports: _reports,
                   drafts: _drafts,
-                  complaints: pendingOnly ? (_dashboard.data?.newComplaints ?? []) : _bootstrap.complaints,
+                  complaints: pendingOnly ? (_dashboard.data?.newComplaints ?? []) : latestActiveReports(_bootstrap.complaints),
                   householdRecords: _bootstrap.householdRecords,
+                  api: widget.api,
+                  assignedToMe: _assignedToMe,
                   onOpenReport: () => runAndRefresh(_openReport),
                   onEditDraft: (draft) => runAndRefresh(() => _editReportDraft(draft)),
                   onRetryDraft: (draft) => runAndRefresh(() => _retryReportDraft(draft)),
@@ -3455,6 +3505,7 @@ class _SanitationMobileShellState extends State<SanitationMobileShell> {
   Future<void> _refreshBootstrap({bool silent = false}) async {
     if (_refreshing || _sessionExpired) return;
     ++_dashboardLoad; // Discard an older load while the refresh fetches bootstrap.
+    _inspectorsFailed = false; // A refresh also retries the inspector list.
     setState(() {
       _refreshing = true;
       _dashboard = const SanitationDashboardState.loading();
@@ -3503,6 +3554,9 @@ class SanitationDashboardPage extends StatelessWidget {
     required this.identity,
     required this.bootstrap,
     required this.dashboard,
+    this.api,
+    this.assignedToMe = const [],
+    this.assignedUnavailable = false,
     required this.onOpenInspection,
     required this.onOpenComplaints,
     required this.onOpenNotifications,
@@ -3521,6 +3575,11 @@ class SanitationDashboardPage extends StatelessWidget {
   final SanitationStaffIdentity identity;
   final SanitationBootstrap bootstrap;
   final SanitationDashboardState dashboard;
+
+  /// Opens a report's profile (photo lookup); the active and assigned reports come from [bootstrap].
+  final TourismApi? api;
+  final List<SanitationComplaintItem> assignedToMe;
+  final bool assignedUnavailable;
   final ValueChanged<SanitationEstablishment?> onOpenInspection;
   final VoidCallback onOpenComplaints;
   final VoidCallback onOpenNotifications;
@@ -3598,11 +3657,43 @@ class SanitationDashboardPage extends StatelessWidget {
       fontWeight: FontWeight.w800, color: _sanitationHomeDark)),
   );
 
-  String _time(DateTime? time) {
-    if (time == null) return 'Submission time unavailable';
-    final local = time.toLocal();
-    return '${shortDate(local)} ${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}';
+  /// The staff bootstrap sends `reported_date` (a date, no time of day); `created_at` only comes from
+  /// the web list. Use the time when there is one, else the date, else say so.
+  String _time(SanitationComplaintItem item) {
+    final time = item.createdAt;
+    if (time != null) {
+      final local = time.toLocal();
+      return '${shortDate(local)} ${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}';
+    }
+    final date = DateTime.tryParse(item.reportedDate);
+    return date == null ? 'Submission time unavailable' : shortDate(date);
   }
+
+  Widget _reportCard(BuildContext context, SanitationComplaintItem item) => Padding(
+    padding: const EdgeInsets.only(bottom: 10),
+    child: KeyedSubtree(
+      key: ValueKey('home-report-${item.id ?? item.reference}'),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: () => Navigator.of(context).push<void>(MaterialPageRoute(
+            builder: (_) => SanitationReportProfilePage(report: item, api: api))),
+        child: _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(color: item.priorityTag == 'URGENT'
+              ? const Color(0xFFFCE8E6) : _sanitationHomeBackground,
+              borderRadius: BorderRadius.circular(16)),
+            child: Text(item.priorityTag, style: TextStyle(fontWeight: FontWeight.w700,
+              color: item.priorityTag == 'URGENT' ? const Color(0xFF9F2922) : _sanitationHomeDark)),
+          ),
+          const SizedBox(height: 8),
+          Text(item.category, style: const TextStyle(fontWeight: FontWeight.w700)),
+          Text(item.barangay),
+          Text(_time(item)),
+        ])),
+      ),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -3673,34 +3764,38 @@ class SanitationDashboardPage extends StatelessWidget {
             ),
           ])),
           Row(children: [
-            Expanded(child: _heading('New complaints from residents')),
+            Expanded(child: _heading('Active community reports')),
             TextButton(onPressed: onOpenComplaints,
               style: TextButton.styleFrom(foregroundColor: _sanitationHomePrimary),
               child: const Text('See all')),
           ]),
-          // This title is client wording, not a resident-origin filter.
-          if (data == null)
-            _card(Text(loading ? 'Loading complaints...' : 'Complaints unavailable. Refresh to retry.'))
-          else if (data.newComplaints.isEmpty)
-            _card(const Text('No new complaints.'))
-          else
-            ...data.newComplaints.map((item) => Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(color: item.priorityTag == 'URGENT'
-                    ? const Color(0xFFFCE8E6) : _sanitationHomeBackground,
-                    borderRadius: BorderRadius.circular(16)),
-                  child: Text(item.priorityTag, style: TextStyle(fontWeight: FontWeight.w700,
-                    color: item.priorityTag == 'URGENT' ? const Color(0xFF9F2922) : _sanitationHomeDark)),
-                ),
-                const SizedBox(height: 8),
-                Text(item.category, style: const TextStyle(fontWeight: FontWeight.w700)),
-                Text(item.barangay),
-                Text(_time(item.createdAt)),
-              ])),
-            )),
+          // Not resolved or rejected, newest first, the five latest. This title is client wording,
+          // not a resident-origin filter.
+          KeyedSubtree(
+            key: const ValueKey('home-active-reports'),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              if (data == null)
+                _card(Text(loading ? 'Loading complaints...' : 'Complaints unavailable. Refresh to retry.'))
+              else if (latestActiveReports(bootstrap.complaints).isEmpty)
+                _card(const Text('No active community reports.'))
+              else
+                ...latestActiveReports(bootstrap.complaints, limit: 5).map((item) => _reportCard(context, item)),
+            ]),
+          ),
+          _heading('Assigned to me'),
+          KeyedSubtree(
+            key: const ValueKey('home-assigned-reports'),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              if (assignedUnavailable)
+                _card(const Text('Assigned reports could not be checked. Refresh to retry.'))
+              else if (data == null)
+                _card(Text(loading ? 'Loading assigned reports...' : 'Assigned reports unavailable. Refresh to retry.'))
+              else if (assignedToMe.isEmpty)
+                _card(const Text('No reports assigned to you.'))
+              else
+                ...assignedToMe.map((item) => _reportCard(context, item)),
+            ]),
+          ),
           _heading('Due for inspection'),
           if (data == null)
             _card(Text(loading ? 'Loading due inspections...' : 'Due inspections unavailable. Refresh to retry.'))
@@ -4036,6 +4131,25 @@ class _SanitationMapPageState extends State<SanitationMapPage> {
     }
   }
 
+  /// The barangay whose outline contains [point], by name (the one the polygon layer carries), or null.
+  String? _barangayAt(LatLng point) {
+    for (final barangay in _barangayPolygons) {
+      for (final ring in barangay.polygons) {
+        var inside = false;
+        for (var i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+          final a = ring[i], b = ring[j];
+          if ((a.latitude > point.latitude) != (b.latitude > point.latitude) &&
+              point.longitude <
+                  (b.longitude - a.longitude) * (point.latitude - a.latitude) / (b.latitude - a.latitude) + a.longitude) {
+            inside = !inside;
+          }
+        }
+        if (inside) return barangay.name;
+      }
+    }
+    return null;
+  }
+
   Future<void> _openEstablishment(SanitationEstablishment item) async {
     final open = widget.onOpenEstablishment;
     if (open == null) return;
@@ -4077,10 +4191,9 @@ class _SanitationMapPageState extends State<SanitationMapPage> {
     _loadGeoJson();
     staffSessionRevision.addListener(_closeHouseholdCard);
 
-    _hitNotifier.addListener(() {
-      final hit = _hitNotifier.value;
-      _selectBarangay(hit != null && hit.hitValues.isNotEmpty ? hit.hitValues.first as String : null);
-    });
+    // The barangay is chosen on a TAP (the map's onTap), never on touch-down: the polygon layer's hit notifier
+    // is also written by a drag that starts on empty map (a "miss"), and that used to clear the barangay and
+    // rebuild the page under the finger, so the page took the drag.
   }
 
   Future<void> _loadGeoJson() async {
@@ -4307,6 +4420,8 @@ class _SanitationMapPageState extends State<SanitationMapPage> {
         ),
         const SizedBox(height: 12),
         SanitationOsmMapFrame(
+          // Keyed: the barangay chip above comes and goes, and the map must keep its state (camera, gestures).
+          key: const ValueKey('gis-map-frame'),
           mapHeight: 360,
           borderRadius: 18,
           map: Stack(children: [
@@ -4316,8 +4431,11 @@ class _SanitationMapPageState extends State<SanitationMapPage> {
                 initialZoom: 12,
                 minZoom: 8,
                 maxZoom: 18,
-                // A tap on empty map closes the household card.
-                onTap: (_, _) => _closeHouseholdCard(),
+                // A tap chooses the barangay it lands in, or none (empty map); it also closes a card.
+                onTap: (_, point) {
+                  if (_showHouseholds) _selectBarangay(_barangayAt(point));
+                  _closeHouseholdCard();
+                },
               ),
               children: [
                 TileLayer(
@@ -4514,12 +4632,25 @@ class _SanitationMapPageState extends State<SanitationMapPage> {
           ...establishmentPins
               .take(20)
               .map(
-                (item) => SimpleInfoCard(
-                  icon: Icons.apartment_outlined,
-                  title: item.businessName,
-                  subtitle: '${item.businessTypeName} - ${item.barangay}\n${item.locationDetails.description}',
-                  trailing: sanitationEstablishmentMapStatus(item.complianceStatus).label,
-                  statusColor: sanitationEstablishmentMapStatus(item.complianceStatus).color,
+                (item) => Semantics(
+                  // One button-like node for the whole card, named as the pin is.
+                  container: true,
+                  button: true,
+                  excludeSemantics: true,
+                  label: '${item.businessName} — ${sanitationEstablishmentMapStatus(item.complianceStatus).label}',
+                  onTap: widget.onOpenEstablishment == null ? null : () => _openEstablishment(item),
+                  child: GestureDetector(
+                    key: ValueKey('mapped-establishment-${item.id}'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: widget.onOpenEstablishment == null ? null : () => _openEstablishment(item),
+                    child: SimpleInfoCard(
+                      icon: Icons.apartment_outlined,
+                      title: item.businessName,
+                      subtitle: '${item.businessTypeName} - ${item.barangay}\n${item.locationDetails.description}',
+                      trailing: sanitationEstablishmentMapStatus(item.complianceStatus).label,
+                      statusColor: sanitationEstablishmentMapStatus(item.complianceStatus).color,
+                    ),
+                  ),
                 ),
               ),
         ],
@@ -4850,6 +4981,8 @@ class SanitationReportsPage extends StatelessWidget {
     required this.drafts,
     required this.complaints,
     required this.householdRecords,
+    this.api,
+    this.assignedToMe = const [],
     required this.onOpenReport,
     required this.onEditDraft,
     required this.onRetryDraft,
@@ -4865,6 +4998,12 @@ class SanitationReportsPage extends StatelessWidget {
   final List<SanitationReportDraft> drafts;
   final List<SanitationComplaintItem> complaints;
   final List<HouseholdSanitationItem> householdRecords;
+
+  /// Looks up the photos of a report opened in its profile; null: the profile shows what the row has.
+  final TourismApi? api;
+
+  /// Active reports assigned to the signed-in account (empty: the section says so).
+  final List<SanitationComplaintItem> assignedToMe;
   final VoidCallback onOpenReport;
   final ValueChanged<SanitationReportDraft> onEditDraft;
   final ValueChanged<SanitationReportDraft> onRetryDraft;
@@ -4917,7 +5056,12 @@ class SanitationReportsPage extends StatelessWidget {
             ),
           ),
         ],
-        SectionHeader(title: 'Submitted Community Reports'),
+        SectionHeader(title: 'Reports you submitted from this phone'),
+        const Padding(
+          padding: EdgeInsets.only(bottom: 8),
+          child: Text('Reports from the web or the public form appear under Active community reports.',
+              style: TextStyle(color: AppColors.muted, fontSize: 12)),
+        ),
         if (reports.isEmpty)
           const EmptyState(
             icon: Icons.flag_outlined,
@@ -4926,7 +5070,17 @@ class SanitationReportsPage extends StatelessWidget {
         else
           ...reports.map((item) => SanitationReceiptCard(receipt: item)),
         ],
-        SectionHeader(title: complaintsOnly ? 'Pending complaints' : 'Compliance & Alerts'),
+        if (!complaintsOnly && assignedToMe.isNotEmpty) ...[
+          SectionHeader(title: 'Assigned to me'),
+          ...assignedToMe.map((item) => SanitationAlertCard(
+            title: item.category,
+            subtitle: '${complaintLocationLine(item)} - ${item.description}',
+            status: item.priority,
+            onTap: () => Navigator.of(context).push<void>(MaterialPageRoute(
+                builder: (_) => SanitationReportProfilePage(report: item, api: api))),
+          )),
+        ],
+        SectionHeader(title: complaintsOnly ? 'Pending complaints' : 'Active community reports'),
         if (complaintsOnly) Text('Showing ${complaints.length} loaded pending complaint(s). The server may limit this list.'),
         if (complaints.isEmpty)
           const EmptyState(
@@ -4940,6 +5094,8 @@ class SanitationReportsPage extends StatelessWidget {
                   title: item.category,
                   subtitle: '${complaintLocationLine(item)} - ${item.description}',
                   status: item.priority,
+                  onTap: () => Navigator.of(context).push<void>(MaterialPageRoute(
+                      builder: (_) => SanitationReportProfilePage(report: item, api: api))),
                 ),
               ),
       ],
@@ -5872,11 +6028,13 @@ class SanitationAlertCard extends StatelessWidget {
     required this.title,
     required this.subtitle,
     required this.status,
+    this.onTap,
   });
 
   final String title;
   final String subtitle;
   final String status;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -5886,6 +6044,7 @@ class SanitationAlertCard extends StatelessWidget {
       color: color.withValues(alpha: 0.08),
       margin: const EdgeInsets.only(bottom: 10),
       child: ListTile(
+        onTap: onTap,
         leading: Icon(Icons.warning_amber_outlined, color: color),
         title: Text(
           title,

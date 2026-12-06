@@ -33,6 +33,17 @@ class DashboardUiApi extends TourismApi {
               {'id': 12, 'business_name': 'Due Store', 'business_type': 8},
             ],
       'householdRecords': [],
+      // What the staff bootstrap sends for open reports: `reported_date`, never `created_at`.
+      'complaintData': {
+        'rows': empty
+            ? []
+            : [
+                {'id': 1, 'complaint_id': 'old', 'status': 'pending', 'priority': 'medium',
+                  'category': 'Water', 'barangay': 'Mabato', 'reported_date': '2026-09-28'},
+                {'id': 2, 'complaint_id': 'new', 'status': 'pending', 'priority': 'high',
+                  'category': 'Garbage', 'barangay': 'Daungan', 'reported_date': '2026-09-29'},
+              ],
+      },
     };
   }
 
@@ -150,10 +161,10 @@ void main() {
     },
   );
   testWidgets(
-    'pending rows show ordered real times, priority, category and barangay',
+    'active rows show ordered real dates, priority, category and barangay',
     (tester) async {
       await pumpHome(tester, DashboardUiApi());
-      expect(find.text('New complaints from residents'), findsOneWidget);
+      expect(find.text('Active community reports'), findsOneWidget);
       expect(find.text('URGENT'), findsOneWidget);
       expect(find.text('STANDARD'), findsOneWidget);
       expect(
@@ -162,13 +173,9 @@ void main() {
       );
       expect(find.text('Daungan'), findsOneWidget);
       expect(find.text('Mabato'), findsOneWidget);
-      final local = DateTime.parse('2026-09-29T09:30:00+08:00').toLocal();
-      expect(
-        find.text(
-          '${shortDate(local)} ${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}',
-        ),
-        findsOneWidget,
-      );
+      // The bootstrap row has a date, no time of day: the date is what the card shows.
+      expect(find.text('9/29/2026'), findsOneWidget);
+      expect(find.text('9/28/2026'), findsOneWidget);
     },
   );
   testWidgets('See all opens existing staff complaints, never public tracker', (
@@ -215,7 +222,7 @@ void main() {
     ]) {
       count(label, '0');
     }
-    expect(find.text('No new complaints.'), findsOneWidget);
+    expect(find.text('No active community reports.'), findsOneWidget);
     expect(find.text('No inspections due in this window.'), findsOneWidget);
   });
   testWidgets('loading then failure never displays zero or empty lists', (
@@ -239,7 +246,7 @@ void main() {
       find.text('Due inspections unavailable. Refresh to retry.'),
       findsOneWidget,
     );
-    expect(find.text('No new complaints.'), findsNothing);
+    expect(find.text('No active community reports.'), findsNothing);
     expect(find.text('No inspections due in this window.'), findsNothing);
     expect(find.text('0'), findsNothing);
   });

@@ -93,7 +93,8 @@ test("community reports map only eligible stored pairs while keeping all reports
   ]);
   expect(summary("Total Reports")).toBe("4");
   expect(summary("Pending")).toBe("4");
-  expect(within(screen.getByRole("complementary")).getAllByRole("button")).toHaveLength(4);
+  // The record rows (the chosen one also has its Open details button).
+  expect(document.querySelectorAll(".gis-list .gis-item")).toHaveLength(4);
   expect(screen.getAllByText("Location unavailable for mapping")).toHaveLength(2);
 });
 
@@ -123,7 +124,7 @@ test.each([
   renderCommunityMap([{ ...communityReports()[0], ...changes }]);
   expect(screen.queryAllByTestId("map-marker")).toHaveLength(0);
   expect(summary("Total Reports")).toBe("1");
-  expect(within(screen.getByRole("complementary")).getAllByRole("button")).toHaveLength(1);
+  expect(document.querySelectorAll(".gis-list .gis-item")).toHaveLength(1);
   expect(screen.getByText("Location unavailable for mapping")).toBeInTheDocument();
   expect(screen.getByRole("status")).toHaveTextContent("no map-eligible location");
 });
@@ -160,10 +161,10 @@ test("eligible report pin selection and popups work while unmapped selection cre
   const markers = screen.getAllByTestId("map-marker");
   expect(within(markers[0]).getByText('"Synthetic report"')).toBeInTheDocument();
   fireEvent.click(markers[1]);
-  expect(within(screen.getByRole("complementary")).getAllByText("Synthetic SYNTH-B")).toHaveLength(2);
+  expect(within(screen.getByRole("complementary")).getAllByText("Synthetic SYNTH-B")).toHaveLength(1); // the highlighted row: shown once
   expect(markers[1].getAttribute("data-icon")).toContain('width: 40px');
   fireEvent.click(screen.getByRole("button", { name: /Synthetic SYNTH-D/ }));
-  expect(within(screen.getByRole("complementary")).getAllByText("Synthetic SYNTH-D")).toHaveLength(2);
+  expect(within(screen.getByRole("complementary")).getAllByText("Synthetic SYNTH-D")).toHaveLength(1);
   expect(screen.queryAllByTestId("map-marker")).toHaveLength(2);
   expect(screen.getAllByText('"Synthetic report"')).toHaveLength(2);
 });
