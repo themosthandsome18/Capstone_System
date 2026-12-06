@@ -1,4 +1,3 @@
-import { complianceLabel } from "../utils/complianceLabel";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import {
@@ -14,6 +13,9 @@ import { useSanitationData } from "../context/SanitationDataContext";
 import useSanitationAutoRefresh from "../context/useSanitationAutoRefresh";
 import { fetchHouseholdRecords } from "../services/sanitationApi";
 import { isArchived } from "../utils/establishmentArchive";
+import {
+  HOUSEHOLD_BAND_COLORS, bandStops, gradientVector, householdBarangayShares, largestStatuses, normalizeBarangayName,
+} from "../utils/householdBands";
 import maubanBarangaysGeoJSON from "../assets/mauban_barangays.json";
 import "leaflet/dist/leaflet.css";
 import L from "leaflet";
@@ -243,6 +245,20 @@ function createCustomPin(color, isSelected = false) {
 
 function formatHouseholdStatus(status) {
   return householdStatusFilters.slice(1).find((entry) => entry.value === status)?.label || "Unknown status";
+}
+
+// The SVG gradient the selected barangay is filled with (see utils/householdBands.js).
+const HOUSEHOLD_BANDS_ID = "gis-household-bands";
+
+const bandStatusLabels = {
+  violation: "Needs Assistance",
+  for_completion: "For Compliance",
+  good_standing: "Good Standing",
+  unknown: "Unknown status",
+};
+
+function joinNames(names) {
+  return names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0];
 }
 
 function formatReportStatus(status) {
@@ -493,8 +509,35 @@ function SanitaryGISMap() {
     return aggregates;
   }, [filteredSourceItems, sourceItems, isHouseholdMode, isCommunityMode]);
 
+  // Households map: the selected barangay is filled in bands of the statuses of ALL its households
+  // (not just the filtered or the mapped ones), as on the mobile app.
+  const selectedBarangayName = isHouseholdMode && barangayFilter !== "All Barangays" ? barangayFilter : null;
+  const householdShares = useMemo(
+    () => (selectedBarangayName ? householdBarangayShares(householdGis.rows, selectedBarangayName) : null),
+    [selectedBarangayName, householdGis.rows]
+  );
+  const bandedFeature = useMemo(() => (
+    householdShares?.total
+      ? maubanBarangaysGeoJSON.features.find((feature) => normalizeBarangayName(feature.properties?.NAME_3)
+        === normalizeBarangayName(selectedBarangayName))
+      : null
+  ), [householdShares, selectedBarangayName]);
+  const bandsKey = bandedFeature ? Object.values(householdShares.counts).join("-") : "";
+
   // GeoJSON boundary styles: prominent line and subtle tint when selected
   const geoJsonStyle = (feature) => {
+    if (bandedFeature && feature === bandedFeature) {
+      // noClip keeps the whole outline in the path, so the bands do not move as the map is panned.
+      return {
+        fillColor: `url(#${HOUSEHOLD_BANDS_ID})`,
+        fillOpacity: 0.6,
+        weight: 3.5,
+        opacity: 1,
+        color: "#0f172a",
+        dashArray: "",
+        noClip: true,
+      };
+    }
     const bgyName = normalizeBgy(feature.properties?.NAME_3);
     const isSelected =
       barangayFilter !== "All Barangays" &&
@@ -856,6 +899,7 @@ function SanitaryGISMap() {
 
       <div className="gis-layout">
         <div className="gis-map">
+          {bandedFeature ? <HouseholdBandsDefs shares={householdShares} feature={bandedFeature} /> : null}
           <MapContainer
             center={maubanCenter}
             zoom={14}
@@ -877,7 +921,7 @@ function SanitaryGISMap() {
 
             {/* GeoJSON Boundary Layer across all modes */}
             <GeoJSON
-              key={`geojson-${mapMode}-${barangayFilter}-${statusFilter}${isEstablishmentMode ? "" : `-${JSON.stringify(barangayAggregates)}`}`}
+              key={`geojson-${mapMode}-${barangayFilter}-${statusFilter}${isEstablishmentMode ? "" : `-${JSON.stringify(barangayAggregates)}`}${bandsKey ? `-bands-${bandsKey}` : ""}`}
               data={maubanBarangaysGeoJSON}
               style={geoJsonStyle}
               onEachFeature={onEachFeature}
@@ -1052,6 +1096,14 @@ function SanitaryGISMap() {
               : "Establishment Records"}
           </h3>
 
+          {selectedBarangayName && !householdUnavailable ? (
+            <HouseholdBarangaySummary
+              name={selectedBarangayName}
+              shares={householdShares}
+              onClear={() => { setBarangayFilter("All Barangays"); setSelectedItemId(null); }}
+            />
+          ) : null}
+
           {selectionDropped ? (
             <p className="gis-empty" role="status" aria-label="Selected establishment">
               The selected establishment no longer matches the current filters.
@@ -1108,6 +1160,67 @@ function SanitaryGISMap() {
         </aside>
       </div>
     </div>
+  );
+}
+
+/** The gradient itself. Its own zero-size SVG, so it does not depend on Leaflet's renderer. */
+function HouseholdBandsDefs({ shares, feature }) {
+  const { x2, y2 } = gradientVector(feature);
+  return (
+    <svg width="0" height="0" aria-hidden="true" focusable="false" style={{ position: "absolute" }}>
+      <defs>
+        <linearGradient id={HOUSEHOLD_BANDS_ID} x1="0" y1="0" x2={x2} y2={y2}>
+          {bandStops(shares).map((stop, index) => (
+            <stop key={index} offset={stop.offset} stopColor={stop.color} />
+          ))}
+        </linearGradient>
+      </defs>
+    </svg>
+  );
+}
+
+function HouseholdBarangaySummary({ name, shares, onClear }) {
+  const { total, counts } = shares;
+  const percent = (count) => Math.round((100 * count) / total);
+  const largest = largestStatuses(counts);
+  const rows = ["violation", "for_completion", "good_standing", ...(counts.unknown ? ["unknown"] : [])];
+  return (
+    <section className="gis-barangay-summary" aria-label="Household status of the selected barangay">
+      <div className="gis-barangay-summary-head">
+        <h4>Brgy. {name}</h4>
+        <button type="button" onClick={onClear}>Clear selection</button>
+      </div>
+      {total === 0 ? (
+        <p>No surveyed households</p>
+      ) : (
+        <>
+          <div className="gis-band-bar" aria-hidden="true">
+            {["violation", "for_completion", "good_standing"].map((status) => {
+              const count = status === "good_standing" ? counts.good_standing + counts.unknown : counts[status];
+              return count ? <i key={status} style={{ width: `${(100 * count) / total}%`, background: HOUSEHOLD_BAND_COLORS[status] }} /> : null;
+            })}
+          </div>
+          <ul>
+            {rows.map((status) => (
+              <li key={status} className={largest.includes(status) ? "largest" : ""}>
+                <i style={{ background: status === "unknown" ? HOUSEHOLD_BAND_COLORS.good_standing : HOUSEHOLD_BAND_COLORS[status] }} />
+                <span>{bandStatusLabels[status]}</span>
+                <strong>{counts[status]} ({percent(counts[status])}%)</strong>
+              </li>
+            ))}
+          </ul>
+          <p>Total: {total} {total === 1 ? "household" : "households"}</p>
+          <p className="gis-band-largest">
+            {largest.length === 1
+              ? `${bandStatusLabels[largest[0]]} is the largest: ${counts[largest[0]]} of ${total} (${percent(counts[largest[0]])}%)`
+              : `${joinNames(largest.map((status) => bandStatusLabels[status]))} are tied as the largest: ${counts[largest[0]]} of ${total} (${percent(counts[largest[0]])}%) each`}
+          </p>
+          {counts.unknown ? (
+            <p className="gis-band-note">Households with an unknown status are shown with the green band, as on the mobile app.</p>
+          ) : null}
+        </>
+      )}
+    </section>
   );
 }
 
