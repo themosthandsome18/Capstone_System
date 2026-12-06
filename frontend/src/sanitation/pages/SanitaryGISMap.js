@@ -325,6 +325,11 @@ function SanitaryGISMap() {
   const focusMarkerRef = useRef(null);
   const listRef = useRef(null);
   const [resetKey, setResetKey] = useState(0);
+  // Two ways a barangay becomes the chosen one. `barangayFitKey` counts the Barangay DROPDOWN choices
+  // (the map fits to that barangay once). `quietKey` counts the choices made ON the map (a polygon
+  // click, a click on empty map, Clear selection): they select or deselect and never move the map.
+  const [barangayFitKey, setBarangayFitKey] = useState(0);
+  const [quietKey, setQuietKey] = useState(0);
   const [householdRequestKey, setHouseholdRequestKey] = useState(0);
   const [householdGis, setHouseholdGis] = useState({ rows: [], loading: true, error: "" });
 
@@ -518,11 +523,14 @@ function SanitaryGISMap() {
     ? chosenItem || null
     : chosenItem || visibleListItems[0];
 
-  // The chosen record's row comes into view in the panel's own scroll (a pin click, a refresh).
+  // The chosen record's row comes into view in the panel's own scroll (a pin click, a refresh). Only
+  // the panel scrolls: element.scrollIntoView would also scroll the WINDOW to bring the row on screen,
+  // which threw the page back up whenever a barangay was clicked on the map.
   const selectedRecordId = selectedItem?.id;
   useEffect(() => {
     const row = listRef.current?.querySelector('[aria-current="true"]');
-    if (row && typeof row.scrollIntoView === "function") row.scrollIntoView({ block: "nearest" });
+    const panel = listRef.current?.closest(".gis-side");
+    if (row && panel) revealRowInPanel(row, panel);
   }, [selectedRecordId, mapMode]);
 
   function handleModeChange(nextMode) {
@@ -677,15 +685,28 @@ function SanitaryGISMap() {
     return tooltipContent;
   };
 
+  // A choice made on the map: the barangay is selected (band fill, summary, list filter) and the map
+  // stays exactly where the user has put it.
   const handleBarangayClick = (bgyName) => {
     setFocus(null);
     const matchingOption = barangays.find(
       (b) => normalizeBgy(b) === normalizeBgy(bgyName)
     );
     if (matchingOption) {
+      setQuietKey((key) => key + 1);
       setBarangayFilter(matchingOption);
       if (isHouseholdMode) setSelectedItemId(null);
     }
+  };
+  // Clear selection, or a click on empty map while a barangay is selected: deselect, map unmoved.
+  const clearBarangayQuietly = () => {
+    setQuietKey((key) => key + 1);
+    setBarangayFilter("All Barangays");
+    setSelectedItemId(null);
+  };
+  const emptyMapClickRef = useRef(null);
+  emptyMapClickRef.current = () => {
+    if (!focus && barangayFilter !== "All Barangays") clearBarangayQuietly();
   };
   // Bound boundary layers keep working with the latest data: in establishment
   // mode the layer is not rebuilt on refresh, so its tooltips update in place.
@@ -709,7 +730,11 @@ function SanitaryGISMap() {
       boundaryLayers.current.set(bgyName, layer);
 
       layer.on({
-        click: () => barangayClickRef.current(bgyName),
+        click: (event) => {
+          // Leaflet lets a layer click reach the map too: stop it, or the map would read it as a click on empty map.
+          if (event) L.DomEvent.stopPropagation(event);
+          barangayClickRef.current(bgyName);
+        },
       });
     }
   };
@@ -871,6 +896,7 @@ function SanitaryGISMap() {
             value={barangayFilter}
             onChange={(event) => {
               setFocus(null);
+              setBarangayFitKey((key) => key + 1);
               setBarangayFilter(event.target.value);
               if (isHouseholdMode) setSelectedItemId(null);
             }}
@@ -1004,6 +1030,7 @@ function SanitaryGISMap() {
             <TileLayer attribution={tileLayer.attribution} url={tileLayer.url} />
 
             <RemovedMapGuard />
+            <EmptyMapClick onEmptyClick={() => emptyMapClickRef.current?.()} />
 
             <FitMapToItems
               items={markerItems}
@@ -1011,6 +1038,8 @@ function SanitaryGISMap() {
               selectedItemId={selectedItemId}
               barangayFilter={barangayFilter}
               resetKey={resetKey}
+              barangayFitKey={barangayFitKey}
+              quietKey={quietKey}
               preferItemBounds={isHouseholdMode}
               ready={!householdUnavailable}
               fitOnIntentOnly={isEstablishmentMode}
@@ -1231,7 +1260,7 @@ function SanitaryGISMap() {
             <HouseholdBarangaySummary
               name={selectedBarangayName}
               shares={householdShares}
-              onClear={() => { setBarangayFilter("All Barangays"); setSelectedItemId(null); }}
+              onClear={clearBarangayQuietly}
             />
           ) : null}
 
@@ -1337,7 +1366,27 @@ function RemovedMapGuard() {
   return null;
 }
 
-function FitMapToItems({ items, focusId = null, selectedItemId, barangayFilter, resetKey, preferItemBounds, ready, fitOnIntentOnly = false, intentKey = "" }) {
+/** Scrolls ONLY the side panel so [row] shows in it. Never the window. */
+function revealRowInPanel(row, panel) {
+  const rowBox = row.getBoundingClientRect();
+  const panelBox = panel.getBoundingClientRect();
+  if (rowBox.top < panelBox.top) panel.scrollTop -= panelBox.top - rowBox.top;
+  else if (rowBox.bottom > panelBox.bottom) panel.scrollTop += rowBox.bottom - panelBox.bottom;
+}
+
+/** A click on empty map (polygon clicks are stopped before they get here). */
+function EmptyMapClick({ onEmptyClick }) {
+  const map = useMap();
+  useEffect(() => {
+    if (typeof map.on !== "function") return undefined;
+    const handler = () => onEmptyClick();
+    map.on("click", handler);
+    return () => map.off?.("click", handler);
+  }, [map, onEmptyClick]);
+  return null;
+}
+
+function FitMapToItems({ items, focusId = null, selectedItemId, barangayFilter, resetKey, barangayFitKey = 0, quietKey = 0, preferItemBounds, ready, fitOnIntentOnly = false, intentKey = "" }) {
   const map = useMap();
   const fittedHouseholdView = useRef(null);
   // Establishment mode: the view only moves for a user intent (selection,
@@ -1346,8 +1395,15 @@ function FitMapToItems({ items, focusId = null, selectedItemId, barangayFilter, 
   const fittedIntent = useRef(null);
   // Leaving focus mode ("Show all") shows every marker again without moving the map.
   const lastFocusId = useRef(focusId);
+  // A barangay chosen on the map moves nothing; one chosen from the dropdown fits the map to it once.
+  const lastQuietKey = useRef(quietKey);
+  const lastBarangayFitKey = useRef(barangayFitKey);
 
   useEffect(() => {
+    const quiet = quietKey !== lastQuietKey.current;
+    lastQuietKey.current = quietKey;
+    const dropdownChoice = barangayFitKey !== lastBarangayFitKey.current;
+    lastBarangayFitKey.current = barangayFitKey;
     if (!ready) return undefined;
     if (fitOnIntentOnly) {
       const intent = JSON.stringify([intentKey, selectedItemId, barangayFilter, resetKey]);
@@ -1360,6 +1416,11 @@ function FitMapToItems({ items, focusId = null, selectedItemId, barangayFilter, 
     const viewKey = JSON.stringify([items.map(({ id, position }) => [id, position]), selectedItemId, barangayFilter, resetKey]);
     const leavingFocus = lastFocusId.current != null && focusId == null;
     lastFocusId.current = focusId;
+    if (quiet) {
+      // Selected on the map: the new list of markers is shown, the view stays.
+      fittedHouseholdView.current = preferItemBounds ? viewKey : null;
+      return undefined;
+    }
     if (leavingFocus) {
       fittedHouseholdView.current = preferItemBounds ? viewKey : null;
       return undefined;
@@ -1367,6 +1428,24 @@ function FitMapToItems({ items, focusId = null, selectedItemId, barangayFilter, 
     if (preferItemBounds && fittedHouseholdView.current === viewKey) return undefined;
     const fitView = () => {
       fittedHouseholdView.current = preferItemBounds ? viewKey : null;
+      // The Barangay dropdown: fit the whole barangay, with room around it and never closer than
+      // needed to show it (maxZoom 15), animated once.
+      if (dropdownChoice && barangayFilter && barangayFilter !== "All Barangays") {
+        const chosen = maubanBarangaysGeoJSON?.features?.find(
+          (f) => f.properties?.NAME_3?.toLowerCase().trim() === barangayFilter.toLowerCase().trim()
+        );
+        if (chosen) {
+          try {
+            const bounds = L.geoJSON(chosen).getBounds();
+            if (bounds.isValid()) {
+              map.fitBounds(bounds, { padding: [40, 40], maxZoom: 15 });
+              return;
+            }
+          } catch (e) {
+            // fall through to the usual fit
+          }
+        }
+      }
       if (selectedItemId) {
         const selected = items.find((i) => i.id === selectedItemId);
         if (selected && selected.position) {
@@ -1418,7 +1497,7 @@ function FitMapToItems({ items, focusId = null, selectedItemId, barangayFilter, 
     }
     fitView();
     return undefined;
-  }, [items, map, focusId, selectedItemId, barangayFilter, resetKey, preferItemBounds, ready, fitOnIntentOnly, intentKey]);
+  }, [items, map, focusId, selectedItemId, barangayFilter, resetKey, barangayFitKey, quietKey, preferItemBounds, ready, fitOnIntentOnly, intentKey]);
 
   return null;
 }

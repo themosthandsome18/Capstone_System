@@ -164,13 +164,22 @@ describe("the Households panel", () => {
     expect(row("Head 3")).toHaveAttribute("aria-current", "true");
   });
 
-  test("the selected row is scrolled into view", async () => {
+  test("the selected row is brought into view in the side panel's own scroll, never the page", async () => {
     await households();
     pickBarangay("San Roque");
     Element.prototype.scrollIntoView.mockClear();
+    const box = (top, bottom) => ({ top, bottom, left: 0, right: 10, width: 10, height: bottom - top, x: 0, y: top });
+    const rect = jest.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function measure() {
+      if (this.classList?.contains("gis-side")) return box(100, 400);
+      if (this.getAttribute?.("aria-current") === "true") return box(600, 650);
+      return box(0, 0);
+    });
+    const panel = document.querySelector(".gis-side");
+    const before = panel.scrollTop;
     fireEvent.click(row("Head 3"));
-    expect(Element.prototype.scrollIntoView.mock.instances).toContain(row("Head 3"));
-    expect(Element.prototype.scrollIntoView.mock.calls[0][0]).toMatchObject({ block: "nearest" });
+    expect(panel.scrollTop).toBeGreaterThan(before);
+    expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled();
+    rect.mockRestore();
   });
 
   test("Open profile is reachable for the selected household, and only for it", async () => {
