@@ -479,6 +479,11 @@ class Resort(models.Model):
     itinerary_ids = models.JSONField(default=list)
     image_key = models.CharField(max_length=80, blank=True)
     monthly_arrivals = models.PositiveIntegerField(default=0)
+    # The lowest price a visitor pays here, in pesos ("Starting price" on the web form and the phone). Optional: null means nobody has said, and the
+    # screens then show nothing (never 0). Staff-written. No default and no backfill.
+    starting_price = models.DecimalField(
+        max_digits=10, decimal_places=2, null=True, blank=True, validators=[MinValueValidator(0)]
+    )
     # Whether the app offers this destination (its list and the registration form). An inactive one stays on the web and in every
     # record that names it; it is never deleted by being inactive.
     is_active = models.BooleanField(default=True)

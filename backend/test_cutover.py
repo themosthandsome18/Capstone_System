@@ -194,25 +194,29 @@ class CutoverTests(unittest.TestCase):
                          (est,'archived_by_id'):('int4','YES',None,None),(est,'archive_reason'):('text','NO',"''::text",None)})
             cons.append((est,'f',True,'FOREIGN KEY (archived_by_id) REFERENCES auth_user(id) DEFERRABLE INITIALLY DEFERRED'))
             idx.append((est,'san_est_archived_idx',True,'CREATE INDEX san_est_archived_idx ON public.api_sanitaryestablishment USING btree (is_archived)'))
+        if len(gate.APPROVED) > 9 and gate.APPROVED[9] in done:
+            cols[('api_resort','starting_price')] = ('numeric','YES',None,None)
         return cols, cons, idx
 
-    def test_0086_is_approved_after_0085_and_pending_with_0087(self):
+    def test_0086_is_approved_after_0085_and_pending_with_0087_and_0088(self):
         self.assertEqual(self.gate.APPROVED[7], '0086_userprofile_sanitation_account_type')
         self.assertEqual(self.gate.APPROVED[6], '0085_sanitaryinspection_draft_provenance')
         through_0085 = self.gate.APPROVED[:7]
         conn,executor=self.database(applied=through_0085)
         with patch.object(self.gate,'physical_schema',return_value=self.full_schema(through_0085)):
             self.assertEqual(self.gate.validate_database(conn,executor),
-                             ['0086_userprofile_sanitation_account_type', '0087_sanitaryestablishment_archive'])
+                             ['0086_userprofile_sanitation_account_type', '0087_sanitaryestablishment_archive',
+                              '0088_resort_starting_price'])
             with self.assertRaises(self.gate.CutoverError): self.gate.validate_database(conn,executor,True)
 
-    def test_0087_is_the_approved_leaf_and_a_pending_suffix_after_0086(self):
-        self.assertEqual(self.gate.APPROVED[-1], '0087_sanitaryestablishment_archive')
-        self.assertEqual(self.gate.APPROVED[-2], '0086_userprofile_sanitation_account_type')
+    def test_0087_is_approved_after_0086_and_a_pending_suffix_with_0088(self):
+        self.assertEqual(self.gate.APPROVED[8], '0087_sanitaryestablishment_archive')
+        self.assertEqual(self.gate.APPROVED[7], '0086_userprofile_sanitation_account_type')
         through_0086 = self.gate.APPROVED[:8]
         conn,executor=self.database(applied=through_0086)
         with patch.object(self.gate,'physical_schema',return_value=self.full_schema(through_0086)):
-            self.assertEqual(self.gate.validate_database(conn,executor), ['0087_sanitaryestablishment_archive'])
+            self.assertEqual(self.gate.validate_database(conn,executor),
+                             ['0087_sanitaryestablishment_archive', '0088_resort_starting_price'])
             with self.assertRaises(self.gate.CutoverError): self.gate.validate_database(conn,executor,True)
 
     def test_0087_recorded_requires_columns_defaults_foreign_key_and_index(self):
@@ -269,6 +273,40 @@ class CutoverTests(unittest.TestCase):
         conn,executor=self.database(applied=through_0085)
         cols, cons, idx = self.full_schema(through_0085)
         cols[('api_userprofile','sanitation_account_type')] = ('varchar','NO',"''::character varying",32)
+        with patch.object(self.gate,'physical_schema',return_value=(cols, cons, idx)):
+            with self.assertRaises(self.gate.CutoverError): self.gate.validate_database(conn,executor)
+
+    def test_0088_is_the_approved_leaf_and_the_only_pending_step_after_0087(self):
+        self.assertEqual(self.gate.APPROVED[-1], '0088_resort_starting_price')
+        self.assertEqual(self.gate.APPROVED[-2], '0087_sanitaryestablishment_archive')
+        through_0087 = self.gate.APPROVED[:9]
+        conn,executor=self.database(applied=through_0087)
+        with patch.object(self.gate,'physical_schema',return_value=self.full_schema(through_0087)):
+            self.assertEqual(self.gate.validate_database(conn,executor), ['0088_resort_starting_price'])
+            with self.assertRaises(self.gate.CutoverError): self.gate.validate_database(conn,executor,True)
+
+    def test_0088_recorded_requires_a_nullable_numeric_column(self):
+        conn,executor=self.database(applied=self.gate.APPROVED)
+        schema = self.full_schema(self.gate.APPROVED)
+        self.assertIn(('api_resort','starting_price'), schema[0])
+        with patch.object(self.gate,'physical_schema',return_value=schema):
+            self.assertEqual(self.gate.validate_database(conn,executor,True), [])
+        key = ('api_resort','starting_price')
+        for wrong in (('numeric','NO',None,None), ('float8','YES',None,None), ('varchar','YES',None,None),
+                      ('numeric','YES','0',None)):
+            with self.subTest(value=wrong):
+                cols = dict(schema[0]); cols[key] = wrong
+                with patch.object(self.gate,'physical_schema',return_value=(cols, schema[1], schema[2])):
+                    with self.assertRaises(self.gate.CutoverError): self.gate.validate_database(conn,executor,True)
+        cols = dict(schema[0]); del cols[key]
+        with patch.object(self.gate,'physical_schema',return_value=(cols, schema[1], schema[2])):
+            with self.assertRaises(self.gate.CutoverError): self.gate.validate_database(conn,executor,True)
+
+    def test_0088_column_without_its_record_is_rejected(self):
+        through_0087 = self.gate.APPROVED[:9]
+        conn,executor=self.database(applied=through_0087)
+        cols, cons, idx = self.full_schema(through_0087)
+        cols[('api_resort','starting_price')] = ('numeric','YES',None,None)
         with patch.object(self.gate,'physical_schema',return_value=(cols, cons, idx)):
             with self.assertRaises(self.gate.CutoverError): self.gate.validate_database(conn,executor)
 

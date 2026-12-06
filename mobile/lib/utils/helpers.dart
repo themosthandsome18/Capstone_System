@@ -91,6 +91,21 @@ double jsonDouble(Object? value, [double fallback = 0]) {
   return double.tryParse('$value') ?? fallback;
 }
 
+/// A price in pesos from the server: a number, or a decimal as text ("1500.00"). Anything else, and anything below 0, is no price (null).
+double? jsonPrice(Object? value) {
+  final price = value is num ? value.toDouble() : (value is String ? double.tryParse(value.trim()) : null);
+  if (price == null || price.isNaN || price.isInfinite || price < 0) return null;
+  return price;
+}
+
+/// "₱1,500"; with cents only when there are some: "₱1,500.50".
+String formatPeso(double value) {
+  final cents = (value * 100).round();
+  final whole = formatCount(cents ~/ 100);
+  final rest = cents % 100;
+  return rest == 0 ? '₱$whole' : '₱$whole.${rest.toString().padLeft(2, '0')}';
+}
+
 LatLng? latLngFromText(String latitude, String longitude) {
   final lat = double.tryParse(latitude.trim());
   final lng = double.tryParse(longitude.trim());

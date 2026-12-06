@@ -15,8 +15,8 @@ services. No keys, credentials or production environment values belong in this f
 | Phase | CAPSTONE_BUILD_MODE | CAPSTONE_RUNTIME_MODE | Effect |
 | --- | --- | --- | --- |
 | Maintenance bridge / recovery | maintenance | maintenance | No Django, collectstatic, migrations, upload processing or database connection |
-| Approved upgrade | upgrade | candidate | Validates canonical history/schema and exact pending suffix, migrates through 0087, then collectstatic |
-| Candidate acceptance | serve | candidate | Requires schema through 0087; collectstatic only, no migrations |
+| Approved upgrade | upgrade | candidate | Validates canonical history/schema and exact pending suffix, migrates through 0088, then collectstatic |
+| Candidate acceptance | serve | candidate | Requires schema through 0088; collectstatic only, no migrations |
 | Reopen | serve | open | Same reviewed backend; compatible schema required; no migrations |
 
 Missing/invalid build modes/combinations stop the build before pip/Django.
@@ -60,7 +60,7 @@ The gate protects HTTP only: stop all separate cleanup/ORM/import/SQL writers.
 ## Exact migration guard and limits
 
 Baseline0078 must be recorded. Pending operations must be exactly a forward suffix
-of 0079..0087; other apps' pending migrations, reversals, later API leaves, unknown
+of 0079..0088; other apps' pending migrations, reversals, later API leaves, unknown
 API history and recorder/schema mismatches stop execution. The guard checks new
 column types/nullability/database defaults, admission key/index, Tourism linkage
 FK/unique/provenance and base-inspection FK. No fake, automatic reconciliation,
@@ -81,6 +81,9 @@ inserting profiles while a deploy replaces it. No backfill; its reverse drops th
 `is_archived` bool NOT NULL default `false`, `archived_at` timestamptz NULL, `archived_by_id` int4 NULL
 (FK auth_user, checked) and `archive_reason` text NOT NULL default `''::text`, plus a valid
 `san_est_archived_idx` btree index (checked). Release runbook: [release-0087-establishment-archive.md](release-0087-establishment-archive.md).
+0088 (Resort starting price, prepared 2026-12-07, not deployed) adds to `api_resort` one column, `starting_price`
+numeric(10,2) NULL with no database default (checked as `numeric`, nullable, no default). No backfill; reverse drops the column.
+Release runbook: [release-0088-resort-starting-price.md](release-0088-resort-starting-price.md).
 
 
 ## Controlled sequence (separate explicit owner release approval required)

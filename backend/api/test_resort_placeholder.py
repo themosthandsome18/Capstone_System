@@ -312,8 +312,8 @@ class TheWebSeesTheKeyAndThePhoneDoesNotTests(TestCase):
 
     def test_the_phone_still_gets_every_key_it_had(self):
         before = {"resort_id", "resort_name", "with_mayors_permit", "type", "location", "short_description", "tourism_rating", "access",
-                  "itinerary_ids", "image_key", "is_active", "monthly_arrivals", "yearly_arrivals", "review_count", "latitude", "longitude",
-                  "coordinates", "images"}
+                  "itinerary_ids", "image_key", "is_active", "monthly_arrivals", "yearly_arrivals", "review_count", "starting_price", "latitude",
+                  "longitude", "coordinates", "images"}
         row = APIClient().get("/api/mobile/tourism/bootstrap/").json()["referenceTables"]["resorts"][0]
 
         self.assertEqual(set(row), before)

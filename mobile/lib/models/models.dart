@@ -1314,6 +1314,7 @@ class Destination {
     this.images = const [],
     this.reviewCount,
     this.yearlyArrivals = 0,
+    this.startingPrice,
   });
 
   final int id;
@@ -1322,6 +1323,13 @@ class Destination {
   final String location;
   final String description;
   final double rating;
+
+  /// The lowest price a visitor pays, in pesos (`starting_price`). null when the server does not say (an older one) or nobody has set one:
+  /// the screens then show nothing. It is never 0 by default; a real 0 is a price.
+  final double? startingPrice;
+
+  /// "₱1,500" ("₱1,500.50" with cents); null when there is no price.
+  String? get startingPriceLabel => startingPrice == null ? null : formatPeso(startingPrice!);
 
   /// How many reviews the rating is the average of (`review_count`); null when the server does not say (an older one).
   final int? reviewCount;
@@ -1370,6 +1378,7 @@ class Destination {
       imageKey: imageKey,
       monthlyArrivals: jsonInt(json['monthly_arrivals']),
       yearlyArrivals: jsonInt(json['yearly_arrivals']),
+      startingPrice: jsonPrice(json['starting_price']),
       hasMayorPermit: jsonBool(json['with_mayors_permit']),
       access: '${json['access'] ?? ''}',
       latitude: jsonDouble(json['latitude'], 14.18),
