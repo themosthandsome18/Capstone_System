@@ -48,7 +48,7 @@ void main() {
     await pumpEdit(tester, withRemarks());
     expect(remarksText(), findsOneWidget);
     expect(tester.widget<Text>(remarksText()).data, webRemarks);
-    expect(find.text('Remarks (from the web, read-only)'), findsOneWidget);
+    expect(find.text('Remarks'), findsOneWidget);
     expect(find.descendant(of: find.byKey(const ValueKey('household-remarks-readonly')),
         matching: find.byType(EditableText)), findsNothing);
     expect(anyRemarksInput(), findsNothing);

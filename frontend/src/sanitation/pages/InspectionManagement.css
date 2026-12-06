@@ -30,3 +30,19 @@
   .inspection-modal .inspection-checklist-title { flex-wrap: wrap; gap: 8px; }
   .inspection-modal .inspection-note-actions { max-width: 100px; }
 }
+
+/* Photo documentation: one photo, attached on the first save. */
+.inspection-photo { margin-top: 12px; }
+.inspection-photo-input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.inspection-photo button.photo-upload-box { width: 100%; height: auto; min-height: 76px; margin-top: 0; padding: 12px; flex-direction: column; gap: 4px; border-style: dashed; background: #fff; color: #444; font: inherit; cursor: pointer; }
+.inspection-photo button.photo-upload-box small { color: #666; font-size: 12px; }
+.inspection-photo button.photo-upload-box:hover, .inspection-photo button.photo-upload-box.is-over { border-color: #176b46; background: #f0f6f2; }
+.inspection-photo button.photo-upload-box:focus-visible { outline: 3px solid #2674ad; outline-offset: 2px; }
+.inspection-photo button:disabled { cursor: default; opacity: .6; }
+.inspection-photo-selected { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; padding: 12px; border: 1px solid #bfc6c1; border-radius: 8px; }
+.inspection-photo-selected img { width: 120px; height: 90px; object-fit: contain; border-radius: 6px; background: #f3f5f4; }
+.inspection-photo-selected div { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; }
+.inspection-photo-name { font-weight: 700; overflow-wrap: anywhere; }
+.inspection-photo-selected small, .inspection-photo-note { color: #555; font-size: 13px; }
+.inspection-photo-saved { display: inline-block; margin-top: 12px; }
+.inspection-photo-saved img { display: block; max-width: 100%; max-height: 260px; border: 1px solid #d3e2d8; border-radius: 8px; }

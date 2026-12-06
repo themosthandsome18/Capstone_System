@@ -2142,10 +2142,13 @@ String _inspectionTimestamp(Object? value) {
 }
 
 class InspectionStateRequirement {
-  const InspectionStateRequirement(this.id, this.name, this.isComplied, this.fromBase);
+  const InspectionStateRequirement(this.id, this.name, this.isComplied, this.fromBase, {this.note = ''});
   final int id;
   final String name;
   final bool isComplied, fromBase;
+
+  /// The previous inspection's note for this requirement, when it may be carried forward.
+  final String note;
 }
 
 class SanitationRequirementState {
@@ -2165,7 +2168,10 @@ class SanitationRequirementState {
       }
       final id = _inspectionId(raw['requirement_id']);
       if (!ids.add(id)) throw const FormatException('Duplicate catalogue identity.');
-      return InspectionStateRequirement(id, _inspectionString(raw['name']), raw['is_complied'] as bool, raw['from_base'] as bool);
+      // An older server sends no `note`: absent or null is an empty note.
+      final note = raw['note'] == null ? '' : _inspectionString(raw['note']);
+      return InspectionStateRequirement(id, _inspectionString(raw['name']), raw['is_complied'] as bool,
+          raw['from_base'] as bool, note: note);
     }));
     if (zeroRequirements != requirements.isEmpty) throw const FormatException('Inconsistent zero requirements.');
   }
@@ -2212,6 +2218,9 @@ class SanitationInspectionRecord {
     nextDueDate = json['next_due_date'] as String? ?? '';
     inspectorName = json['inspector_name'] as String? ?? '';
     findings = _inspectionString(json['findings']); remarks = _inspectionString(json['remarks']);
+    // Display only: a missing or unusable value is no photo, never a broken record.
+    final photo = json['photo_documentation'];
+    photoDocumentation = photo is String ? photo.trim() : '';
     final rowIds = <int>{};
     checklistItems = List.unmodifiable((json['checklist_items'] as List).map((raw) {
       if (raw is! Map || raw['is_complied'] is! bool) throw const FormatException('Invalid saved observation.');
@@ -2225,6 +2234,7 @@ class SanitationInspectionRecord {
   late final bool isDraft, baseInspectionKnownEmpty;
   late final int? baseInspectionId;
   late final String status, inspectionDate, createdAt, nextDueDate, inspectorName, findings, remarks;
+  late final String photoDocumentation;
   late final String? finalizedAt;
   late final Map<String, dynamic>? expectedRequirementCatalogue;
   late final List<InspectionChecklistDraft> checklistItems;

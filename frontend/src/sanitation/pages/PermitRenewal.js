@@ -1,5 +1,5 @@
 import { currentEstablishments } from "../utils/establishmentArchive";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   FiAlertTriangle,
   FiCalendar,
@@ -13,7 +13,6 @@ import {
   FiX,
 } from "react-icons/fi";
 import { useSanitationData } from "../context/SanitationDataContext";
-import LoadingOverlay from "../../shared/LoadingOverlay";
 
 function getNextStageLabel(currentStage) {
   if (currentStage === "payment_pending") return "Proceed to: Approved";
@@ -50,7 +49,40 @@ function getStageLabel(stage, recordedLabel) {
   return recordedLabel || stageOptions.find((item) => item.value === stage)?.label || stage || "Stage not recorded";
 }
 
+const isReleased = (row) => row.stage === "released";
+
+/** The establishment holds one permit expiry, the sanitary one: none is recorded for a Health Permit. */
+function currentPermitExpiry(row, establishments) {
+  if (isHealthPermit(row.permit_type)) {
+    return "Not recorded for Health Permits";
+  }
+  const establishment = establishments.find((item) => String(item.id) === String(row.establishment));
+  return formatRecordedDate(establishment?.permit_expiry_date);
+}
+
+/** The checklist with these ticks applied, in order. */
+function applyTicks(submitted, ticks) {
+  return ticks.reduce((list, { requirement, ticked }) => {
+    if (!ticked) return list.filter((item) => item !== requirement);
+    return list.includes(requirement) ? list : [...list, requirement];
+  }, submitted);
+}
+
+const isHealthPermit = (permitType) => String(permitType || "").trim().toLowerCase() === "health permit";
+
+/** What filing may copy from the establishment: only values it records. They are the sanitary
+ * permit's, so a Health Permit has none. */
+function recordedPermit(establishment, permitType) {
+  if (!establishment || isHealthPermit(permitType)) return { number: "", expiry: "" };
+  return {
+    number: String(establishment.permit_number || "").trim(),
+    expiry: establishment.permit_expiry_date || "",
+  };
+}
+
 const initialForm = {
+  permit_number: "",
+  expiry_date: "",
   establishment: "",
   permit_type: "Sanitary Permit",
   submitted_requirements: [],
@@ -85,11 +117,23 @@ function PermitRenewal() {
     barangay: "all",
   });
   const [isNewOpen, setIsNewOpen] = useState(false);
+  // "open": every stage but Released (Lapsed included). "history": Released.
+  const [view, setView] = useState("open");
+  const [existing, setExisting] = useState(null);
+  const [busyNote, setBusyNote] = useState("");
   const [detail, setDetail] = useState(null);
   const [form, setForm] = useState(initialForm);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
   const [actionError, setActionError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [listStale, setListStale] = useState(false);
+  const [tickError, setTickError] = useState(null);
+  // Per renewal with unsaved ticks: what the server last confirmed, and the ticks still to send.
+  const tickQueues = useRef(new Map());
+  const [, setTickVersion] = useState(0);
+  const filing = useRef(false);
+  const stageActionFor = useRef(null);
 
   const formRequirementOptions = useMemo(
     () =>
@@ -101,11 +145,61 @@ function PermitRenewal() {
     [businessTypes, establishments, form.establishment]
   );
 
+  const currentRows = useMemo(() => rows.filter((row) => !row.establishment_is_archived), [rows]);
+  const historyCount = currentRows.filter(isReleased).length;
+  const selected = establishments.find((item) => String(item.id) === String(form.establishment));
+  const recorded = recordedPermit(selected, form.permit_type);
+  const needsNumber = Boolean(selected) && !recorded.number;
+  const needsExpiry = Boolean(selected) && !recorded.expiry;
+
+  const openRenewalOf = (establishmentId) => currentRows.find((row) => !isReleased(row)
+    && String(row.establishment) === String(establishmentId)
+    && String(row.permit_type || "").trim().toLowerCase() === form.permit_type.toLowerCase());
+  // Only those without a renewal in progress for this permit type; they return once it is released.
+  const eligible = establishments.filter((item) => !openRenewalOf(item.id));
+  const selectedOpen = selected ? openRenewalOf(selected.id) : null;
+  const selectedName = selected?.business_name;
+  const selectedOpenId = selectedOpen?.renewal_id;
+
+  // A choice that is no longer offered is cleared, with the reason. Not while filing: the new
+  // renewal reaches the list just before the form closes.
+  useEffect(() => {
+    if (!isNewOpen || saving || !selectedOpenId) return;
+    setForm((current) => ({ ...current, establishment: "", submitted_requirements: [], permit_number: "", expiry_date: "" }));
+    setBusyNote(`${selectedName} already has a renewal in progress (${selectedOpenId}). Open it from the Open list.`);
+    setExisting(null);
+    setFormError("");
+  }, [isNewOpen, saving, selectedName, selectedOpenId]);
+
   useEffect(() => {
     if (!renewalData) {
       refreshRenewalData(filters);
     }
   }, [filters, refreshRenewalData, renewalData]);
+
+  // The open details follow the list as the server's answers arrive.
+  useEffect(() => {
+    setDetail((current) => {
+      const fresh = current && rows.find((row) => row.id === current.id);
+      return fresh ? { ...current, ...fresh } : current;
+    });
+  }, [rows]);
+
+  useEffect(() => {
+    if (!notice) return undefined;
+    const timer = setTimeout(() => setNotice(""), 6000);
+    return () => clearTimeout(timer);
+  }, [notice]);
+
+  // Never fails the save it follows: it only says that the list may be behind.
+  async function refreshListQuietly() {
+    try {
+      await refreshRenewalData({});
+      setListStale(false);
+    } catch {
+      setListStale(true);
+    }
+  }
 
   const filteredRows = useMemo(() => {
     const keyword = filters.search.trim().toLowerCase();
@@ -125,6 +219,7 @@ function PermitRenewal() {
         .toLowerCase();
 
       return (
+        isReleased(row) === (view === "history") &&
         searchText.includes(keyword) &&
         (filters.stage === "all" || row.stage === filters.stage) &&
         (filters.business_type_id === "all" ||
@@ -135,10 +230,35 @@ function PermitRenewal() {
         (filters.barangay === "all" || row.barangay === filters.barangay)
       );
     });
-  }, [establishments, filters, rows]);
+  }, [establishments, filters, rows, view]);
 
   function updateFilter(field, value) {
+    // Picking a stage goes to the view that holds it.
+    if (field === "stage" && value !== "all") setView(value === "released" ? "history" : "open");
     setFilters((current) => ({ ...current, [field]: value }));
+  }
+
+  function changeView(next) {
+    setView(next);
+    setFilters((current) => (current.stage === "all" || (current.stage === "released") === (next === "history")
+      ? current : { ...current, stage: "all" }));
+  }
+
+  async function openExisting() {
+    let row = rows.find((item) => item.id === existing.pk);
+    if (!row) {
+      const data = await refreshRenewalData({}).catch(() => null);
+      row = data?.rows?.find((item) => item.id === existing.pk);
+    }
+    if (!row) {
+      setFormError(`${existing.id} could not be loaded. Refresh the page and open it from the list.`);
+      return;
+    }
+    setExisting(null);
+    setFormError("");
+    setIsNewOpen(false);
+    changeView(isReleased(row) ? "history" : "open");
+    setDetail(row);
   }
 
   function updateForm(field, value) {
@@ -148,9 +268,19 @@ function PermitRenewal() {
       if (field === "establishment") {
         next.submitted_requirements = [];
       }
+      // Typed permit details belong to one establishment and one permit type.
+      if (field === "establishment" || field === "permit_type") {
+        next.permit_number = "";
+        next.expiry_date = "";
+      }
 
       return next;
     });
+    if (field === "establishment" || field === "permit_type") {
+      setExisting(null);
+      setFormError("");
+      setBusyNote("");
+    }
   }
 
   function toggleRequirement(requirement) {
@@ -167,8 +297,11 @@ function PermitRenewal() {
 
   async function handleCreateRenewal(event) {
     event.preventDefault();
+    if (filing.current) return;
+    filing.current = true;
     setSaving(true);
     setFormError("");
+    setExisting(null);
 
     try {
       const establishment = establishments.find(
@@ -180,12 +313,20 @@ function PermitRenewal() {
         return;
       }
 
-      await createRenewal({
+      // Nothing is made up: a value the establishment does not record has to be typed.
+      const permitNumber = recorded.number || form.permit_number.trim();
+      const expiryDate = recorded.expiry || form.expiry_date;
+      if (!permitNumber || !expiryDate) {
+        const missing = [!permitNumber && "permit number", !expiryDate && "permit expiry date"].filter(Boolean);
+        setFormError(`Enter the ${missing.join(" and ")} shown on the permit.`);
+        return;
+      }
+
+      const created = await createRenewal({
         establishment: Number(form.establishment),
-        permit_number: establishment.permit_number || `SP-${new Date().getFullYear()}`,
+        permit_number: permitNumber,
         permit_type: form.permit_type,
-        expiration_date:
-          establishment.permit_expiry_date || new Date().toISOString().slice(0, 10),
+        expiration_date: expiryDate,
         stage: "application_filed",
         submitted_requirements: form.submitted_requirements,
         remarks: form.remarks,
@@ -194,25 +335,43 @@ function PermitRenewal() {
 
       setForm(initialForm);
       setIsNewOpen(false);
+      changeView("open");
+      setNotice(created?.renewal_id ? `Renewal ${created.renewal_id} filed.` : "Renewal filed.");
+      refreshListQuietly();
     } catch (requestError) {
       setFormError(requestError.message || "Unable to file renewal.");
+      const details = requestError.details;
+      if (details?.code === "renewal_already_open") {
+        setExisting({ pk: details.existing_renewal, id: details.existing_renewal_id });
+      }
     } finally {
+      filing.current = false;
       setSaving(false);
     }
+  }
+
+  // A stage change goes after this renewal's unsaved ticks, and not at all if one was refused.
+  async function afterTicks(queue) {
+    if (!(await queue.done)) throw new Error("A checklist change could not be saved, so the stage was not changed.");
   }
 
   async function handleAdvance(row) {
     setSaving(true);
     setActionError("");
     try {
+      stageActionFor.current = row.id;
+      const unsaved = tickQueues.current.get(row.id);
+      if (unsaved) await afterTicks(unsaved);
       const updated = await updateRenewal(row.id, { action: "advance_stage" });
       if (updated) {
-        setDetail((current) => (current && current.id === row.id ? { ...current, ...updated } : updated));
+        setDetail((current) => (current && current.id === row.id ? { ...current, ...updated } : current));
       }
-      await refreshRenewalData(filters);
+      if (updated?.stage === "released") setNotice(`Renewal ${row.renewal_id} released. It is now in History.`);
+      await refreshListQuietly();
     } catch (requestError) {
       setActionError(requestError.message || "Unable to advance renewal.");
     } finally {
+      stageActionFor.current = null;
       setSaving(false);
     }
   }
@@ -221,60 +380,65 @@ function PermitRenewal() {
     setSaving(true);
     setActionError("");
     try {
+      stageActionFor.current = row.id;
+      const unsaved = tickQueues.current.get(row.id);
+      if (unsaved) await afterTicks(unsaved);
       const updated = await updateRenewal(row.id, { action: "mark_released" });
       if (updated) {
         setDetail((current) =>
           current && current.id === row.id
             ? { ...current, ...updated, stage: "released", stage_label: "Released" }
-            : updated
+            : current
         );
       }
-      await refreshRenewalData(filters);
+      setNotice(`Renewal ${row.renewal_id} released. It is now in History.`);
+      await refreshListQuietly();
     } catch (requestError) {
       setActionError(requestError.message || "Unable to release renewal.");
     } finally {
+      stageActionFor.current = null;
       setSaving(false);
     }
   }
 
-  async function handleResolveOverdue(row) {
-    setSaving(true);
-    try {
-      const updated = await updateRenewal(row.id, { action: "resolve_overdue" });
-      if (updated) {
-        setDetail((current) =>
-          current && current.id === row.id ? { ...current, ...updated } : updated
-        );
+  function handleToggleRequirementInDetail(row, requirement) {
+    if (isReleased(row) || stageActionFor.current === row.id) return;
+    let queue = tickQueues.current.get(row.id);
+    const idle = !queue;
+    if (idle) {
+      queue = { confirmed: row.submitted_requirements || [], ticks: [] };
+      tickQueues.current.set(row.id, queue);
+    }
+    const shown = applyTicks(queue.confirmed, queue.ticks).includes(requirement);
+    queue.ticks.push({ requirement, ticked: !shown });
+    setTickError(null);
+    setTickVersion((version) => version + 1);
+    if (idle) queue.done = saveTicks(row.id, queue);
+  }
+
+  // One save at a time per renewal, in click order. Each is built on what the server confirmed,
+  // so a refused tick is simply left out of the ones after it.
+  async function saveTicks(id, queue) {
+    let allSaved = true;
+    while (queue.ticks.length) {
+      const tick = queue.ticks[0];
+      const next = applyTicks(queue.confirmed, [tick]);
+      try {
+        const updated = await updateRenewal(id, { submitted_requirements: next });
+        queue.confirmed = updated?.submitted_requirements || next;
+        const record = { ...(updated || {}), submitted_requirements: queue.confirmed };
+        setDetail((current) => (current && current.id === id ? { ...current, ...record } : current));
+      } catch (requestError) {
+        allSaved = false;
+        setTickError({ id, message: `Couldn't save "${tick.requirement}", so it is back to its last saved state. ${requestError.message || ""}`.trim() });
       }
-      await refreshRenewalData(filters);
-    } finally {
-      setSaving(false);
+      queue.ticks.shift();
+      setTickVersion((version) => version + 1);
     }
-  }
-
-  async function handleToggleRequirementInDetail(row, requirement) {
-    const currentSubmitted = row.submitted_requirements || [];
-    const exists = currentSubmitted.includes(requirement);
-    const nextSubmitted = exists
-      ? currentSubmitted.filter((r) => r !== requirement)
-      : [...currentSubmitted, requirement];
-
-    setDetail((current) => ({
-      ...current,
-      submitted_requirements: nextSubmitted,
-    }));
-
-    try {
-      await updateRenewal(row.id, {
-        submitted_requirements: nextSubmitted,
-      });
-      await refreshRenewalData(filters);
-    } catch {
-      setDetail((current) => ({
-        ...current,
-        submitted_requirements: currentSubmitted,
-      }));
-    }
+    tickQueues.current.delete(id);
+    setTickVersion((version) => version + 1);
+    refreshListQuietly();
+    return allSaved;
   }
 
   if (loading) {
@@ -283,14 +447,13 @@ function PermitRenewal() {
 
   return (
     <div className="renewal-page">
-      <LoadingOverlay visible={saving && isNewOpen} message="Filing permit renewal, please wait..." />
       <div className="renewal-header">
         <div>
           <h1>Sanitary Permit Renewal</h1>
           <p>Track permit renewals, review requirements, follow inspection stages, and release renewed permits.</p>
         </div>
 
-        <button type="button" className="renewal-new-btn" onClick={() => setIsNewOpen(true)}>
+        <button type="button" className="renewal-new-btn" onClick={() => { setNotice(""); setFormError(""); setExisting(null); setBusyNote(""); setIsNewOpen(true); }}>
           <FiRefreshCw />
           New Renewal
         </button>
@@ -298,6 +461,9 @@ function PermitRenewal() {
 
       {error ? <p className="sanitation-error-text">{error}</p> : null}
       {actionError && !detail ? <p role="alert" className="sanitation-error-text">{actionError}</p> : null}
+      {tickError && !detail ? <p role="alert" className="sanitation-error-text">{tickError.message}</p> : null}
+      {notice ? <p role="status" className="renewal-notice">{notice}</p> : null}
+      {listStale && !detail ? <p className="renewal-quiet-note">Couldn't refresh the list.</p> : null}
 
       <div className="renewal-stat-grid">
         <RenewalStat label="Total Renewals" value={summary.totalRenewals || 0} icon={<FiFileText />} />
@@ -358,6 +524,14 @@ function PermitRenewal() {
         </div>
       </section>
 
+      <div className="renewal-view-toggle" role="group" aria-label="Renewals shown">
+        {[["open", "Open", currentRows.length - historyCount], ["history", "History", historyCount]].map(([key, label, count]) => (
+          <button type="button" key={key} aria-pressed={view === key} className={view === key ? "active" : ""} onClick={() => changeView(key)}>
+            {label} ({count})
+          </button>
+        ))}
+      </div>
+
       <section className="renewal-table-card">
         <table>
           <thead>
@@ -367,8 +541,8 @@ function PermitRenewal() {
               <th>Establishment</th>
               <th>Business Type</th>
               <th>Barangay</th>
-              <th>Expiration</th>
-              <th>Days Left</th>
+              <th>Permit expiry</th>
+              <th>Days until expiry</th>
               <th>Stage</th>
               <th>Progress</th>
               <th>Actions</th>
@@ -383,8 +557,20 @@ function PermitRenewal() {
                   <td><strong>{row.establishment_name}</strong><small>{row.owner_name}</small></td>
                   <td>{row.business_type_name}</td>
                   <td>{row.barangay}</td>
-                  <td>{formatDate(row.expiration_date)}</td>
-                  <td className={getDaysLeft(row.expiration_date) < 0 ? "days-late" : ""}>{formatDaysLeft(row.expiration_date)}</td>
+                  {isReleased(row) ? (
+                    <>
+                      <td><small>Previous expiry </small>{formatDate(row.expiration_date)}</td>
+                      <td>
+                        Released on {formatRecordedDate(row.released_at)}
+                        <small> Current permit valid until {currentPermitExpiry(row, establishments)}</small>
+                      </td>
+                    </>
+                  ) : (
+                    <>
+                      <td>{formatDate(row.expiration_date)}</td>
+                      <td className={getDaysLeft(row.expiration_date) < 0 ? "days-late" : ""}>{formatDaysLeft(row.expiration_date)}</td>
+                    </>
+                  )}
                   <td><span className={`renewal-stage-pill ${row.stage}`}>{getStageLabel(row.stage, row.stage_label)}</span></td>
                   <td>
                     <div className="renewal-progress">
@@ -395,10 +581,12 @@ function PermitRenewal() {
                   <td>
                     <div className="renewal-actions">
                       <button type="button" onClick={() => { setActionError(""); setDetail(row); }} title="View Full Details" disabled={saving}><FiEye /></button>
-                      {row.stage !== "released" ? (
-                        <button type="button" onClick={() => handleAdvance(row)} title={getNextStageLabel(row.stage)} disabled={saving}><FiSend /></button>
+                      {!isReleased(row) ? (
+                        <>
+                          <button type="button" onClick={() => handleAdvance(row)} title={getNextStageLabel(row.stage)} disabled={saving}><FiSend /></button>
+                          <button type="button" onClick={() => handleRelease(row)} title="Mark as Released" disabled={saving}><FiPackage /></button>
+                        </>
                       ) : null}
-                      <button type="button" onClick={() => handleRelease(row)} title="Mark as Released" disabled={saving}><FiPackage /></button>
                     </div>
                   </td>
                 </tr>
@@ -420,18 +608,23 @@ function PermitRenewal() {
                 <h2>File New Renewal Application</h2>
                 <p>Start a renewal for an existing sanitary permit.</p>
               </div>
-              <button type="button" onClick={() => setIsNewOpen(false)}><FiX /></button>
+              <button type="button" onClick={() => setIsNewOpen(false)} disabled={saving}><FiX /></button>
             </div>
 
-            <label className="renewal-field full">
-              <span>Establishment</span>
-              <select value={form.establishment} onChange={(event) => updateForm("establishment", event.target.value)} required>
-                <option value="">Select establishment</option>
-                {establishments.map((item) => (
-                  <option key={item.id} value={item.id}>{item.business_name}</option>
-                ))}
-              </select>
-            </label>
+            {establishments.length && !eligible.length ? (
+              <p className="renewal-missing-note">All establishments already have a renewal in progress.</p>
+            ) : (
+              <label className="renewal-field full">
+                <span>Establishment</span>
+                <select value={form.establishment} onChange={(event) => updateForm("establishment", event.target.value)} required>
+                  <option value="">Select establishment</option>
+                  {eligible.map((item) => (
+                    <option key={item.id} value={item.id}>{item.business_name}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {busyNote ? <p role="note" className="renewal-missing-note">{busyNote}</p> : null}
 
             <div className="renewal-form-grid">
               <label className="renewal-field">
@@ -443,8 +636,32 @@ function PermitRenewal() {
               </label>
             </div>
 
+            {needsNumber || needsExpiry ? (
+              <>
+                <p className="renewal-missing-note">
+                  {isHealthPermit(form.permit_type)
+                    ? "Establishment records hold only the sanitary permit. Enter the Health Permit's own number and expiry date."
+                    : `This establishment has no ${needsNumber && needsExpiry ? "permit number and expiry date" : needsNumber ? "permit number" : "permit expiry date"} on record. Enter what the permit shows.`}
+                </p>
+                <div className="renewal-form-grid">
+                  {needsNumber ? (
+                    <label className="renewal-field">
+                      <span>Permit number</span>
+                      <input value={form.permit_number} maxLength={80} required onChange={(event) => updateForm("permit_number", event.target.value)} />
+                    </label>
+                  ) : null}
+                  {needsExpiry ? (
+                    <label className="renewal-field">
+                      <span>Permit expiry date</span>
+                      <input type="date" value={form.expiry_date} required onChange={(event) => updateForm("expiry_date", event.target.value)} />
+                    </label>
+                  ) : null}
+                </div>
+              </>
+            ) : null}
+
             <div className="renewal-checklist">
-              <span>Requirements Checklist</span>
+              <span>Renewal Documents</span>
               <div>
                 {formRequirementOptions.length ? (
                   formRequirementOptions.map((requirement) => (
@@ -477,11 +694,14 @@ function PermitRenewal() {
               <input value={form.photo_documentation} onChange={(event) => updateForm("photo_documentation", event.target.value)} placeholder="Paste photo filename or reference" />
             </label>
 
-            {formError ? <p className="sanitation-error-text">{formError}</p> : null}
+            {formError ? <p role="alert" className="sanitation-error-text">{formError}</p> : null}
+            {existing ? (
+              <button type="button" className="renewal-open-existing" onClick={openExisting}>Open {existing.id}</button>
+            ) : null}
 
             <div className="renewal-modal-actions">
               <button type="button" className="renewal-cancel" onClick={() => setIsNewOpen(false)} disabled={saving}>Cancel</button>
-              <button type="submit" className="renewal-submit" disabled={saving}><FiSend /> {saving ? "Filing..." : "File Renewal"}</button>
+              <button type="submit" className="renewal-submit" disabled={saving}><FiSend /> {saving ? "Filing…" : "File Renewal"}</button>
             </div>
           </form>
         </div>
@@ -495,10 +715,12 @@ function PermitRenewal() {
           onClose={() => setDetail(null)}
           onAdvance={() => handleAdvance(detail)}
           onRelease={() => handleRelease(detail)}
-          onResolveOverdue={(r) => handleResolveOverdue(r)}
           onToggleRequirement={(r, req) => handleToggleRequirementInDetail(r, req)}
           saving={saving}
           actionError={actionError}
+          ticks={tickQueues.current.get(detail.id)}
+          tickError={tickError?.id === detail.id ? tickError.message : ""}
+          listStale={listStale}
         />
       ) : null}
     </div>
@@ -524,16 +746,23 @@ function RenewalDetailModal({
   onClose,
   onAdvance,
   onRelease,
-  onResolveOverdue,
   onToggleRequirement,
   saving,
   actionError,
+  ticks,
+  tickError,
+  listStale,
 }) {
+  const released = isReleased(row);
   const daysLeft = getDaysLeft(row.expiration_date);
-  const isOverdue = daysLeft < 0 || row.stage === "lapsed";
+  const expiresToday = daysLeft === 0;
+  const isOverdue = !released && (daysLeft < 0 || row.stage === "lapsed");
   const currentStageIndex = activeStageOptions.findIndex((item) => item.value === row.stage);
 
-  const submitted = row.submitted_requirements || [];
+  // `confirmed` is what the server holds; `submitted` also shows the ticks still being saved.
+  const confirmed = ticks ? ticks.confirmed : row.submitted_requirements || [];
+  const submitted = ticks ? applyTicks(confirmed, ticks.ticks) : confirmed;
+  const savingItems = new Set(ticks?.ticks.map((tick) => tick.requirement));
   const baseRequirements = getEstablishmentRequirements(
     row,
     establishments,
@@ -542,10 +771,10 @@ function RenewalDetailModal({
 
   // Union of baseRequirements and submitted (no requirement is ever omitted or mismatched)
   const allRequirements = Array.from(
-    new Set([...baseRequirements, ...submitted])
+    new Set([...baseRequirements, ...confirmed, ...submitted])
   );
 
-  const compliedCount = allRequirements.filter((r) => submitted.includes(r)).length;
+  const compliedCount = allRequirements.filter((r) => confirmed.includes(r)).length;
   const progressPercent = allRequirements.length
     ? Math.round((compliedCount / allRequirements.length) * 100)
     : 100;
@@ -573,19 +802,12 @@ function RenewalDetailModal({
               <div>
                 <strong>Overdue Application Warning</strong>
                 <p>
-                  Permit expired on {formatDate(row.expiration_date)} ({Math.abs(daysLeft)} days overdue).
+                  {expiresToday
+                    ? `Permit expires today (${formatDate(row.expiration_date)}).`
+                    : `Permit expired on ${formatDate(row.expiration_date)} (${Math.abs(daysLeft)} days overdue).`}
                 </p>
               </div>
             </div>
-            <button
-              type="button"
-              className="renewal-overdue-btn"
-              onClick={() => onResolveOverdue(row)}
-              disabled={saving}
-              title="Reset expiration to next year and restore good standing"
-            >
-              <FiRefreshCw /> ⚡ Clear Overdue &amp; Extend +1 Yr
-            </button>
           </div>
         )}
 
@@ -598,21 +820,33 @@ function RenewalDetailModal({
             label="Business Type"
             value={`${row.business_type_name} (${row.permit_size_label || "SP"})`}
           />
-          <Info label="Expiration" value={formatDate(row.expiration_date)} />
-          <Info
-            label="Days Remaining"
-            value={
-              isOverdue ? (
-                <span style={{ color: "#e11d48", fontWeight: "800" }}>
-                  {Math.abs(daysLeft)}d overdue
-                </span>
-              ) : (
-                <span style={{ color: "#059669", fontWeight: "700" }}>
-                  {daysLeft}d left
-                </span>
-              )
-            }
-          />
+          {released ? (
+            <>
+              <Info label="Previous expiry" value={formatDate(row.expiration_date)} />
+              <Info label="Released on" value={formatRecordedDate(row.released_at)} />
+              <Info label="Current permit valid until" value={currentPermitExpiry(row, establishments)} />
+            </>
+          ) : (
+            <>
+              <Info label="Permit expiry" value={formatDate(row.expiration_date)} />
+              <Info
+                label="Days until expiry"
+                value={
+                  expiresToday ? (
+                    <span style={{ color: "#e11d48", fontWeight: "800" }}>Expires today</span>
+                  ) : isOverdue ? (
+                    <span style={{ color: "#e11d48", fontWeight: "800" }}>
+                      {Math.abs(daysLeft)}d overdue
+                    </span>
+                  ) : (
+                    <span style={{ color: "#059669", fontWeight: "700" }}>
+                      {daysLeft}d left
+                    </span>
+                  )
+                }
+              />
+            </>
+          )}
         </div>
 
         {/* TIMELINE */}
@@ -658,21 +892,25 @@ function RenewalDetailModal({
 
         {/* REQUIREMENTS CHECKLIST REDESIGNED */}
         <div className="renewal-req-header-row">
-          <h3>📋 Documentary Requirements Checklist</h3>
+          <h3>📋 Renewal Documents</h3>
           <span
             className={`renewal-req-progress-badge ${
               compliedCount === allRequirements.length ? "" : "incomplete"
             }`}
           >
-            {compliedCount} of {allRequirements.length} Completed ({progressPercent}%)
+            {compliedCount} of {allRequirements.length} submitted
           </span>
         </div>
+        <p className="renewal-req-readonly-note">
+          Documents submitted for this renewal. Inspection compliance is recorded in Inspection Management.
+        </p>
         <div className="renewal-req-progress-bar">
           <div
             className="renewal-req-progress-bar-fill"
             style={{ width: `${progressPercent}%` }}
           />
         </div>
+        {released ? <p className="renewal-req-readonly-note">Released renewals are read-only.</p> : null}
         <div className="renewal-detail-requirements">
           {allRequirements.length === 0 ? (
             <p className="renewal-req-empty">No requirements configured yet.</p>
@@ -682,15 +920,16 @@ function RenewalDetailModal({
             return (
               <div
                 key={requirement}
-                className={`renewal-req-item ${isComplied ? "complied" : ""}`}
-                onClick={() => onToggleRequirement(row, requirement)}
-                title="Click to toggle requirement status"
+                className={`renewal-req-item ${isComplied ? "complied" : ""} ${released ? "readonly" : ""}`}
+                onClick={released ? undefined : () => onToggleRequirement(row, requirement)}
+                title={released ? undefined : "Click to toggle requirement status"}
               >
                 <div className="renewal-req-item-left">
                   <input
                     type="checkbox"
                     className="renewal-req-checkbox"
                     checked={isComplied}
+                    disabled={released}
                     onChange={() => onToggleRequirement(row, requirement)}
                     onClick={(e) => e.stopPropagation()}
                   />
@@ -698,10 +937,11 @@ function RenewalDetailModal({
                 </div>
                 <span
                   className={`renewal-req-status-pill ${
-                    isComplied ? "submitted" : "pending"
+                    isComplied && !savingItems.has(requirement) ? "submitted" : "pending"
                   }`}
+                  aria-live="polite"
                 >
-                  {isComplied ? "✅ Complied" : "⏳ Pending"}
+                  {savingItems.has(requirement) ? "Saving…" : isComplied ? "✅ Submitted" : "⏳ Not submitted"}
                 </span>
               </div>
             );
@@ -718,6 +958,8 @@ function RenewalDetailModal({
 
         {/* MODAL FOOTER ACTIONS */}
         {actionError ? <p role="alert" className="sanitation-error-text">{actionError}</p> : null}
+        {tickError ? <p role="alert" className="sanitation-error-text">{tickError}</p> : null}
+        {listStale ? <p className="renewal-quiet-note">Couldn't refresh the list.</p> : null}
         <div className="renewal-modal-actions" style={{ marginTop: "20px" }}>
           <button type="button" className="renewal-cancel" onClick={onClose}>
             Close
@@ -826,8 +1068,12 @@ function formatDate(value) {
   });
 }
 
+function formatRecordedDate(value) {
+  return value ? formatDate(value) : "Not recorded";
+}
+
 function getDaysLeft(value) {
-  if (!value) return 0;
+  if (!value) return null;
   const today = new Date();
   today.setHours(0, 0, 0, 0);
   return Math.ceil((new Date(`${value}T00:00:00`) - today) / 86400000);
@@ -835,6 +1081,8 @@ function getDaysLeft(value) {
 
 function formatDaysLeft(value) {
   const days = getDaysLeft(value);
+  if (days === null) return "Not recorded";
+  if (days === 0) return "Expires today";
   if (days < 0) return `${Math.abs(days)}d overdue`;
   return `${days}d`;
 }

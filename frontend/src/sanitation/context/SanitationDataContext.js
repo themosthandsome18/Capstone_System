@@ -108,6 +108,15 @@ const initialState = {
   householdHasData: false,
 };
 
+// The list with this renewal replaced, or added where the server would order it.
+function withRenewal(rows, record) {
+  if (rows.some((row) => row.id === record.id)) {
+    return rows.map((row) => (row.id === record.id ? { ...row, ...record } : row));
+  }
+  const order = (row) => `${row.expiration_date || ""} ${row.renewal_id || ""}`;
+  return [...rows, record].sort((a, b) => order(a).localeCompare(order(b)));
+}
+
 export function SanitationDataProvider({ children }) {
   const [state, setState] = useState(initialState);
   const [loading, setLoading] = useState(true);
@@ -131,6 +140,10 @@ export function SanitationDataProvider({ children }) {
     dashboardData: { source: "none", at: 0 },
   });
   const participantsRef = useRef(new Set());
+  // Renewal list: only the newest read may publish, and none that a completed save has overtaken.
+  const renewalReads = useRef(0);
+  const renewalWrites = useRef(0);
+  const renewalsLoaded = useRef(false);
   // The Reports filters last applied by an explicit report read; null until one.
   const reportParamsRef = useRef(null);
 
@@ -313,8 +326,30 @@ export function SanitationDataProvider({ children }) {
     householdRequest.current += 1;
   }, []);
 
+  const readRenewals = useCallback(async (params = {}) => {
+    const read = ++renewalReads.current;
+    const writes = renewalWrites.current;
+    const renewalData = await fetchSanitationRenewals(params);
+    if (read === renewalReads.current && writes === renewalWrites.current) {
+      renewalsLoaded.current = true;
+      setState((current) => ({ ...current, renewalData }));
+    }
+    return renewalData;
+  }, []);
+
+  // Puts the server's own answer to a save into the list at once.
+  function showSavedRenewal(record) {
+    if (!record?.id) return;
+    renewalWrites.current += 1;
+    setState((current) => (current.renewalData ? {
+      ...current,
+      renewalData: { ...current.renewalData, rows: withRenewal(current.renewalData.rows || [], record) },
+    } : current));
+  }
+
   const loadSanitationData = useCallback(async (options = {}) => {
-    const { includeHouseholds = true, background = false, savedRecordLabel = "Establishment" } = options;
+    const { includeHouseholds = true, background = false, savedRecordLabel = "Establishment",
+      refreshRenewals = true } = options;
     if (!background) setLoading(true);
     setError("");
     const read = beginRead();
@@ -349,11 +384,17 @@ export function SanitationDataProvider({ children }) {
             dashboardData: data.dashboardData || null,
           } : {}),
           permitData: data.permitData || null,
-          renewalData: data.renewalData || null,
+          // The bootstrap carries no renewals (null): never clear the list already shown.
+          renewalData: data.renewalData || current.renewalData,
           complaintData: data.complaintData || null,
           submissionData: data.submissionData || null,
           ...(bootstrapReport ? { reportData: data.reportData } : {}),
         }));
+      }
+
+      // The kept renewal list may be older than this snapshot: bring it up to date quietly.
+      if (refreshRenewals && renewalsLoaded.current && !data.renewalData && sameSession(read)) {
+        readRenewals().catch(() => {});
       }
 
       // Release loading screen immediately so user can interact with the app right away
@@ -372,7 +413,7 @@ export function SanitationDataProvider({ children }) {
       // instantly, for the filters the Reports page last applied.
       reloadRememberedReport().catch(() => {});
     }
-  }, [beginRead, isNewest, markListSource, markPublished, reloadHouseholds, reloadRememberedReport, sameSession]);
+  }, [beginRead, isNewest, markListSource, markPublished, readRenewals, reloadHouseholds, reloadRememberedReport, sameSession]);
 
   useEffect(() => {
     loadSanitationData();
@@ -414,15 +455,8 @@ export function SanitationDataProvider({ children }) {
     return permitData;
   }
 
-  async function refreshRenewalData(params = {}) {
-    const renewalData = await fetchSanitationRenewals(params);
-
-    setState((current) => ({
-      ...current,
-      renewalData,
-    }));
-
-    return renewalData;
+  function refreshRenewalData(params = {}) {
+    return readRenewals(params);
   }
 
   async function refreshComplaintData(params = {}) {
@@ -560,10 +594,10 @@ export function SanitationDataProvider({ children }) {
 
   // `refresh: false` when another save follows at once (the form's draft before
   // finalizing), so two full reloads never compete for the server.
-  async function createInspection(payload, { refresh = true } = {}) {
+  async function createInspection(payload, { refresh = true, photo } = {}) {
     setActionLoading(true);
     try {
-      const created = await createSanitationInspection(payload);
+      const created = await (photo ? createSanitationInspection(payload, photo) : createSanitationInspection(payload));
       showSavedInspection(created);
       if (refresh) refreshAfterInspectionSave();
       return created;
@@ -595,28 +629,33 @@ export function SanitationDataProvider({ children }) {
     }
   }
 
-  async function createRenewal(payload) {
-    setActionLoading(true);
-    try {
-      const created = await createSanitationRenewal(payload);
-      markLocalWrite();
-      await loadSanitationData({ includeHouseholds: false });
-      return created;
-    } finally {
-      setActionLoading(false);
-    }
+  // Quiet reload after a renewal save, like refreshAfterInspectionSave. The page refreshes the
+  // renewal list itself, so that it can say when that fails.
+  function refreshAfterRenewalSave() {
+    loadSanitationData({ includeHouseholds: false, background: true, savedRecordLabel: "Renewal",
+      refreshRenewals: false }).catch(() => {});
   }
 
+  // Renewal saves never raise the app-wide overlay or reload the page.
+  async function createRenewal(payload) {
+    const created = await createSanitationRenewal(payload);
+    markLocalWrite();
+    showSavedRenewal(created);
+    refreshAfterRenewalSave();
+    return created;
+  }
+
+  // A checklist tick changes the renewal only. A stage action can also change the permit.
   async function updateRenewal(id, payload) {
-    setActionLoading(true);
-    try {
-      const updated = await updateSanitationRenewal(id, payload);
+    const updated = await updateSanitationRenewal(id, payload);
+    if (payload?.action) {
       markLocalWrite();
-      await loadSanitationData({ includeHouseholds: false });
-      return updated;
-    } finally {
-      setActionLoading(false);
+      // A released renewal shows the establishment's permit: have it before showing the release.
+      if (updated?.stage === "released") await refreshEstablishments().catch(() => {});
     }
+    showSavedRenewal(updated);
+    if (payload?.action) refreshAfterRenewalSave();
+    return updated;
   }
 
   async function deleteRenewal(id) {

@@ -54,7 +54,9 @@ from ..models import (
 )
 from ..seeders import ensure_initial_sanitation_data
 from .requirements import current_requirement_catalogue, match_rows_to_catalogue
-from .inspection_rules import current_inspection, finalized_inspections_newest_first, lock_requirement_catalogue
+from .inspection_rules import (
+    current_inspection, finalized_inspections_newest_first, lock_requirement_catalogue, may_pass_on_notes,
+)
 from ..serializers import (
     SanitaryComplaintSerializer,
     SanitaryEstablishmentSerializer,
@@ -137,16 +139,18 @@ def with_establishment_rollups(queryset):
     )
 
 
-def build_requirement_state(establishment, include_notes=False):
+def build_requirement_state(establishment, include_notes=False, staff_prefill=False):
     """Today's catalogue, ticked from the current inspection. Read-only.
 
-    Carries no notes unless ``include_notes`` (only the Establishment Portal asks):
-    then each item also has ``note``, the exact text of the matched row's note, or
-    None when the item was not observed or the note is empty."""
+    Carries no notes unless asked: ``include_notes`` (the Establishment Portal, which applies
+    its own cutoff) or ``staff_prefill`` (the staff requirement state, only the notes a new
+    inspection would carry). Each item then also has ``note``, the exact text of the matched
+    row's note, or None when the item was not observed, the note is empty or may not travel."""
     base = current_inspection(establishment)
+    read_notes = include_notes or (staff_prefill and may_pass_on_notes(base))
     base_rows = []
     if base is not None:
-        columns = ("requirement_name", "is_complied", "notes") if include_notes else ("requirement_name", "is_complied")
+        columns = ("requirement_name", "is_complied", "notes") if read_notes else ("requirement_name", "is_complied")
         base_rows = list(base.checklist_items.order_by("id").values_list(*columns))
 
     catalogue = list(current_requirement_catalogue(establishment))
@@ -161,8 +165,8 @@ def build_requirement_state(establishment, include_notes=False):
             "from_base": row is not None,
             "is_complied": row[1] if row else False,
         }
-        if include_notes:
-            item["note"] = row[2] if row and row[2] != "" else None
+        if include_notes or staff_prefill:
+            item["note"] = row[2] if read_notes and row and row[2] != "" else None
         requirements.append(item)
 
     return {
@@ -1260,7 +1264,23 @@ def build_combined_geographic_hotspots(establishments, households):
     ]
 
 
+def renewal_covers_sanitary_permit(renewal):
+    """The establishment's permit fields are the SANITARY permit. A Health Permit renewal has no
+    fields of its own there, so it is recorded on the renewal only."""
+    return (renewal.permit_type or "").strip().lower() != "health permit"
+
+
+def open_renewal_for(establishment, permit_type):
+    """The establishment's newest renewal of this permit type that is not Released, or None.
+    Lapsed counts as open: advancing it still leads to Released."""
+    wanted = (permit_type or "").strip().lower()
+    candidates = SanitaryPermitRenewal.objects.filter(establishment=establishment).exclude(
+        stage=RENEWAL_STAGE_RELEASED).order_by("-created_at", "-id")
+    return next((row for row in candidates if row.permit_type.strip().lower() == wanted), None)
+
+
 def advance_renewal_stage(renewal):
+    was_released = renewal.stage == RENEWAL_STAGE_RELEASED
     if renewal.stage == RENEWAL_STAGE_LAPSED:
         renewal.stage = RENEWAL_STAGE_APPLICATION_FILED
     elif renewal.stage == RENEWAL_STAGE_PAYMENT_PENDING:
@@ -1278,7 +1298,7 @@ def advance_renewal_stage(renewal):
     renewal.save(update_fields=fields)
     renewal.refresh_from_db(fields=["payment_status", "renewal_fee"])
 
-    if renewal.stage == RENEWAL_STAGE_RELEASED:
+    if renewal.stage == RENEWAL_STAGE_RELEASED and not was_released:
         sync_establishment_after_renewal_release(renewal)
 
     return renewal
@@ -1325,6 +1345,8 @@ def resolve_overdue_renewal(renewal):
     renewal.save(update_fields=["expiration_date", "stage", "progress", "remarks", "updated_at"])
     renewal.refresh_from_db(fields=["payment_status", "renewal_fee"])
 
+    if not renewal_covers_sanitary_permit(renewal):
+        return renewal
     establishment = renewal.establishment
     establishment.permit_expiry_date = renewal.expiration_date
     establishment.permit_status = PERMIT_STATUS_ACTIVE
@@ -1332,7 +1354,13 @@ def resolve_overdue_renewal(renewal):
     return renewal
 
 
-def sync_renewal_progress(renewal):
+def sync_renewal_progress(renewal, *, was_released=None):
+    """Keeps progress and the release date in step with the stage. The establishment's permit is
+    renewed only on the way INTO Released. `was_released`: whether the stored renewal was already
+    Released before this write; when not given, a Released renewal that already carries its
+    release date counts as already released."""
+    if was_released is None:
+        was_released = renewal.stage == RENEWAL_STAGE_RELEASED and renewal.released_at is not None
     renewal.progress = RENEWAL_STAGE_PROGRESS.get(renewal.stage, renewal.progress)
 
     if renewal.stage == RENEWAL_STAGE_RELEASED:
@@ -1344,18 +1372,22 @@ def sync_renewal_progress(renewal):
     renewal.save(update_fields=fields)
     renewal.refresh_from_db(fields=["payment_status", "renewal_fee"])
 
-    if renewal.stage == RENEWAL_STAGE_RELEASED:
+    if renewal.stage == RENEWAL_STAGE_RELEASED and not was_released:
         sync_establishment_after_renewal_release(renewal)
 
     return renewal
 
 
 def sync_establishment_after_renewal_release(renewal):
+    if not renewal_covers_sanitary_permit(renewal):
+        return
     establishment = renewal.establishment
     released_at = renewal.released_at or timezone.localdate()
 
     establishment.has_permit = True
-    establishment.permit_number = renewal.permit_number
+    # A renewal with no number of its own never blanks the recorded one.
+    if renewal.permit_number.strip():
+        establishment.permit_number = renewal.permit_number
     establishment.permit_issued_date = released_at
     establishment.permit_expiry_date = add_one_year(
         max(renewal.expiration_date, released_at)

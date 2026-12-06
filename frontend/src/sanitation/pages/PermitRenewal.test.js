@@ -53,7 +53,8 @@ const AMBULANT_EST = {
   business_type: AMBULANT.id,
   business_type_name: AMBULANT.name,
   permit_size: "sp",
-  permit_number: "",
+  permit_number: "SP-2026-099",
+  permit_expiry_date: "2099-12-31",
 };
 const WATER_EST = {
   id: 702,
@@ -62,6 +63,7 @@ const WATER_EST = {
   business_type_name: WATER_STATION.name,
   permit_size: "sp",
   permit_number: "SP-2026-100",
+  permit_expiry_date: "2099-12-31",
 };
 
 const AMBULANT_ROW = {
@@ -394,6 +396,7 @@ describe("six-stage backend timeline compatibility", () => {
     const row = { ...AMBULANT_ROW, stage, progress, stage_label, remarks: history };
     mockCtx.renewalData = { rows: [row], summary: {}, stageCounts: [], barangays: [] };
     render(<PermitRenewal />);
+    if (stage === "released") fireEvent.click(screen.getByRole("button", { name: /^History/ }));
     fireEvent.click(screen.getByTitle("View Full Details"));
     const detail = document.querySelector(".renewal-detail-modal");
     const timeline = within(detail).getByRole("list");
@@ -470,7 +473,9 @@ describe("six-stage backend timeline compatibility", () => {
     expect(within(detail).queryByText(/Stage\s+\d+\s+of\s+\d+/)).toBeNull();
     expect(within(timeline).queryByText("Lapsed")).toBeNull();
     expect(timeline.querySelectorAll("li.done")).toHaveLength(0);
-    expect(within(detail).getByRole("button", { name: /Clear Overdue/ })).toBeTruthy();
+    // The overdue warning stays; "Clear Overdue" is not offered anywhere for now.
+    expect(within(detail).getByText("Overdue Application Warning")).toBeTruthy();
+    expect(within(detail).queryByRole("button", { name: /Clear Overdue/ })).toBeNull();
   });
 
   test.each([

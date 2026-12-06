@@ -198,7 +198,7 @@ class HouseholdRemarksView extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('Remarks (from the web, read-only)',
+          const Text('Remarks',
               style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
           const SizedBox(height: 6),
           Text(remarks, key: const ValueKey('household-remarks-text'), softWrap: true),
@@ -3014,14 +3014,15 @@ class _SanitationMobileShellState extends State<SanitationMobileShell> {
         onOpenMenu: () => _scaffoldKey.currentState?.openDrawer(),
         onRefresh: _refreshBootstrap,
         refreshing: _refreshing,
-        onEditHousehold: _openHouseholdSurvey,
+        onOpenHousehold: _openHouseholdProfile,
+        onSessionError: _expireSession,
       ),
       SanitationHouseholdsPage(
         householdRecords: _bootstrap.householdRecords,
         filters: _householdFilters,
         onFiltersChanged: (filters) => setState(() => _householdFilters = filters),
         onOpenHouseholdSurvey: _openHouseholdSurvey,
-        onOpenHousehold: _openHouseholdSurvey,
+        onOpenHousehold: _openHouseholdProfile,
         onOpenMenu: () => _scaffoldKey.currentState?.openDrawer(),
         onRefresh: _refreshBootstrap,
         refreshing: _refreshing,
@@ -3141,6 +3142,7 @@ class _SanitationMobileShellState extends State<SanitationMobileShell> {
           return date.year == now.year && date.month == now.month;
         }).toList(),
         onOpenHouseholdSurvey: () => _openHouseholdSurvey(),
+        onOpenHousehold: (item) => _openHouseholdProfile(item, onEdited: refresh),
         onRefresh: refresh,
         refreshing: _refreshing,
       );
@@ -3313,7 +3315,33 @@ class _SanitationMobileShellState extends State<SanitationMobileShell> {
     }
   }
 
-  Future<void> _openHouseholdSurvey([HouseholdSanitationItem? household]) async {
+  Future<void> _openHouseholdProfile(HouseholdSanitationItem household,
+      {Future<void> Function()? onEdited}) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => HouseholdProfilePage(
+          api: widget.api,
+          household: household,
+          onLogout: widget.onLogout,
+          onSessionExpired: widget.onSessionExpired,
+          onEdit: (current) async {
+            final refreshed = await _openHouseholdSurvey(current);
+            if (!mounted) return;
+            // The list is refreshed on return from the form, saved or not (a photo or the
+            // location may have changed); the profile re-reads its own record.
+            if (onEdited != null) {
+              unawaited(onEdited());
+            } else if (!refreshed) {
+              unawaited(_refreshBootstrap(silent: true));
+            }
+          },
+        ),
+      ),
+    );
+  }
+
+  /// Completes true when something was saved and the records were reloaded.
+  Future<bool> _openHouseholdSurvey([HouseholdSanitationItem? household]) async {
     final receipt = await Navigator.of(context).push<MobileHouseholdSurveyReceipt>(
       MaterialPageRoute(
         builder: (context) => HouseholdSurveyPage(
@@ -3326,10 +3354,10 @@ class _SanitationMobileShellState extends State<SanitationMobileShell> {
       ),
     );
 
-    if (receipt != null) {
-      setState(() => _householdSurveys.insert(0, receipt));
-      await _refreshBootstrap(silent: true);
-    }
+    if (receipt == null) return false;
+    setState(() => _householdSurveys.insert(0, receipt));
+    await _refreshBootstrap(silent: true);
+    return true;
   }
 
   Future<void> _openPermits() async {
@@ -3917,7 +3945,8 @@ class SanitationMapPage extends StatefulWidget {
     this.onOpenMenu,
     required this.onRefresh,
     required this.refreshing,
-    this.onEditHousehold,
+    this.onOpenHousehold,
+    this.onSessionError,
     this.api,
   });
 
@@ -3927,7 +3956,11 @@ class SanitationMapPage extends StatefulWidget {
   final VoidCallback? onOpenMenu;
   final Future<void> Function() onRefresh;
   final bool refreshing;
-  final ValueChanged<HouseholdSanitationItem>? onEditHousehold;
+  /// Opens a household's read-only profile; completes when the user is back on the map.
+  final Future<void> Function(HouseholdSanitationItem)? onOpenHousehold;
+
+  /// A rejected sign-in met by the map's household card.
+  final ValueChanged<ApiException>? onSessionError;
 
   @override
   State<SanitationMapPage> createState() => _SanitationMapPageState();
@@ -3951,9 +3984,35 @@ class _SanitationMapPageState extends State<SanitationMapPage> {
   List<BarangayPolygon> _barangayPolygons = [];
   bool _isLoadingGeoJson = true;
   String? _selectedBarangay;
-  
+  // The household whose card is open, and a counter that re-reads it after its profile.
+  String? _selectedHousehold;
+  int _cardGeneration = 0;
+
   // Create a hitNotifier for flutter_map 8.0 Polygon layer
   final _hitNotifier = ValueNotifier<LayerHitResult<Object>?>(null);
+
+  static String _householdKey(HouseholdSanitationItem item) =>
+      '${item.surveyValues?['id'] ?? item.householdCode}';
+
+  void _closeHouseholdCard() {
+    if (mounted && _selectedHousehold != null) setState(() => _selectedHousehold = null);
+  }
+
+  /// A changed barangay filter also closes the card.
+  void _selectBarangay(String? name) {
+    if (name == _selectedBarangay) return;
+    setState(() {
+      _selectedBarangay = name;
+      _selectedHousehold = null;
+    });
+  }
+
+  Future<void> _openHousehold(HouseholdSanitationItem item) async {
+    final open = widget.onOpenHousehold;
+    if (open == null) return;
+    await open(item);
+    if (mounted) setState(() => _cardGeneration++);
+  }
 
   String _normalizeBgyName(String? name) {
     if (name == null) return '';
@@ -3970,18 +4029,11 @@ class _SanitationMapPageState extends State<SanitationMapPage> {
   void initState() {
     super.initState();
     _loadGeoJson();
-    
+    staffSessionRevision.addListener(_closeHouseholdCard);
+
     _hitNotifier.addListener(() {
       final hit = _hitNotifier.value;
-      if (hit != null && hit.hitValues.isNotEmpty) {
-        setState(() {
-          _selectedBarangay = hit.hitValues.first as String;
-        });
-      } else {
-        setState(() {
-          _selectedBarangay = null;
-        });
-      }
+      _selectBarangay(hit != null && hit.hitValues.isNotEmpty ? hit.hitValues.first as String : null);
     });
   }
 
@@ -4063,6 +4115,7 @@ class _SanitationMapPageState extends State<SanitationMapPage> {
 
   @override
   void dispose() {
+    staffSessionRevision.removeListener(_closeHouseholdCard);
     _hitNotifier.dispose();
     super.dispose();
   }
@@ -4080,6 +4133,9 @@ class _SanitationMapPageState extends State<SanitationMapPage> {
     final pinCount = _showHouseholds
         ? householdPins.length
         : establishmentPins.length;
+    final selectedHousehold = _showHouseholds
+        ? householdPins.where((item) => _householdKey(item) == _selectedHousehold).firstOrNull
+        : null;
 
     final aggregates = _calculateAggregates();
     
@@ -4170,6 +4226,7 @@ class _SanitationMapPageState extends State<SanitationMapPage> {
               onSelectionChanged: (value) => setState(() {
                 _mode = value.single;
                 _selectedBarangay = null;
+                _selectedHousehold = null;
               }),
             );
             if (!stackOptions) return selector;
@@ -4184,8 +4241,8 @@ class _SanitationMapPageState extends State<SanitationMapPage> {
           alignment: Alignment.centerLeft,
           child: InputChip(
             label: Text('Barangay: $_selectedBarangay'),
-            onSelected: (_) => setState(() => _selectedBarangay = null),
-            onDeleted: () => setState(() => _selectedBarangay = null),
+            onSelected: (_) => _selectBarangay(null),
+            onDeleted: () => _selectBarangay(null),
             deleteButtonTooltipMessage: 'Clear barangay filter',
           ),
         ),
@@ -4202,12 +4259,15 @@ class _SanitationMapPageState extends State<SanitationMapPage> {
         SanitationOsmMapFrame(
           mapHeight: 360,
           borderRadius: 18,
-          map: FlutterMap(
+          map: Stack(children: [
+          Positioned.fill(child: FlutterMap(
               options: MapOptions(
                 initialCenter: const LatLng(14.185, 121.731),
                 initialZoom: 12,
                 minZoom: 8,
                 maxZoom: 18,
+                // A tap on empty map closes the household card.
+                onTap: (_, _) => _closeHouseholdCard(),
               ),
               children: [
                 TileLayer(
@@ -4245,9 +4305,7 @@ class _SanitationMapPageState extends State<SanitationMapPage> {
                                   child: GestureDetector(
                                     key: ValueKey('household-map-pin-${item.householdCode}'),
                                     behavior: HitTestBehavior.opaque,
-                                    onTap: widget.onEditHousehold == null
-                                        ? null
-                                        : () => widget.onEditHousehold!(item),
+                                    onTap: () => setState(() => _selectedHousehold = _householdKey(item)),
                                     child: MapPin(
                                       color: householdMapStatusColor(item.status),
                                     ),
@@ -4278,7 +4336,22 @@ class _SanitationMapPageState extends State<SanitationMapPage> {
                           .toList(),
                 ),
               ],
+            )),
+          if (selectedHousehold != null)
+            Positioned(
+              left: 8,
+              right: 8,
+              bottom: 8,
+              child: HouseholdMapCard(
+                key: ValueKey('household-card-sheet-${_householdKey(selectedHousehold)}-$_cardGeneration'),
+                api: widget.api ?? const TourismApi(),
+                household: selectedHousehold,
+                onOpen: () => _openHousehold(selectedHousehold),
+                onClose: _closeHouseholdCard,
+                onSessionError: widget.onSessionError,
+              ),
             ),
+          ]),
         ),
         Container(
           margin: const EdgeInsets.only(top: 8),
@@ -4330,7 +4403,7 @@ class _SanitationMapPageState extends State<SanitationMapPage> {
               .take(20)
               .map(
                 (item) => GestureDetector(
-                  onTap: () => widget.onEditHousehold?.call(item),
+                  onTap: () => _openHousehold(item),
                   child: SimpleInfoCard(
                     icon: Icons.home_work_outlined,
                     title: item.householdHead,
@@ -4427,7 +4500,7 @@ class SanitationHouseholdsPage extends StatefulWidget {
 
   final List<HouseholdSanitationItem> householdRecords;
   final VoidCallback onOpenHouseholdSurvey;
-  /// Opens an existing household (profile and front photo); null keeps cards read-only.
+  /// Opens an existing household's read-only profile; null makes the cards do nothing.
   final ValueChanged<HouseholdSanitationItem>? onOpenHousehold;
   final VoidCallback? onOpenMenu;
   final Future<void> Function() onRefresh;
@@ -5937,8 +6010,10 @@ class _InspectionNoteEditor extends StatefulWidget {
   const _InspectionNoteEditor({
     super.key, required this.label, required this.value, required this.onChanged,
     required this.readOnly, required this.enabled, this.semanticLabel,
-    this.shownKey, this.hideWhenEmpty = false,
+    this.shownKey, this.hideWhenEmpty = false, this.startExpanded = false,
   });
+  /// The note field is open when the editor first appears.
+  final bool startExpanded;
   final String label, value;
   final String? semanticLabel;
   final ValueChanged<String> onChanged;
@@ -5954,7 +6029,7 @@ class _InspectionNoteEditor extends StatefulWidget {
 
 class _InspectionNoteEditorState extends State<_InspectionNoteEditor> {
   late final TextEditingController _controller;
-  bool _expanded = false;
+  late bool _expanded = widget.startExpanded;
 
   @override
   void initState() {
@@ -6068,7 +6143,7 @@ class _SanitationInspectionPageState extends State<SanitationInspectionPage> {
     try {
       final state=await widget.api.fetchSanitationRequirementState(id,expectedSessionToken:_identityToken!);
       if (!mounted || request!=_requirementsRequest || id!=_establishment.id || !_checkIdentitySession()) return;
-      setState((){_state=state;_requirementsLoading=false;_checks=state.requirements.map((r)=>InspectionChecklistDraft(r.name,r.isComplied)).toList();_dirty=false;_formRevision++;});
+      setState((){_state=state;_requirementsLoading=false;_checks=state.requirements.map((r)=>InspectionChecklistDraft(r.name,r.isComplied,notes:r.note)).toList();_dirty=false;_formRevision++;});
       await _loadHistory(request,id);
     } catch(error) {
       if (!mounted || request!=_requirementsRequest) return;
@@ -6368,6 +6443,8 @@ class _SanitationInspectionPageState extends State<SanitationInspectionPage> {
           _InspectionNoteEditor(key:_noteKey(_checkNoteIdentity(i)),label:_readOnly?'Note':'Item notes',
             shownKey:_readOnly?'inspection-note-text-${_checkNoteIdentity(i)}':null,hideWhenEmpty:true,
             semanticLabel:'${_checks[i].requirementName} (item ${i+1})',value:_checks[i].notes,
+            // A note carried into a new inspection is shown at once; saved drafts stay collapsed.
+            startExpanded:_draft==null && _checks[i].notes.isNotEmpty,
             enabled:!_submitting&&!_identityInvalid,readOnly:_readOnly||_submitting||_identityInvalid,
             onChanged:(value){setState((){_checks[i]=_checks[i].copyWith(notes:value);_dirty=true;});}),
         ],
@@ -6385,6 +6462,7 @@ class _SanitationInspectionPageState extends State<SanitationInspectionPage> {
           enabled:!_submitting&&!_identityInvalid,readOnly:_readOnly||_submitting||_identityInvalid,
           onChanged:(value)=>setState((){_remarks.text=value;_dirty=true;})),
       ]))),
+      if(_draft!=null && _draft!.photoDocumentation.isNotEmpty)InspectionPhotoSection(stored:_draft!.photoDocumentation),
       if(_formError!=null)...[SelectableText(_formError!,key:const ValueKey('inspection-feedback')),
         TextButton(onPressed:()async{await Clipboard.setData(ClipboardData(text:[_findings.text,_remarks.text,..._checks.map((r)=>'${r.requirementName}: ${r.notes}')].join('\n')));},child:const Text('Copy unsaved notes'))],
       if(!_readOnly)...[

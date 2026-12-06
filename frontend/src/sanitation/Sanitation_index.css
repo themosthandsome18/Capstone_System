@@ -1925,6 +1925,32 @@
   color: #111;
 }
 
+.requirements-print-button {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  margin-left: 12px;
+  padding: 0 14px;
+  border: 1px solid #176b46;
+  border-radius: 8px;
+  background: #fff;
+  color: #176b46;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.requirements-print-button:hover {
+  background: #f0f6f2;
+}
+
+.requirements-print-button:focus-visible {
+  outline: 3px solid #2674ad;
+  outline-offset: 2px;
+}
+
 /* SIZE TOGGLE */
 
 .size-toggle {
@@ -6390,6 +6416,69 @@
 .renewal-req-item.complied {
   background: #f0fdf4;
   border-color: #bbf7d0;
+}
+
+.renewal-req-item.readonly {
+  cursor: default;
+}
+
+.renewal-view-toggle {
+  display: flex;
+  gap: 8px;
+  margin: 0 0 10px;
+}
+
+.renewal-view-toggle button {
+  border: 1px solid #bbf7d0;
+  background: #ffffff;
+  color: #047857;
+  border-radius: 999px;
+  padding: 6px 16px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.renewal-view-toggle button.active {
+  background: #047857;
+  border-color: #047857;
+  color: #ffffff;
+}
+
+.renewal-missing-note {
+  margin: 0 0 8px;
+  font-size: 12px;
+  color: #92400e;
+}
+
+.renewal-open-existing {
+  align-self: flex-start;
+  border: 1px solid #047857;
+  background: #ffffff;
+  color: #047857;
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.renewal-notice {
+  margin: 0 0 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #047857;
+}
+
+.renewal-quiet-note {
+  margin: 0 0 8px;
+  font-size: 12px;
+  color: #64748b;
+}
+
+.renewal-req-readonly-note {
+  margin: 0 0 8px;
+  font-size: 12px;
+  color: #64748b;
 }
 
 .renewal-req-item-left {

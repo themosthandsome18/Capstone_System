@@ -1,3 +1,4 @@
+import json
 from functools import wraps
 
 from django.contrib.auth.models import User
@@ -54,6 +55,12 @@ from api.serializers import (
 from api.services import login_admission
 from api.services.activity import log_activity, shorten_label
 from api.services.notifications import notify_event_safely
+from api.services.upload import (
+    StorageServiceError,
+    UploadValidationError,
+    discard_stored_file,
+    store_image_file,
+)
 from api.services.staff_accounts import (
     ACCESS_ADMIN,
     ACCESS_HEAD,
@@ -99,6 +106,7 @@ from api.services.sanitation import (
     generate_renewal_id,
     mark_renewal_paid,
     mark_renewal_unpaid,
+    open_renewal_for,
     resolve_overdue_renewal,
     apply_default_next_due_date,
     lock_inspection_for_write,
@@ -257,7 +265,7 @@ def sanitation_establishment_unarchive(request, establishment_id):
 def sanitation_establishment_requirement_state(request, establishment_id):
     # Pre-fill for web and mobile. Read-only: no seeding and no activity entry.
     establishment = get_object_or_404(SanitaryEstablishment, pk=establishment_id)
-    return Response(build_requirement_state(establishment))
+    return Response(build_requirement_state(establishment, staff_prefill=True))
 
 
 @api_view(["POST"])
@@ -423,6 +431,25 @@ def staff_display_name(user):
     return user.get_full_name().strip() or user.username
 
 
+INSPECTION_PHOTO_PAYLOAD_MESSAGE = (
+    "With a photo, send the inspection as a JSON object in the \"payload\" field."
+)
+
+
+def inspection_sent_beside_photo(request):
+    """The inspection of a multipart create: the same object a JSON create sends, as text in
+    ``payload``, so a photo changes nothing about how the checklist and notes are read.
+    None when it is missing or unreadable."""
+    raw = request.data.get("payload")
+    if not isinstance(raw, str):
+        return None
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return None
+    return data if isinstance(data, dict) else None
+
+
 @api_view(["GET", "POST"])
 @module_required("sanitation")
 @transaction.atomic
@@ -436,23 +463,44 @@ def sanitation_inspection_list(request):
         ).prefetch_related("checklist_items")
         return Response(SanitaryInspectionSerializer(inspections, many=True).data)
 
-    data = request.data.copy()
-    data["inspector_name"] = staff_display_name(request.user)
-    serializer = SanitaryInspectionCreateSerializer(data=data)
-    serializer.is_valid(raise_exception=True)
-    inspection = serializer.save()
-    apply_default_next_due_date(inspection)
-    sync_establishment_after_inspection(inspection, actor=request.user)
-    log_activity(
-        request,
-        MODULE_SANITATION,
-        ACTION_CREATE,
-        inspection,
-        label=str(inspection),
-        record_id=inspection.pk,
-    )
-    if not inspection.is_draft:
-        notify_event_safely("inspection_finalized", inspection, request.user)
+    # One optional photo. request.data is not copied then: a large upload cannot be.
+    upload = request.FILES.get("photo")
+    stored_photo = None
+    if upload is None:
+        data = request.data.copy()
+    else:
+        data = inspection_sent_beside_photo(request)
+        if data is None:
+            return Response({"detail": INSPECTION_PHOTO_PAYLOAD_MESSAGE}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            # Stored before the inspection takes its locks: never upload while holding them.
+            stored_photo, data["photo_documentation"] = store_image_file(upload, "inspections", strict=True)
+        except UploadValidationError as error:
+            return Response({"detail": error.message}, status=status.HTTP_400_BAD_REQUEST)
+        except StorageServiceError as error:
+            return Response({"detail": error.message}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+
+    try:
+        data["inspector_name"] = staff_display_name(request.user)
+        serializer = SanitaryInspectionCreateSerializer(data=data)
+        serializer.is_valid(raise_exception=True)
+        inspection = serializer.save()
+        apply_default_next_due_date(inspection)
+        sync_establishment_after_inspection(inspection, actor=request.user)
+        log_activity(
+            request,
+            MODULE_SANITATION,
+            ACTION_CREATE,
+            inspection,
+            label=str(inspection),
+            record_id=inspection.pk,
+        )
+        if not inspection.is_draft:
+            notify_event_safely("inspection_finalized", inspection, request.user)
+    except Exception:
+        # A refused inspection keeps no file.
+        discard_stored_file(stored_photo)
+        raise
 
     return Response(
         SanitaryInspectionSerializer(inspection).data,
@@ -567,10 +615,24 @@ def sanitation_renewal_list(request):
     with transaction.atomic():
         serializer = SanitaryPermitRenewalSerializer(data=data)
         serializer.is_valid(raise_exception=True)
-        ensure_not_archived(SanitaryEstablishment.objects.select_for_update().get(
-            pk=serializer.validated_data["establishment"].pk))
+        establishment = SanitaryEstablishment.objects.select_for_update().get(
+            pk=serializer.validated_data["establishment"].pk)
+        ensure_not_archived(establishment)
+        # Checked under the establishment's lock, so two filings cannot both pass.
+        permit_type = serializer.validated_data.get(
+            "permit_type", SanitaryPermitRenewal._meta.get_field("permit_type").default)
+        existing = open_renewal_for(establishment, permit_type)
+        if existing is not None:
+            return Response({
+                "code": "renewal_already_open",
+                "detail": (f"{establishment.business_name} already has an open {existing.permit_type.strip()} "
+                           f"renewal ({existing.renewal_id}). Continue that one; a new renewal can be "
+                           "filed after it is released."),
+                "existing_renewal_id": existing.renewal_id,
+                "existing_renewal": existing.pk,
+            }, status=status.HTTP_409_CONFLICT)
         renewal = serializer.save()
-        sync_renewal_progress(renewal)
+        sync_renewal_progress(renewal, was_released=False)
         log_activity(
             request,
             MODULE_SANITATION,
@@ -586,6 +648,45 @@ def sanitation_renewal_list(request):
         SanitaryPermitRenewalSerializer(renewal).data,
         status=status.HTTP_201_CREATED,
     )
+
+
+# What may still be written on a Released renewal. None of it reaches the establishment's permit.
+RELEASED_RENEWAL_EDITABLE = {"remarks", "inspection_status"}
+RENEWAL_PAYMENT_ACTIONS = ("mark_paid", "mark_unpaid")
+
+
+def released_renewal_refusal(detail):
+    return Response({"code": "renewal_released_read_only", "detail": detail},
+                    status=status.HTTP_409_CONFLICT)
+
+
+def edit_released_renewal(renewal, data):
+    """A Released renewal is permit history: its stage, checklist and permit details are closed.
+    Remarks may only be added to, so nothing recorded is lost. Returns a refusal, or None."""
+    keys = set(data.keys())
+    if data.get("action") or not keys or keys - RELEASED_RENEWAL_EDITABLE:
+        if not data.get("action"):
+            # A malformed value is still reported as one (400), as on any renewal.
+            SanitaryPermitRenewalSerializer(renewal, data=data, partial=True).is_valid(raise_exception=True)
+        return released_renewal_refusal(
+            "This renewal is already released and is kept as permit history. Its stage, "
+            "checklist and permit details can no longer be changed.")
+    remarks = data.get("remarks")
+    if "remarks" in keys and not (isinstance(remarks, str) and remarks.startswith(renewal.remarks)
+                                  and "\x00" not in remarks):
+        return released_renewal_refusal(
+            "Remarks of a released renewal can only be added to. Keep the recorded text and "
+            "write after it.")
+    if "inspection_status" in keys:
+        serializer = SanitaryPermitRenewalSerializer(
+            renewal, data={"inspection_status": data.get("inspection_status")}, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+    if "remarks" in keys:
+        # Saved as sent: the serializer would trim the text already recorded.
+        renewal.remarks = remarks
+        renewal.save(update_fields=["remarks", "updated_at"])
+    return None
 
 
 @api_view(["GET", "PATCH", "DELETE"])
@@ -613,11 +714,15 @@ def sanitation_renewal_detail(request, renewal_id):
             "establishment", "establishment__business_type").get(pk=renewal.pk)
         was_released = renewal.stage == RENEWAL_STAGE_RELEASED
         action = request.data.get("action")
-        if action == "advance_stage":
+        if was_released and action not in RENEWAL_PAYMENT_ACTIONS:
+            refusal = edit_released_renewal(renewal, request.data)
+            if refusal is not None:
+                return refusal
+        elif action == "advance_stage":
             renewal = advance_renewal_stage(renewal)
         elif action == "mark_released":
             renewal.stage = "released"
-            renewal = sync_renewal_progress(renewal)
+            renewal = sync_renewal_progress(renewal, was_released=was_released)
         elif action == "mark_paid":
             renewal = mark_renewal_paid(
                 renewal,
@@ -636,7 +741,7 @@ def sanitation_renewal_detail(request, renewal_id):
             )
             serializer.is_valid(raise_exception=True)
             renewal = serializer.save()
-            sync_renewal_progress(renewal)
+            sync_renewal_progress(renewal, was_released=was_released)
 
         log_activity(
             request,

@@ -21,6 +21,7 @@ import { datedCsvFilename, exportCsv } from "../../shared/csvExport";
 import { useSanitationData } from "../context/SanitationDataContext";
 import { fetchSanitationRequirementState } from "../services/sanitationApi";
 import { basePayload, capturedCatalogueMatches, newestInspectionFirst, inspectionResultLabel } from "./inspectionWorkflow";
+import { InspectionPhotoPicker, SavedInspectionPhoto } from "../components/InspectionPhoto";
 import "./InspectionManagement.css";
 
 const ROWS_PER_PAGE = 10;
@@ -164,7 +165,7 @@ function InspectionManagement() {
       "Address",
       "Inspection Frequency",
       "Last Inspection",
-      "Next Due",
+      "Next inspection",
       "Due Status",
       "Compliance Status",
       "Latest Inspector",
@@ -268,7 +269,7 @@ function InspectionManagement() {
             <div class="box"><span>Last Inspection</span><strong>${escapeHtml(
               formatDate(row.lastInspectionDate) || "No record"
             )}</strong></div>
-            <div class="box"><span>Next Due</span><strong>${escapeHtml(
+            <div class="box"><span>Next inspection</span><strong>${escapeHtml(
               formatDate(row.nextDueDate) || "Not set"
             )}</strong></div>
             <div class="box"><span>Inspector</span><strong>${escapeHtml(
@@ -420,7 +421,7 @@ function InspectionManagement() {
                   <th>Establishment</th>
                   <th>Type</th>
                   <th>Last Inspection</th>
-                  <th>Next Due</th>
+                  <th>Next inspection</th>
                   <th>Status</th>
                   <th>Actions</th>
                 </tr>
@@ -767,7 +768,7 @@ function InspectionDetailModal({ inspection, onClose, onResume }) {
             </dd>
           </div>
           <div>
-            <dt>Next Due</dt>
+            <dt>Next inspection</dt>
             <dd>{inspection.next_due_date || "Not set"}</dd>
           </div>
           <div>
@@ -803,6 +804,11 @@ function InspectionDetailModal({ inspection, onClose, onResume }) {
         ) : (
           <p className="inspection-empty">No checklist items recorded.</p>
         )}
+
+        <h3>Photo Documentation</h3>
+        {inspection.photo_documentation
+          ? <SavedInspectionPhoto value={inspection.photo_documentation} />
+          : <p className="inspection-photo-note">No photo attached.</p>}
       </div>
     </div>
   );
@@ -922,6 +928,8 @@ function InspectionFormModal({
       establishment.inspection_frequency || "monthly"
     )
   );
+  // Chosen for a new inspection; it goes with the first save only.
+  const [photo, setPhoto] = useState(null);
   const [findings, setFindings] = useState(draft?.findings || "");
   const [remarks, setRemarks] = useState(draft?.remarks || "");
   const observationsId = useId();
@@ -968,7 +976,9 @@ function InspectionFormModal({
         throw new Error("The requirement-state response is incomplete. Reload against the updated backend.");
       }
       setRequirementState(state);
-      setChecks(state.requirements.map(row => ({ requirement_name: row.name, is_complied: row.is_complied, notes: "" })));
+      // `note` is the previous inspection's requirement note, when it may be carried forward.
+      setChecks(state.requirements.map(row => ({ requirement_name: row.name, is_complied: row.is_complied,
+        notes: typeof row.note === "string" ? row.note : "" })));
     }).catch(error => { if (active) setLoadError(error.message || "Unable to load requirements."); })
       .finally(() => { if (active) setLoadingRequirements(false); });
     return () => { active = false; };
@@ -1046,7 +1056,9 @@ function InspectionFormModal({
       if (!saved) {
         // Capture the server catalogue before finalization. Never create a second
         // inspection if the second request fails: retain the returned draft IDs.
-        saved = await createInspection({ ...payload, is_draft: true }, { refresh: isDraft });
+        // The notes were shown in this form, so a blank one was removed: the server must not refill it.
+        saved = await createInspection({ ...payload, is_draft: true, notes_prefilled: true },
+          photo ? { refresh: isDraft, photo } : { refresh: isDraft });
         reloadOwed = !isDraft;
         setDraft(saved);
         setChecks(saved.checklist_items);
@@ -1139,7 +1151,7 @@ function InspectionFormModal({
 
         <div className="inspection-form-grid inspection-second-grid">
           <label>
-            <span>Next Due Date</span>
+            <span>Next inspection date</span>
             <input
               type="date"
               value={nextDueDate}
@@ -1198,9 +1210,13 @@ function InspectionFormModal({
           <span>Photo Documentation (optional)</span>
         </div>
 
-        <div className="photo-upload-box">
-          Drag & drop photos here, or click to upload
-        </div>
+        {!draft ? (
+          <InspectionPhotoPicker file={photo} onChange={setPhoto} disabled={saving} />
+        ) : draft.photo_documentation ? (
+          <SavedInspectionPhoto value={draft.photo_documentation} />
+        ) : (
+          <p className="inspection-photo-note">No photo was attached. A photo can only be added on the first save.</p>
+        )}
 
         <p className="inspection-warning">
           Finalized inspections are historical records. Saving or finalizing never changes sanitary permits.
