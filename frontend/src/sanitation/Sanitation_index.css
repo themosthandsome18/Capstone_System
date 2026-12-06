@@ -7981,12 +7981,14 @@
   color: #555;
 }
 
-.gis-legend .gis-house-glyph {
+.gis-legend .gis-house-glyph,
+.gis-legend .gis-marker-glyph {
   flex: none;
   filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.35));
 }
 
-.gis-house-marker:hover svg {
+.gis-house-marker:hover svg,
+.gis-site-marker:hover svg {
   transform: scale(1.08);
   transform-origin: 50% 100%;
 }

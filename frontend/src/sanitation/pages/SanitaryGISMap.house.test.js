@@ -142,26 +142,27 @@ describe("the legend", () => {
   });
 });
 
-describe("the other views keep their pins", () => {
-  test("establishments are still teardrop pins in their own colours", () => {
+describe("the other views are not houses", () => {
+  test("establishments are buildings, not houses, in their own colours", () => {
     render(<SanitaryGISMap />);
     const pin = screen.getByTestId("marker");
-    expect(pin.dataset.html).toContain("C7.163");
+    expect(pin.dataset.class).toContain("gis-building-marker");
+    expect(pin.dataset.class).not.toContain("gis-house-marker");
     expect(pin.dataset.html).toContain('fill="#dc2626"');
-    expect(pin.dataset.html).not.toContain("role=");
-    expect(pin.title).toBe("Synthetic shop: Non-Compliant");
-    // The first record is selected, so its pin is the large one: 34 x 44, anchored at its bottom centre.
-    expect(JSON.parse(pin.dataset.size)).toEqual([34, 44]);
-    expect(JSON.parse(pin.dataset.anchor)).toEqual([17, 44]);
+    expect(pin.title).toBe("Synthetic shop — Non-Compliant");
+    // The first record is selected, so its marker is the large one: 40 x 33, anchored at its bottom centre.
+    expect(JSON.parse(pin.dataset.size)).toEqual([40, 33]);
+    expect(JSON.parse(pin.dataset.anchor)).toEqual([20, 33]);
     expect(document.querySelector(".gis-legend svg.gis-house-glyph")).toBeNull();
   });
 
-  test("community reports are still teardrop pins", () => {
+  test("community reports are megaphones, not houses", () => {
     render(<SanitaryGISMap />);
     fireEvent.click(screen.getByRole("button", { name: "Community Reports" }));
     const pin = screen.getByTestId("marker");
-    expect(pin.dataset.html).toContain("C7.163");
-    expect(pin.title).toBe("RPT-7: Pending");
+    expect(pin.dataset.class).toContain("gis-megaphone-marker");
+    expect(pin.dataset.class).not.toContain("gis-house-marker");
+    expect(pin.title).toBe("RPT-7 — Pending");
     expect(document.querySelector(".gis-legend svg.gis-house-glyph")).toBeNull();
   });
 });

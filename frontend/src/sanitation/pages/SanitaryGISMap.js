@@ -14,6 +14,8 @@ import useSanitationAutoRefresh from "../context/useSanitationAutoRefresh";
 import { fetchHouseholdRecords } from "../services/sanitationApi";
 import { isArchived } from "../utils/establishmentArchive";
 import { HOUSE_DOOR, HOUSE_PATH, HOUSE_VIEW_BOX, houseIconSpec, houseMarkerHtml } from "../utils/houseMarker";
+import { MARKER_SHAPES, MARKER_VIEW_BOX, markerHtml, markerIconSpec } from "../utils/markerShapes";
+import { guardRemovedMapZoomEnd } from "../utils/leafletSafety";
 import {
   HOUSEHOLD_BAND_COLORS, bandStops, gradientVector, householdBarangayShares, largestStatuses, normalizeBarangayName,
 } from "../utils/householdBands";
@@ -220,27 +222,15 @@ function getPinColor(item, mapMode) {
   return "#0f766e"; // Default
 }
 
-function createCustomPin(color, isSelected = false) {
-  const size = isSelected ? 34 : 26;
-  const height = isSelected ? 44 : 34;
-
-  const svg = `
-    <div style="position: relative; width: ${size}px; height: ${height}px; display: flex; align-items: center; justify-content: center; cursor: pointer;">
-      <svg width="${size}" height="${height}" viewBox="0 0 32 42" fill="none" xmlns="http://www.w3.org/2000/svg" style="filter: drop-shadow(0 3px 6px rgba(0,0,0,0.38)); transition: all 0.2s ease;">
-        <path d="M16 0C7.163 0 0 7.163 0 16c0 10.5 14.2 24.8 14.8 25.4.6.6 1.8.6 2.4 0C17.8 40.8 32 26.5 32 16 32 7.163 24.837 0 16 0z" fill="${color}"/>
-        <circle cx="16" cy="15" r="7" fill="white" opacity="0.95"/>
-        <circle cx="16" cy="15" r="4.2" fill="${color}"/>
-        ${isSelected ? `<circle cx="16" cy="15" r="8.8" stroke="white" stroke-width="2.5" fill="none"/>` : ""}
-      </svg>
-    </div>
-  `;
-
+/** An establishment is a small building and a community report a small megaphone. */
+function createSiteIcon(kind, color, label, isSelected = false) {
+  const { width, height, anchor, popupAnchor } = markerIconSpec(isSelected);
   return L.divIcon({
-    className: `gis-pin-marker ${isSelected ? "selected" : ""}`,
-    html: svg,
-    iconSize: [size, height],
-    iconAnchor: [size / 2, height],
-    popupAnchor: [0, -height + 4],
+    className: `gis-pin-marker gis-site-marker gis-${kind}-marker ${isSelected ? "selected" : ""}`,
+    html: markerHtml(MARKER_SHAPES[kind], { color, selected: isSelected, label }),
+    iconSize: [width, height],
+    iconAnchor: anchor,
+    popupAnchor,
   });
 }
 
@@ -254,6 +244,21 @@ function createHouseIcon(color, label, isSelected = false) {
     iconAnchor: anchor,
     popupAnchor,
   });
+}
+
+/** The building or the megaphone, small, for the legend. */
+function MarkerGlyph({ kind, color }) {
+  const shape = MARKER_SHAPES[kind];
+  return (
+    <svg className={`gis-marker-glyph gis-${kind}-glyph`} width="22" height="18" viewBox={MARKER_VIEW_BOX} aria-hidden="true" focusable="false">
+      <path d={shape.path} fill={color} stroke="white" strokeWidth="2.5" strokeLinejoin="round" />
+      {shape.details.map(({ tag: Tag, attrs }, index) => {
+        const props = Object.fromEntries(Object.entries(attrs).map(([name, value]) => [
+          name.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase()), value]));
+        return <Tag key={index} {...props} />;
+      })}
+    </svg>
+  );
 }
 
 /** The same house, small, for the legend. */
@@ -843,15 +848,9 @@ function SanitaryGISMap() {
         <div className="gis-legend">
           {isCommunityMode ? (
             <>
-              <span>
-                <i style={{ background: "#dc2626" }} /> Pending
-              </span>
-              <span>
-                <i style={{ background: "#f59e0b" }} /> Under Investigation
-              </span>
-              <span>
-                <i style={{ background: "#16a34a" }} /> Resolved
-              </span>
+              <span><MarkerGlyph kind="megaphone" color="#dc2626" /> Pending</span>
+              <span><MarkerGlyph kind="megaphone" color="#f59e0b" /> Under Investigation</span>
+              <span><MarkerGlyph kind="megaphone" color="#16a34a" /> Resolved</span>
             </>
           ) : isHouseholdMode ? (
             <>
@@ -863,9 +862,9 @@ function SanitaryGISMap() {
           ) : (
             <>
               {establishmentStatusFilters.slice(1).map(({ value, label }) => (
-                <span key={value}><i style={{ background: getPinColor({ compliance_status: value }, "establishments") }} />{label}</span>
+                <span key={value}><MarkerGlyph kind="building" color={getPinColor({ compliance_status: value }, "establishments")} />{label}</span>
               ))}
-              <span><i style={{ background: "#0f766e" }} />Unknown status</span>
+              <span><MarkerGlyph kind="building" color="#0f766e" />Unknown status</span>
             </>
           )}
         </div>
@@ -931,6 +930,8 @@ function SanitaryGISMap() {
           >
             <TileLayer attribution={tileLayer.attribution} url={tileLayer.url} />
 
+            <RemovedMapGuard />
+
             <FitMapToItems
               items={filteredItems}
               selectedItemId={selectedItemId}
@@ -954,18 +955,21 @@ function SanitaryGISMap() {
             {filteredItems.map((item) => {
               const isSelected = selectedItem?.id === item.id;
               const pinColor = getPinColor(item, mapMode);
-              const markerName = isHouseholdMode ? `${item.household_head} — ${formatHouseholdStatus(item.status)}` : "";
+              // Named by what it is and its status; a report never carries the reporter's name or phone number.
+              const markerName = isHouseholdMode
+                ? `${item.household_head} — ${formatHouseholdStatus(item.status)}`
+                : isCommunityMode
+                ? `${item.complaint_id || item.category || "Report"} — ${formatReportStatus(item.status)}`
+                : `${item.business_name} — ${formatEstablishmentStatus(item.compliance_status)}`;
               const pinIcon = isHouseholdMode
                 ? createHouseIcon(pinColor, markerName, isSelected)
-                : createCustomPin(pinColor, isSelected);
+                : createSiteIcon(isCommunityMode ? "megaphone" : "building", pinColor, markerName, isSelected);
               const catMeta = isCommunityMode ? getCategoryMeta(item.category) : null;
 
               return (
                 <Marker
                   key={`${mapMode}-marker-${item.id}`}
-                  title={isHouseholdMode
-                    ? markerName
-                    : `${item.business_name || item.household_head || item.complaint_id}: ${isCommunityMode ? formatReportStatus(item.status) : formatEstablishmentStatus(item.compliance_status)}`}
+                  title={markerName}
                   position={item.position}
                   icon={pinIcon}
                   eventHandlers={{
@@ -1259,6 +1263,14 @@ function MapSummaryCard({ label, value, color }) {
       <strong style={color ? { color } : undefined}>{value}</strong>
     </div>
   );
+}
+
+/** Leaflet's zoom timer must not run on a map that has been removed (see utils/leafletSafety.js). It
+ * comes before the components that move the map, so it is in place before the first animation. */
+function RemovedMapGuard() {
+  const map = useMap();
+  useEffect(() => guardRemovedMapZoomEnd(map), [map]);
+  return null;
 }
 
 function FitMapToItems({ items, selectedItemId, barangayFilter, resetKey, preferItemBounds, ready, fitOnIntentOnly = false, intentKey = "" }) {

@@ -141,7 +141,7 @@ test('existing failed mode-entry fetch clears markers and offers retry', async (
 test('establishment GIS still follows successful real-provider updates', async () => {
  await mount(); fireEvent.click(gis().getByRole('button', { name: 'Establishments', exact: true }));
  await act(async () => { await context.updateEstablishment(55, { business_name: 'Saved establishment' }); });
- expect(marker()).toHaveAttribute('title', 'Saved establishment: Good Standing');
+ expect(marker()).toHaveAttribute('title', 'Saved establishment — Good Standing');
  expect(marker()).toHaveAttribute('data-position', '[14.14,121.71]');
  expect(api.fetchHouseholdRecords).toHaveBeenCalledTimes(1);
 });
