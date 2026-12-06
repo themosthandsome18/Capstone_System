@@ -496,6 +496,22 @@ class TourismApi {
     return sanitationDashboardRows(jsonDecode(response.body));
   }
 
+  /// The inspector picker's accounts (`{id, name}`: active sanitation and admin accounts), the list the
+  /// server itself uses to turn a report's assigned inspector name into one account.
+  Future<List<Map<String, dynamic>>> fetchSanitationInspectors() async {
+    final headers = await _sanitationDashboardHeaders();
+    final revision = staffSessionRevision.value;
+    final response = await http.get(
+      Uri.parse('$apiBaseUrl/sanitation/inspectors/'),
+      headers: headers,
+    ).timeout(_requestTimeout);
+    if (response.statusCode == 401) await _rejectStaffResponse(response, headers['Authorization']!.replaceFirst('Token ', ''), revision);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      _decode(response);
+    }
+    return sanitationDashboardRows(jsonDecode(response.body));
+  }
+
   Future<Map<String, String>> _sanitationDashboardHeaders() async {
     final token = await _getStaffAuthToken();
     if (token == null || token.isEmpty) {

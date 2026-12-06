@@ -821,15 +821,60 @@ String complaintLocationLine(SanitationComplaintItem item) {
   return address.isEmpty ? item.barangay : '${item.barangay} · $address';
 }
 
-/// Map-only projection. Private reporter/body/photo fields are never retained.
+/// One account of the inspector picker (`/sanitation/inspectors/`): its id and display name.
+class SanitationInspectorOption {
+  const SanitationInspectorOption(this.id, this.name);
+  final int id;
+  final String name;
+}
+
+/// The latest active reports, newest first by the report's own date (then id), at most [limit].
+List<SanitationComplaintItem> latestActiveReports(List<SanitationComplaintItem> reports, {int? limit}) {
+  final active = reports.where((item) => item.isActive).toList()
+    ..sort((a, b) {
+      final byDate = b.reportedDate.compareTo(a.reportedDate);
+      return byDate != 0 ? byDate : (b.id ?? 0).compareTo(a.id ?? 0);
+    });
+  return List.unmodifiable(limit == null ? active : active.take(limit));
+}
+
+/// The active reports assigned to the signed-in account. The server's own rule (backend
+/// `assigned_inspector_recipients`, services/notifications.py): a report's assigned inspector is a
+/// display NAME; with an account id sent, that account must carry exactly that name; without one, the
+/// name must belong to exactly one active inspector account. Two people with the same name: nobody.
+/// Null [inspectors] (the list could not be read) or [accountId]: nothing is claimed.
+List<SanitationComplaintItem> reportsAssignedTo({
+  required int? accountId,
+  required List<SanitationInspectorOption>? inspectors,
+  required List<SanitationComplaintItem> reports,
+}) {
+  if (accountId == null || inspectors == null) return const [];
+  bool mine(SanitationComplaintItem item) {
+    final name = item.assignedInspector.trim();
+    if (name.isEmpty) return false;
+    final id = item.assignedInspectorId;
+    if (id != null) {
+      return id == accountId && inspectors.any((o) => o.id == id && o.name.trim() == name);
+    }
+    final matches = inspectors.where((o) => o.name.trim() == name).toList();
+    return matches.length == 1 && matches.first.id == accountId;
+  }
+  return latestActiveReports(reports.where(mine).toList());
+}
+
+/// Map projection plus the profile fields of the report. The reporter's name and contact number are never retained.
 class SanitationMapReport {
   const SanitationMapReport({required this.id, required this.reference,
     required this.category, required this.status, required this.locationSource,
-    required this.mapLocationEligible, this.latitude, this.longitude});
+    required this.mapLocationEligible, this.latitude, this.longitude, this.details});
   final int id;
   final String reference, category, status, locationSource;
   final bool mapLocationEligible;
   final double? latitude, longitude;
+
+  /// What the read-only Report Profile shows (description, place, photos, schedule). Built by
+  /// [SanitationComplaintItem.fromJson], which never reads the reporter's name or contact number.
+  final SanitationComplaintItem? details;
 
   factory SanitationMapReport.fromJson(Map<String, dynamic> row) {
     if (row['id'] is! int || (row['id'] as int) <= 0 ||
@@ -844,7 +889,8 @@ class SanitationMapReport {
       locationSource: row['location_source'] as String,
       mapLocationEligible: row['map_location_eligible'] as bool,
       latitude: row['latitude'] is num ? (row['latitude'] as num).toDouble() : null,
-      longitude: row['longitude'] is num ? (row['longitude'] as num).toDouble() : null);
+      longitude: row['longitude'] is num ? (row['longitude'] as num).toDouble() : null,
+      details: SanitationComplaintItem.fromJson(row));
   }
   bool get canMap => mapLocationEligible &&
     const {'reporter_provided','staff_provided'}.contains(locationSource) &&
@@ -878,6 +924,11 @@ class SanitationComplaintItem {
     this.scheduledDate = '',
     this.scheduledTime = '',
     this.scheduleNote = '',
+    this.reportedDate = '',
+    this.reportedTime = '',
+    this.locationSource = '',
+    this.photoUrls,
+    this.assignedInspectorId,
   });
 
   final String reference;
@@ -901,6 +952,38 @@ class SanitationComplaintItem {
   final String scheduledDate;
   final String scheduledTime;
   final String scheduleNote;
+
+  /// The report's own date ("2026-11-12") and 12-hour time ("9:30 AM"), as the server sends them.
+  final String reportedDate;
+  final String reportedTime;
+
+  /// "reporter_provided", "staff_provided" or "unknown"; empty when the payload does not say.
+  final String locationSource;
+
+  /// The photo URLs the report carries; null when this payload does not say (the staff bootstrap
+  /// has no photo field), so the profile can look them up instead of claiming there are none.
+  final List<String>? photoUrls;
+
+  /// The inspector account's id, when the payload carries it (today only the name is sent).
+  final int? assignedInspectorId;
+
+  /// Not resolved and not rejected: the reports staff still have to deal with.
+  bool get isActive => status != 'resolved' && status != 'rejected';
+
+  /// This row with what the other row knows and this one lacks (the staff reports list has the photos;
+  /// the opening row may have fields the list does not).
+  SanitationComplaintItem withFallbacks(SanitationComplaintItem other) => SanitationComplaintItem(
+    reference: reference, category: category, barangay: barangay, description: description,
+    status: status, statusLabel: statusLabel, priority: priority, actionTaken: actionTaken,
+    locationAddress: locationAddress, createdAt: createdAt ?? other.createdAt, id: id ?? other.id,
+    latitude: latitude, longitude: longitude, mapLocationEligible: mapLocationEligible,
+    establishmentName: establishmentName, assignedInspector: assignedInspector,
+    scheduledDate: scheduledDate, scheduledTime: scheduledTime, scheduleNote: scheduleNote,
+    reportedDate: reportedDate, reportedTime: reportedTime,
+    locationSource: locationSource.isEmpty ? other.locationSource : locationSource,
+    photoUrls: photoUrls ?? other.photoUrls,
+    assignedInspectorId: assignedInspectorId ?? other.assignedInspectorId,
+  );
 
   /// A point the map may show: an eligible (reporter- or staff-provided) pair, never an approximation.
   bool get canMap =>
@@ -931,6 +1014,16 @@ class SanitationComplaintItem {
       scheduledDate: json['inspection_scheduled_date'] is String ? json['inspection_scheduled_date'] as String : '',
       scheduledTime: json['inspection_scheduled_time'] is String ? json['inspection_scheduled_time'] as String : '',
       scheduleNote: json['inspection_schedule_note'] is String ? json['inspection_schedule_note'] as String : '',
+      reportedDate: json['reported_date'] is String ? json['reported_date'] as String : '',
+      reportedTime: json['reported_time_12h'] is String ? json['reported_time_12h'] as String : '',
+      locationSource: json['location_source'] is String ? json['location_source'] as String : '',
+      assignedInspectorId: json['assigned_inspector_id'] is int ? json['assigned_inspector_id'] as int : null,
+      photoUrls: json.containsKey('photo_documentation')
+          ? (json['photo_documentation'] is String
+              ? (json['photo_documentation'] as String)
+                  .split(',').map((u) => u.trim()).where((u) => u.isNotEmpty).toList()
+              : <String>[])
+          : null,
     );
   }
 }

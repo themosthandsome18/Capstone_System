@@ -1,6 +1,6 @@
 part of '../main.dart';
 
-/// Authorized report locations only; never holds reporter names/contact/body/photos.
+/// Authorized report locations and the profile fields of each report; never the reporter's name or contact number.
 class SanitationReportsMap extends StatefulWidget {
   const SanitationReportsMap({super.key, required this.api});
   final TourismApi api;
@@ -269,6 +269,12 @@ class _SanitationReportsMapState extends State<SanitationReportsMap> {
                     child: _ReportDetailsSheet(
                       report: selected,
                       onClose: () => setState(() => _selected = null),
+                      // The profile opens over the map; back returns to it with this card still shown.
+                      onOpen: selected.details == null
+                          ? null
+                          : () => Navigator.of(context).push<void>(MaterialPageRoute(
+                              builder: (_) => SanitationReportProfilePage(
+                                  report: selected.details!, api: widget.api))),
                     ),
                   ),
               ],
@@ -282,12 +288,15 @@ class _SanitationReportsMapState extends State<SanitationReportsMap> {
 }
 
 /// The details of a tapped report, over the lower part of the map (reference, category, status,
-/// where the location came from). Never the reporter's name, contact, description or photos.
+/// where the location came from), with a way into the read-only Report Profile. Never the reporter's name or contact.
 class _ReportDetailsSheet extends StatelessWidget {
-  const _ReportDetailsSheet({required this.report, required this.onClose});
+  const _ReportDetailsSheet({required this.report, required this.onClose, this.onOpen});
 
   final SanitationMapReport report;
   final VoidCallback onClose;
+
+  /// Opens the read-only Report Profile; null when the report carries no profile data.
+  final VoidCallback? onOpen;
 
   @override
   Widget build(BuildContext context) {
@@ -296,8 +305,12 @@ class _ReportDetailsSheet extends StatelessWidget {
       elevation: 6,
       color: Colors.white,
       borderRadius: BorderRadius.circular(14),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxHeight: 230),
+      child: InkWell(
+        key: const ValueKey('report-map-details-tap'),
+        borderRadius: BorderRadius.circular(14),
+        onTap: onOpen,
+        child: ConstrainedBox(
+        constraints: const BoxConstraints(maxHeight: 260),
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(14, 6, 6, 12),
           child: Column(
@@ -321,9 +334,20 @@ class _ReportDetailsSheet extends StatelessWidget {
               Text(report.provenanceLabel),
               const Text('Location is not independently GPS-verified.',
                   style: TextStyle(color: AppColors.muted, fontSize: 12)),
+              if (onOpen != null)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    key: const ValueKey('report-map-details-open'),
+                    onPressed: onOpen,
+                    icon: const Icon(Icons.article_outlined),
+                    label: const Text('View report profile'),
+                  ),
+                ),
             ],
           ),
         ),
+      ),
       ),
     );
   }
