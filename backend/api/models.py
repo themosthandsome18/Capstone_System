@@ -484,6 +484,11 @@ class Resort(models.Model):
     starting_price = models.DecimalField(
         max_digits=10, decimal_places=2, null=True, blank=True, validators=[MinValueValidator(0)]
     )
+    # The highest price, for a range ("₱1,500-₱2,000"). Optional like the starting price; the serializer requires a starting price when this is set
+    # and refuses a value below it (equal is fine). No default and no backfill.
+    price_up_to = models.DecimalField(
+        max_digits=10, decimal_places=2, null=True, blank=True, validators=[MinValueValidator(0)]
+    )
     # Whether the app offers this destination (its list and the registration form). An inactive one stays on the web and in every
     # record that names it; it is never deleted by being inactive.
     is_active = models.BooleanField(default=True)

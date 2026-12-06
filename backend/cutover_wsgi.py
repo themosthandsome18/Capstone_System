@@ -19,6 +19,7 @@ APPROVED = (
     '0086_userprofile_sanitation_account_type',
     '0087_sanitaryestablishment_archive',
     '0088_resort_starting_price',
+    '0089_resort_price_up_to',
 )
 BASELINE = '0078_apply_client_requirement_list'
 HEALTH = '/cutover/health/'
@@ -133,6 +134,8 @@ def validate_database(connection, executor, require_complete=False):
         column(establishment,'archive_reason',flags[8],'text','NO',None,"''::text")
         # 0088: one nullable numeric column, no database default (the previous backend never writes it, so it inserts without it).
         column('api_resort','starting_price',flags[9],'numeric','YES')
+        # 0089: the same shape for the top of the range.
+        column('api_resort','price_up_to',flags[10],'numeric','YES')
         def constraint(table, kind, definition):
             if (table,kind,True,definition) not in constraints:
                 raise CutoverError('required_constraint_missing')

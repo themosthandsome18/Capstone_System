@@ -1315,6 +1315,7 @@ class Destination {
     this.reviewCount,
     this.yearlyArrivals = 0,
     this.startingPrice,
+    this.priceUpTo,
   });
 
   final int id;
@@ -1328,8 +1329,11 @@ class Destination {
   /// the screens then show nothing. It is never 0 by default; a real 0 is a price.
   final double? startingPrice;
 
-  /// "₱1,500" ("₱1,500.50" with cents); null when there is no price.
-  String? get startingPriceLabel => startingPrice == null ? null : formatPeso(startingPrice!);
+  /// The top of a price range (`price_up_to`), read like [startingPrice]. Shown only when it is above the starting price.
+  final double? priceUpTo;
+
+  /// "₱1,500–₱2,000" for a range, "₱1,500" for one price; null when there is no starting price (see [formatPriceRange]).
+  String? get priceLabel => formatPriceRange(startingPrice, priceUpTo);
 
   /// How many reviews the rating is the average of (`review_count`); null when the server does not say (an older one).
   final int? reviewCount;
@@ -1379,6 +1383,7 @@ class Destination {
       monthlyArrivals: jsonInt(json['monthly_arrivals']),
       yearlyArrivals: jsonInt(json['yearly_arrivals']),
       startingPrice: jsonPrice(json['starting_price']),
+      priceUpTo: jsonPrice(json['price_up_to']),
       hasMayorPermit: jsonBool(json['with_mayors_permit']),
       access: '${json['access'] ?? ''}',
       latitude: jsonDouble(json['latitude'], 14.18),

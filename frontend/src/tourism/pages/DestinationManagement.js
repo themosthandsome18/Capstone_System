@@ -24,6 +24,7 @@ import L from "leaflet";
 import { useLocation } from "react-router-dom";
 import LocationPicker from "../../shared/LocationPicker";
 import { useTourismData } from "../context/TourismDataContext";
+import { formatPriceRange, parsePriceInput, pesoText, priceInputText } from "../utils/priceRange";
 
 const initialForm = {
   resort_name: "",
@@ -72,15 +73,8 @@ export function visitorsText(value) {
   return `${people.toLocaleString()} ${people === 1 ? "visitor" : "visitors"}`;
 }
 
-// The starting price as the screens say it: "₱1,500" (cents only when there are some: "₱1,500.50"). null when no price is set (an empty
-// value, not a number): the caller says what to show then. A real 0 is a price: "₱0".
-export function startingPriceText(value) {
-  if (value === null || value === undefined || String(value).trim() === "") return null;
-  const amount = Number(value);
-  if (!Number.isFinite(amount)) return null;
-  const cents = Math.round(amount * 100) % 100 !== 0;
-  return `₱${amount.toLocaleString("en-US", { minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: 2 })}`;
-}
+// The starting price as the screens say it: "₱1,500" (cents only when there are some). null when no price is set. See utils/priceRange.js.
+export const startingPriceText = pesoText;
 
 export function reviewsText(count) {
   return `${count} ${count === 1 ? "review" : "reviews"}`;
@@ -520,10 +514,7 @@ function DestinationManagement({ initialTab }) {
       location: destination.location || "",
       short_description: destination.short_description || "",
       access: destination.access || "",
-      starting_price:
-        destination.starting_price === null || destination.starting_price === undefined
-          ? ""
-          : String(Number(destination.starting_price)),
+      starting_price: priceInputText(destination.starting_price, destination.price_up_to), // "1500" or "1500-2000"
       itinerary_ids: Array.isArray(destination.itinerary_ids)
         ? destination.itinerary_ids.map(Number).filter((id) => !Number.isNaN(id))
         : [],
@@ -599,8 +590,9 @@ function DestinationManagement({ initialTab }) {
       location: form.location.trim(),
       short_description: form.short_description.trim(),
       access: form.access.trim(),
-      // Empty is "not set": null, never 0. The server checks the rest (below 0, more than 2 decimals).
-      starting_price: String(form.starting_price ?? "").trim() === "" ? null : String(form.starting_price).trim(),
+      // One text box, two numbers: "1500" or "1500-2000". Empty is "not set": both null, never 0. The server checks the same rules.
+      starting_price: parsePriceInput(form.starting_price).starting_price,
+      price_up_to: parsePriceInput(form.starting_price).price_up_to,
       itinerary_ids: form.itinerary_ids || [],
       image_key: form.image_key.trim(),
       images: form.images || [],
@@ -615,11 +607,8 @@ function DestinationManagement({ initialTab }) {
     if (!payload.location) return "Location is required.";
     if (!payload.short_description) return "Short description is required.";
     if (!payload.access) return "Access type is required.";
-    if (payload.starting_price !== null) {
-      const price = Number(payload.starting_price);
-      if (!Number.isFinite(price)) return "The starting price must be a number.";
-      if (price < 0) return "The starting price cannot be below 0.";
-    }
+    const priceError = parsePriceInput(form.starting_price).error;
+    if (priceError) return priceError;
     if (!payload.latitude || !payload.longitude) {
       return "Latitude and longitude are required for GIS mapping.";
     }
@@ -1289,7 +1278,7 @@ function DestinationManagement({ initialTab }) {
                 </div>
                 <div className="dest-fact">
                   <span className="dest-label">Starting price</span>
-                  <span className="dest-value">{startingPriceText(selectedResortDetail.starting_price) || "Not set"}</span>
+                  <span className="dest-value">{formatPriceRange(selectedResortDetail.starting_price, selectedResortDetail.price_up_to) || "Not set"}</span>
                 </div>
                 <div className="dest-fact">
                   <span className="dest-label">Length of stay offered</span>
@@ -1657,14 +1646,11 @@ function DestinationManagement({ initialTab }) {
                 />
                 <TextField
                   label="Starting price (₱)"
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  placeholder="Optional, e.g. 1500"
+                  placeholder="e.g. 1500 or 1500-2000"
                   value={form.starting_price}
                   onChange={(value) => updateField("starting_price", value)}
                 />
-                <p className="dest-hint">The lowest price a visitor pays. Optional: leave it empty when it is not known.</p>
+                <p className="dest-hint">One price (e.g. 1500) or a range (e.g. 1500-2000). Optional.</p>
                 <span className="dest-label">Length of stay offered</span>
                 <div className="dest-stay-options" role="group" aria-label="Length of stay offered">
                   {stayChoices.map((option) => {

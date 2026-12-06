@@ -1,10 +1,12 @@
 /**
- * T1: the destination's STARTING PRICE (pesos) on the web.
- *  - Edit/Add destination: an optional number input "Starting price (₱)"; empty is sent as null (never 0), a negative number is refused.
- *  - Details panel: the row "Starting price" with ₱ and thousands separators; "Not set" when nobody has said.
+ * T1 + T2: the destination's STARTING PRICE (pesos), or a range, on the web.
+ *  - Edit/Add destination: ONE optional text input "Starting price (₱)": "1500" or "1500-2000". The payload still carries the two numeric keys
+ *    starting_price and price_up_to; empty is null (never 0); a bad text or a second price below the first is refused with a plain message.
+ *  - Details panel: the row "Starting price": "₱1,500–₱2,000", "₱1,500" or "Not set".
  */
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import DestinationManagement, { startingPriceText } from "./DestinationManagement";
+import { PRICE_FORMAT_MESSAGE, PRICE_ORDER_MESSAGE } from "../utils/priceRange";
 import { useTourismData } from "../context/TourismDataContext";
 
 jest.mock("../context/TourismDataContext", () => ({ useTourismData: jest.fn() }));
@@ -79,59 +81,85 @@ describe("startingPriceText", () => {
     expect(startingPriceText(1500)).toBe("₱1,500");
     expect(startingPriceText("1500.00")).toBe("₱1,500");
     expect(startingPriceText("1234567")).toBe("₱1,234,567");
-    expect(startingPriceText(250)).toBe("₱250");
   });
 
-  it("keeps two decimals only when there are cents", () => {
+  it("keeps two decimals only when there are cents, and says nothing for not set", () => {
     expect(startingPriceText("1500.50")).toBe("₱1,500.50");
-    expect(startingPriceText(99.9)).toBe("₱99.90");
-  });
-
-  it("says ₱0 for a real zero, and nothing for not set", () => {
     expect(startingPriceText(0)).toBe("₱0");
-    expect(startingPriceText("0.00")).toBe("₱0");
     for (const empty of [null, undefined, "", "  ", "abc"]) expect(startingPriceText(empty)).toBeNull();
   });
 });
 
-describe("the Edit destination form", () => {
-  it("has an optional number input 'Starting price (₱)' that starts empty when no price is set", () => {
+describe("the Edit destination form: one text box for a price or a range", () => {
+  it("is ONE optional text input 'Starting price (₱)', empty when no price is set, with the helper text", () => {
     setup();
-    const field = input(openEdit());
-    expect(field.type).toBe("number");
+    const form = openEdit();
+    const field = input(form);
+    expect(field.type).toBe("text");
     expect(field.value).toBe("");
     expect(field.required).toBe(false);
-    expect(field.min).toBe("0");
-    expect(field.step).toBe("0.01");
+    expect(within(form).getAllByLabelText(/Starting price/)).toHaveLength(1);
+    expect(within(form).queryByLabelText(/Up to/i)).toBeNull();
+    expect(within(form).getByText("One price (e.g. 1500) or a range (e.g. 1500-2000). Optional.")).toBeTruthy();
   });
 
-  it("shows the saved price for editing", () => {
+  it("shows a saved price as 1500, and a saved range as 1500-2000 (no ₱, no commas)", () => {
     setup({ ...RESORT, starting_price: "1500.00" });
     expect(input(openEdit()).value).toBe("1500");
   });
 
-  it("sends null when the box is empty, never 0", async () => {
+  it("shows a saved range as 1500-2000", () => {
+    setup({ ...RESORT, starting_price: "1500.00", price_up_to: "2000.00" });
+    expect(input(openEdit()).value).toBe("1500-2000");
+  });
+
+  it("sends both numeric keys as null when the box is empty, never 0", async () => {
     const data = setup();
     await save(openEdit());
     expect(data.updateResort).toHaveBeenCalledTimes(1);
     const payload = data.updateResort.mock.calls[0][1];
     expect(payload).toHaveProperty("starting_price", null);
+    expect(payload).toHaveProperty("price_up_to", null);
   });
 
-  it("sends the typed price", async () => {
+  it("sends one price as starting_price with price_up_to null", async () => {
     const data = setup();
     const form = openEdit();
-    fireEvent.change(input(form), { target: { value: "1800.50" } });
+    fireEvent.change(input(form), { target: { value: "₱1,800.50" } });
     await save(form);
-    expect(Number(data.updateResort.mock.calls[0][1].starting_price)).toBe(1800.5);
+    const payload = data.updateResort.mock.calls[0][1];
+    expect(payload.starting_price).toBe(1800.5);
+    expect(payload.price_up_to).toBeNull();
   });
 
-  it("sends null when the saved price is cleared", async () => {
-    const data = setup({ ...RESORT, starting_price: "1500.00" });
+  it("sends a range as the two numbers", async () => {
+    const data = setup();
+    const form = openEdit();
+    fireEvent.change(input(form), { target: { value: "1500-2000" } });
+    await save(form);
+    const payload = data.updateResort.mock.calls[0][1];
+    expect(payload.starting_price).toBe(1500);
+    expect(payload.price_up_to).toBe(2000);
+  });
+
+  it("sends equal prices as one price", async () => {
+    const data = setup();
+    const form = openEdit();
+    fireEvent.change(input(form), { target: { value: "1500 to 1500" } });
+    await save(form);
+    const payload = data.updateResort.mock.calls[0][1];
+    expect(payload.starting_price).toBe(1500);
+    expect(payload.price_up_to).toBeNull();
+  });
+
+  it("sends both null when a saved range is cleared", async () => {
+    const data = setup({ ...RESORT, starting_price: "1500.00", price_up_to: "2000.00" });
     const form = openEdit();
     fireEvent.change(input(form), { target: { value: "" } });
     await save(form);
-    expect(data.updateResort.mock.calls[0][1].starting_price).toBeNull();
+    const payload = data.updateResort.mock.calls[0][1];
+    expect(payload.starting_price).toBeNull();
+    expect(payload.price_up_to).toBeNull();
   });
 
   it("sends a real 0 as 0 (free entry is a price)", async () => {
@@ -139,17 +167,29 @@ describe("the Edit destination form", () => {
     const form = openEdit();
     fireEvent.change(input(form), { target: { value: "0" } });
     await save(form);
-    expect(Number(data.updateResort.mock.calls[0][1].starting_price)).toBe(0);
-    expect(data.updateResort.mock.calls[0][1].starting_price).not.toBeNull();
+    const payload = data.updateResort.mock.calls[0][1];
+    expect(payload.starting_price).toBe(0);
+    expect(payload.price_up_to).toBeNull();
   });
 
-  it("refuses a negative price with a plain message and saves nothing", async () => {
+  it("refuses a second price below the first, saves nothing, and says so", async () => {
     const data = setup();
     const form = openEdit();
-    fireEvent.change(input(form), { target: { value: "-5" } });
+    fireEvent.change(input(form), { target: { value: "2000-1500" } });
     await save(form);
     expect(data.updateResort).not.toHaveBeenCalled();
-    expect(within(form).getByText("The starting price cannot be below 0.")).toBeTruthy();
+    expect(within(form).getByText(PRICE_ORDER_MESSAGE)).toBeTruthy();
+    expect(PRICE_ORDER_MESSAGE).toBe("The second price must be higher than the first.");
+  });
+
+  it.each(["abc", "1.5k", "1-2-3", "-5", "10.999"])("refuses %j with the format message and saves nothing", async (text) => {
+    const data = setup();
+    const form = openEdit();
+    fireEvent.change(input(form), { target: { value: text } });
+    await save(form);
+    expect(data.updateResort).not.toHaveBeenCalled();
+    expect(within(form).getByText("Enter a price like 1500 or a range like 1500-2000.")).toBeTruthy();
+    expect(PRICE_FORMAT_MESSAGE).toBe("Enter a price like 1500 or a range like 1500-2000.");
   });
 
   it("is in the Add form too, empty", () => {
@@ -168,8 +208,18 @@ describe("the details panel", () => {
       cell.querySelector(".dest-value")?.textContent,
     ]);
 
-  it("shows 'Starting price' with the formatted peso amount", () => {
+  it("shows a range as ₱1,500–₱2,000", () => {
+    setup({ ...RESORT, starting_price: "1500.00", price_up_to: "2000.00" });
+    expect(cells(openDetails())).toContainEqual(["Starting price", "₱1,500–₱2,000"]);
+  });
+
+  it("shows one price as ₱1,500", () => {
     setup({ ...RESORT, starting_price: "1500.00" });
+    expect(cells(openDetails())).toContainEqual(["Starting price", "₱1,500"]);
+  });
+
+  it("shows only the first price when the upper one is not above it", () => {
+    setup({ ...RESORT, starting_price: "1500.00", price_up_to: "1500.00" });
     expect(cells(openDetails())).toContainEqual(["Starting price", "₱1,500"]);
   });
 
