@@ -22,6 +22,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart' show LaunchMode, launchUrl;
 
 import 'utils/web_branding.dart';
 import 'utils/web_download.dart';
@@ -60,6 +61,7 @@ part 'screens/sanitation_notifications.dart';
 part 'screens/sanitation_household_profile.dart';
 part 'screens/sanitation_establishment_profile.dart';
 part 'screens/sanitation_report_profile.dart';
+part 'screens/sanitation_directions.dart';
 part 'screens/qr_scanner_screen.dart';
 part 'screens/tourist_qr_checkin_screens.dart';
 part 'widgets/striped_polygon_layer.dart';

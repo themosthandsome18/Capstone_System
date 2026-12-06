@@ -1812,11 +1812,14 @@ class PermitPill extends StatelessWidget {
 /// destination's type): it takes the app's brand colour. The fixed one is the
 /// default so that a pill that is forgotten stays what it was.
 class StatusPill extends StatelessWidget {
-  const StatusPill({super.key, required this.text}) : followsBrand = false;
+  const StatusPill({super.key, required this.text, this.color}) : followsBrand = false;
 
-  const StatusPill.label({super.key, required this.text}) : followsBrand = true;
+  const StatusPill.label({super.key, required this.text}) : followsBrand = true, color = null;
 
   final String text;
+
+  /// When given, the pill is tinted with this colour (a report's status colour) instead of green.
+  final Color? color;
 
   /// True for a type label, false for a status.
   final bool followsBrand;
@@ -1826,7 +1829,9 @@ class StatusPill extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
-        color: followsBrand ? context.brand.tint : const Color(0xffdcfce7),
+        color: followsBrand
+            ? context.brand.tint
+            : (color == null ? const Color(0xffdcfce7) : color!.withValues(alpha: 0.14)),
         borderRadius: BorderRadius.circular(999),
       ),
       child: Text(
@@ -1834,7 +1839,7 @@ class StatusPill extends StatelessWidget {
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
           fontSize: 11,
-          color: followsBrand ? context.brand.primary : AppColors.green,
+          color: followsBrand ? context.brand.primary : (color ?? AppColors.green),
           fontWeight: FontWeight.w900,
         ),
       ),
