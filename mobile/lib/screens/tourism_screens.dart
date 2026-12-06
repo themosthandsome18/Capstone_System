@@ -1084,19 +1084,10 @@ class _FeaturedResortsSlideshowState extends State<FeaturedResortsSlideshow> {
                                   ),
                                 ),
                                 const SizedBox(height: 3),
-                                Row(
-                                  children: [
-                                    const Icon(Icons.place_outlined, size: 13, color: Colors.white70),
-                                    const SizedBox(width: 4),
-                                    Expanded(
-                                      child: Text(
-                                        destination.location,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(color: Colors.white70, fontSize: 12),
-                                      ),
-                                    ),
-                                  ],
+                                DestinationPlaceLine(
+                                  destination: destination,
+                                  style: const TextStyle(color: Colors.white70, fontSize: 12),
+                                  iconColor: Colors.white70,
                                 ),
                                 const SizedBox(height: 8),
                                 Row(
@@ -1964,11 +1955,11 @@ class _TourismMapPageState extends State<TourismMapPage> with TickerProviderStat
                   style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 14),
                 ),
                 const SizedBox(height: 2),
-                Text(
-                  destination.location,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                DestinationPlaceLine(
+                  destination: destination,
                   style: const TextStyle(color: AppColors.muted, fontSize: 11),
+                  iconColor: AppColors.muted,
+                  iconSize: 11,
                 ),
                 const SizedBox(height: 6),
                 Row(

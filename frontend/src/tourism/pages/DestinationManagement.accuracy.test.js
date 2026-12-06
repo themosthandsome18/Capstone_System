@@ -245,11 +245,11 @@ describe("Details", () => {
     expect(body.querySelector(".gmaps-info-icon")).toBeNull();
   });
 
-  it("How a visitor gets here: Access and Address, then the Length of Stay as chips by name", () => {
+  it("How a visitor gets here: Access and Address, the Starting price (T1), then the Length of Stay as chips by name", () => {
     setup();
     const group = openDetails("Beach One").querySelectorAll(".dest-detail-group")[1];
     const facts = Array.from(group.querySelectorAll(".dest-fact .dest-label")).map((l) => l.textContent);
-    expect(facts).toEqual(["Access", "Address", "Length of stay offered"]);
+    expect(facts).toEqual(["Access", "Address", "Starting price", "Length of stay offered"]);
     expect(texts(group.querySelectorAll(".dest-chip-static"))).toEqual(["Overnight", "2 Nights"]);
   });
 

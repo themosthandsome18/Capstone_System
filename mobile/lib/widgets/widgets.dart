@@ -1243,6 +1243,43 @@ class SearchBox extends StatelessWidget {
   }
 }
 
+/// The place line of a destination card, on ONE line in the card's own small font: "📍 <location> · 🏷 ₱<price>". Icons and the amount only, no words.
+/// The location gives way (ellipsis) and the price never does; with no price the line is the location alone.
+class DestinationPlaceLine extends StatelessWidget {
+  const DestinationPlaceLine({
+    super.key,
+    required this.destination,
+    required this.style,
+    required this.iconColor,
+    this.iconSize = 13,
+  });
+
+  final Destination destination;
+  final TextStyle style;
+  final Color iconColor;
+  final double iconSize;
+
+  @override
+  Widget build(BuildContext context) {
+    final price = destination.startingPriceLabel;
+    return Row(
+      children: [
+        Icon(Icons.place_outlined, size: iconSize, color: iconColor),
+        const SizedBox(width: 4),
+        Flexible(
+          child: Text(destination.location, maxLines: 1, overflow: TextOverflow.ellipsis, style: style),
+        ),
+        if (price != null) ...[
+          Text(' · ', style: style),
+          Icon(Icons.sell_outlined, size: iconSize, color: iconColor),
+          const SizedBox(width: 2),
+          Text(price, maxLines: 1, softWrap: false, style: style),
+        ],
+      ],
+    );
+  }
+}
+
 class HeroCard extends StatelessWidget {
   const HeroCard({super.key, required this.destination});
 
@@ -1331,18 +1368,11 @@ class HeroCard extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 3),
-                  Row(
-                    children: [
-                      const Icon(Icons.place_outlined, size: 14, color: Colors.white70),
-                      const SizedBox(width: 4),
-                      Expanded(
-                        child: Text(
-                          destination.location,
-                          style: const TextStyle(color: Colors.white70, fontSize: 12),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
+                  DestinationPlaceLine(
+                    destination: destination,
+                    style: const TextStyle(color: Colors.white70, fontSize: 12),
+                    iconColor: Colors.white70,
+                    iconSize: 14,
                   ),
                   // no count: no pill and no gap above it (measured in test/card_visitor_gap_test.dart)
                   if (destination.hasVisitors) ...[
@@ -1654,14 +1684,11 @@ class DestinationListCard extends StatelessWidget {
                       style: const TextStyle(fontWeight: FontWeight.w900),
                     ),
                     const SizedBox(height: 2),
-                    Text(
-                      destination.location,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: AppColors.muted,
-                        fontSize: 12,
-                      ),
+                    DestinationPlaceLine(
+                      destination: destination,
+                      style: const TextStyle(color: AppColors.muted, fontSize: 12),
+                      iconColor: AppColors.muted,
+                      iconSize: 12,
                     ),
                     const SizedBox(height: 4),
                     Text(
@@ -2643,6 +2670,13 @@ class DestinationFactsPanel extends StatelessWidget {
         padding: const EdgeInsets.all(14),
         child: Column(
           children: [
+            // T1: the first row, and only when a price is set.
+            if (destination.startingPriceLabel != null)
+              FactRow(
+                icon: Icons.sell_outlined,
+                label: 'Starting price',
+                value: destination.startingPriceLabel!,
+              ),
             FactRow(
               icon: Icons.groups_outlined,
               label: 'Visitor arrivals',

@@ -266,6 +266,31 @@ class DestinationNameField(serializers.CharField):
         return clean_resort_display_name(value)
 
 
+class StartingPriceField(serializers.DecimalField):
+    """Pesos, optional. Empty text (or only spaces) is "not set": null, never 0. A negative number, more than two decimals or one too big for
+    the column is a 400 with a plain message, never a 500."""
+
+    def __init__(self, **kwargs):
+        kwargs.setdefault("max_digits", 10)
+        kwargs.setdefault("decimal_places", 2)
+        kwargs.setdefault("min_value", 0)
+        kwargs.setdefault("required", False)
+        kwargs.setdefault("allow_null", True)
+        kwargs.setdefault("error_messages", {
+            "invalid": "The starting price must be a number.",
+            "min_value": "The starting price cannot be below 0.",
+            "max_decimal_places": "The starting price can have at most 2 decimal places.",
+            "max_digits": "The starting price is too large.",
+            "max_whole_digits": "The starting price is too large.",
+        })
+        super().__init__(**kwargs)
+
+    def run_validation(self, data=serializers.empty):
+        if isinstance(data, str) and not data.strip():
+            data = None
+        return super().run_validation(data)
+
+
 class ResortSerializer(serializers.ModelSerializer):
     """A destination. `is_placeholder` (a resort an import made up, not a place: see services/placeholder_resorts.py) is for the WEB only: it is
     in the answer when the context says include_placeholder, and the phone's answers do not carry it (it does nothing there, and a new key would
@@ -279,6 +304,7 @@ class ResortSerializer(serializers.ModelSerializer):
     monthly_arrivals = serializers.SerializerMethodField()
     yearly_arrivals = serializers.SerializerMethodField()
     review_count = serializers.SerializerMethodField()
+    starting_price = StartingPriceField()
 
     class Meta:
         model = Resort
@@ -299,6 +325,7 @@ class ResortSerializer(serializers.ModelSerializer):
             "monthly_arrivals",
             "yearly_arrivals",
             "review_count",
+            "starting_price",
             "latitude",
             "longitude",
             "coordinates",

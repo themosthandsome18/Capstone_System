@@ -22,7 +22,15 @@ from .services import tourism as tourism_services
 from .test_mobile_content_bootstrap import BOOTSTRAP, build_fixed_world
 
 HERE = Path(__file__).resolve().parent
-GOLDEN = (HERE / "bootstrap_golden" / "before_appcontent_5ded035.json").read_bytes()
+GOLDEN_FILE = (HERE / "bootstrap_golden" / "before_appcontent_5ded035.json").read_bytes()
+# T1 (migration 0088): every resort row now carries "starting_price" (null when nobody set one), right after review_count. The frozen file is NOT
+# edited: it stays what the old code sent. The expected bytes are that file with exactly that key put in every resort row, and nothing else
+# moved. Measured with the fixed world: 42 resort rows (referenceTables.resorts, destinations, featuredDestinations, hiddenGems), 22 bytes each.
+STARTING_PRICE_KEY = b'"starting_price":null,'
+GOLDEN = GOLDEN_FILE.replace(b',"latitude":', b"," + STARTING_PRICE_KEY + b'"latitude":')
+GOLDEN_BEFORE_BYTES, GOLDEN_AFTER_BYTES, GOLDEN_RESORT_ROWS = 24764, 25688, 42
+assert len(GOLDEN_FILE) == GOLDEN_BEFORE_BYTES and GOLDEN_FILE.count(b',"latitude":') == GOLDEN_RESORT_ROWS
+assert len(GOLDEN) == GOLDEN_AFTER_BYTES == GOLDEN_BEFORE_BYTES + GOLDEN_RESORT_ROWS * len(STARTING_PRICE_KEY)
 SEED = json.loads((HERE / "migrations" / "seed_data" / "mobile_content_0061.json").read_text(encoding="utf-8"))
 MARK = b',"appContent":'
 OLD_KEYS = ["referenceTables", "destinations", "featuredDestinations", "barangays", "notifications", "theme", "emergencyContacts"]

@@ -7,7 +7,7 @@ state when each section was written and are historical.
 
 `backend/build.sh` no longer runs a plain `migrate` (the "Render runs migrate in build.sh" notes below are historical). It
 runs `cutover_wsgi.py` (procedure: `docs/render-cutover.md`): migrations happen only with `CAPSTONE_BUILD_MODE=upgrade` +
-`CAPSTONE_RUNTIME_MODE=candidate`, and only for the exact approved suffix in `cutover_wsgi.APPROVED` (now through 0087; 0087 is committed but NOT yet released, see below);
+`CAPSTONE_RUNTIME_MODE=candidate`, and only for the exact approved suffix in `cutover_wsgi.APPROVED` (now through 0088; 0087 is committed but NOT yet released, see below; 0088 `resort_starting_price` is prepared on a branch, runbook `docs/release-0088-resort-starting-price.md`, NOT released);
 `serve` builds refuse a pending migration. A new migration must be added to that allowlist and its physical-schema check, or
 every backend build is refused. Never apply a migration to production by hand.
 

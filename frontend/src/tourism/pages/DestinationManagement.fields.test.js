@@ -224,7 +224,7 @@ describe("the markup uses the classes that CSS aims at", () => {
     }
   });
 
-  it("the labels are exactly these eight, as labels and not as headings", () => {
+  it("the labels are exactly these nine (T1 added Starting price), as labels and not as headings", () => {
     const form = openEdit();
     const labels = Array.from(form.querySelectorAll(".dest-edit .tourist-record-field > span"));
     expect(labels.map((label) => label.textContent)).toEqual([
@@ -233,6 +233,7 @@ describe("the markup uses the classes that CSS aims at", () => {
       "Location",
       "Mayor's permit",
       "Access",
+      "Starting price (₱)",
       "Latitude",
       "Longitude",
       "Image key",
