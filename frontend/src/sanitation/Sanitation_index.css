@@ -8045,7 +8045,9 @@
 
 .gis-layout {
   display: grid;
-  grid-template-columns: 1fr 270px;
+  /* The record panel: a little wider on large screens, and its own scroll inside the fixed-height row. */
+  grid-template-columns: 1fr clamp(310px, 24vw, 400px);
+  grid-template-rows: minmax(0, 1fr);
   gap: 10px;
   height: 790px;
 }
@@ -8108,9 +8110,10 @@
   border: 1px solid #aeb7b1;
   border-radius: 9px;
   background: white;
-  padding: 24px 22px;
+  padding: 18px 16px;
   box-shadow: 0 4px 8px rgba(0, 0, 0, 0.22);
   overflow-y: auto;
+  min-height: 0;
 }
 
 .gis-focus-banner {
@@ -8154,68 +8157,15 @@
   flex-wrap: wrap;
 }
 
-.gis-barangay-summary {
-  border: 1px solid #e2e8f0;
-  border-radius: 12px;
-  background: #ffffff;
-  padding: 12px;
-  margin-bottom: 12px;
-  font-size: 13px;
-}
 
-.gis-barangay-summary-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
 
-.gis-barangay-summary-head h4 {
-  margin: 0;
-  font-size: 14px;
-}
 
-.gis-barangay-summary-head button {
-  border: 1px solid #cbd5e1;
-  background: #ffffff;
-  border-radius: 8px;
-  padding: 3px 8px;
-  font-size: 12px;
-  cursor: pointer;
-}
 
-.gis-barangay-summary p {
-  margin: 6px 0 0;
-}
 
-.gis-barangay-summary ul {
-  list-style: none;
-  margin: 8px 0 0;
-  padding: 0;
-  display: grid;
-  gap: 4px;
-}
 
-.gis-barangay-summary li {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
 
-.gis-barangay-summary li span {
-  flex: 1;
-}
 
-.gis-barangay-summary li.largest {
-  font-weight: 800;
-}
 
-.gis-barangay-summary li i {
-  width: 10px;
-  height: 10px;
-  border-radius: 3px;
-  flex: none;
-}
 
 .gis-band-bar {
   display: flex;
@@ -8231,39 +8181,11 @@
   height: 100%;
 }
 
-.gis-band-largest {
-  font-weight: 700;
-}
 
-.gis-band-note {
-  font-size: 12px;
-  color: #64748b;
-}
 
-.gis-side h3 {
-  margin: 0 0 70px;
-  font-size: 17.5px;
-  font-weight: 800;
-  color: #222;
-}
 
-.gis-list {
-  display: flex;
-  flex-direction: column;
-  gap: 27px;
-}
 
-.gis-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 14.5px;
-  color: #111;
-}
 
-.gis-item strong {
-  font-weight: 800;
-}
 
 .dot {
   width: 15px;
@@ -8293,49 +8215,243 @@
   background: #6b7280;
 }
 
-.gis-selected-card {
-  margin: -48px 0 24px;
-  border: 1px solid #d7e0dc;
-  border-radius: 9px;
-  background: #f7faf8;
-  padding: 14px;
+
+
+
+
+
+
+
+/* ---- Record panel (Households, Establishments, Community Reports): blocks flow in normal order ---- */
+.gis-side-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 0 12px;
+  font-size: 17.5px;
+  font-weight: 800;
+  color: #222;
 }
 
-.gis-selected-card strong {
-  display: block;
-  font-size: 15.5px;
+.gis-side-count {
+  min-width: 26px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #edf5f1;
+  color: #166534;
+  font-size: 12.5px;
+  font-weight: 800;
+  text-align: center;
+}
+
+.gis-barangay-summary {
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border: 1px solid #d7e0dc;
+  border-radius: 10px;
+  background: #f7faf8;
+  font-size: 13px;
+}
+
+.gis-barangay-summary-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.gis-barangay-summary-head h4 {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 14.5px;
+  font-weight: 800;
   color: #111;
 }
 
-.gis-selected-card p {
-  margin: 4px 0 10px;
-  font-size: 13.5px;
-  color: #666;
+.gis-ghost-button {
+  flex: none;
+  border: 0;
+  background: transparent;
+  padding: 2px 4px;
+  border-radius: 6px;
+  color: #166534;
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.gis-ghost-button:hover {
+  background: #edf5f1;
+}
+
+.gis-ghost-button:focus-visible,
+.gis-item:focus-visible,
+.gis-row-open:focus-visible {
+  outline: 2px solid #0f7a45;
+  outline-offset: 2px;
+}
+
+.gis-barangay-summary p {
+  margin: 8px 0 0;
+}
+
+.gis-barangay-summary ul {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+/* dot | label | count | percent, aligned in columns */
+.gis-barangay-summary li {
+  display: grid;
+  grid-template-columns: 12px 1fr 2.2em 3.6em;
+  align-items: center;
+  gap: 8px;
+}
+
+.gis-barangay-summary li strong,
+.gis-barangay-summary li .gis-band-percent {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.gis-barangay-summary li .gis-band-percent {
+  color: #64748b;
+}
+
+.gis-barangay-summary li.largest span:nth-child(2),
+.gis-barangay-summary li.largest strong {
+  font-weight: 800;
+}
+
+.gis-barangay-summary li i {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+
+.gis-band-largest {
+  margin: 10px 0 0;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: #edf5f1;
+  color: #166534;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.gis-band-note {
+  font-size: 12px;
+  color: #64748b;
+}
+
+.gis-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.gis-row {
+  display: flex;
+  flex-direction: column;
+  border-radius: 10px;
+}
+
+.gis-row.selected {
+  background: #edf5f1;
+  box-shadow: inset 3px 0 0 #0f7a45;
 }
 
 .gis-item {
   width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 9px 10px;
   border: none;
+  border-radius: 10px;
   background: transparent;
   text-align: left;
+  font-size: 14px;
+  color: #111;
   cursor: pointer;
-  border-radius: 8px;
-  padding: 8px;
 }
 
-.gis-item.active {
-  background: #edf5f1;
+.gis-item:hover {
+  background: #f3f7f5;
 }
 
-.gis-item div {
+.gis-item.active,
+.gis-item.active:hover {
+  background: transparent;
+}
+
+.gis-item-text {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
 
-.gis-item small {
-  font-size: 12.5px;
+.gis-item-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 800;
+}
+
+.gis-item-sub {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.gis-item-meta,
+.gis-item-note {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
   color: #666;
+}
+
+.gis-item-note {
+  color: #b45309;
+}
+
+.gis-item-pill {
+  flex: none;
+  padding: 2px 8px;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.gis-row-open {
+  align-self: flex-end;
+  margin: 0 10px 9px;
+  padding: 4px 12px;
+  border: 1px solid #0f7a45;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #0f7a45;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.gis-row-open:hover {
+  background: #0f7a45;
+  color: #ffffff;
 }
 
 .gis-item.barangay-highlighted {
@@ -8537,6 +8653,7 @@
 
   .gis-layout {
     grid-template-columns: 1fr;
+    grid-template-rows: auto;
     height: auto;
   }
 
@@ -9050,6 +9167,7 @@
 @media (max-width: 1100px) {
   .gis-layout {
     grid-template-columns: 1fr;
+    grid-template-rows: auto;
     height: auto;
   }
 

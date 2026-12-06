@@ -323,6 +323,7 @@ function SanitaryGISMap() {
   // Opened from a "locate" action: only that record is shown, until "Show all" or any filter change.
   const [focus, setFocus] = useState(() => (location.state?.reportId ? { id: location.state.reportId } : null));
   const focusMarkerRef = useRef(null);
+  const listRef = useRef(null);
   const [resetKey, setResetKey] = useState(0);
   const [householdRequestKey, setHouseholdRequestKey] = useState(0);
   const [householdGis, setHouseholdGis] = useState({ rows: [], loading: true, error: "" });
@@ -517,6 +518,13 @@ function SanitaryGISMap() {
     ? chosenItem || null
     : chosenItem || visibleListItems[0];
 
+  // The chosen record's row comes into view in the panel's own scroll (a pin click, a refresh).
+  const selectedRecordId = selectedItem?.id;
+  useEffect(() => {
+    const row = listRef.current?.querySelector('[aria-current="true"]');
+    if (row && typeof row.scrollIntoView === "function") row.scrollIntoView({ block: "nearest" });
+  }, [selectedRecordId, mapMode]);
+
   function handleModeChange(nextMode) {
     if (nextMode === "households" && isHouseholdMode) return;
     if (nextMode === "households") setHouseholdGis({ rows: [], loading: true, error: "" });
@@ -706,45 +714,60 @@ function SanitaryGISMap() {
     }
   };
 
+  const itemName = (item) => isHouseholdMode
+    ? item.household_head
+    : isCommunityMode
+    ? item.complainant_name || "Anonymous Citizen"
+    : item.business_name;
+  const itemStatusLabel = (item) => isHouseholdMode
+    ? formatHouseholdStatus(item.status)
+    : isCommunityMode
+    ? formatReportStatus(item.status)
+    : formatEstablishmentStatus(item.compliance_status);
+
+  // One row per record. The chosen record is this row (highlighted, with its own action): there is no
+  // separate detail card above the list, so nothing is shown twice and nothing can overlap.
   const renderGisItem = (item) => {
     const pinColor = getPinColor(item, mapMode);
     const isSelected = selectedItem?.id === item.id;
 
     return (
-      <button
-        key={`${mapMode}-list-${item.id}`}
-        type="button"
-        className={`gis-item ${isSelected ? "active" : ""}`}
-        onClick={() => setSelectedItemId(item.id)}
-      >
-        <span className="dot" style={{ background: pinColor }} />
+      <div key={`${mapMode}-list-${item.id}`} className={`gis-row ${isSelected ? "selected" : ""}`}>
+        <button
+          type="button"
+          className={`gis-item ${isSelected ? "active" : ""}`}
+          aria-current={isSelected ? "true" : undefined}
+          onClick={() => setSelectedItemId(item.id)}
+        >
+          <span className="dot" style={{ background: pinColor }} />
 
-        <div>
-          <strong>
-            {isHouseholdMode
-              ? item.household_head
-              : isCommunityMode
-              ? item.complainant_name || "Anonymous Citizen"
-              : item.business_name}
-          </strong>
-
-          <small>
-            {isHouseholdMode
-              ? `${item.household_code} • Brgy. ${item.barangay}`
-              : isCommunityMode
-              ? `${item.complaint_id} • Brgy. ${item.barangay}`
-              : `${item.business_type_name || "Establishment"} • Brgy. ${item.barangay}`}
-          </small>
-          {isCommunityMode ? (
-            !item.position ? <small>Location unavailable for mapping</small> : null
-          ) : (
-            <small>
-              {isHouseholdMode ? formatHouseholdStatus(item.status) : formatEstablishmentStatus(item.compliance_status)}
-              {!item.position ? " • Missing or unusable coordinates — not mapped" : ""}
-            </small>
-          )}
-        </div>
-      </button>
+          <span className="gis-item-text">
+            <strong className="gis-item-name">{itemName(item)}</strong>
+            <span className="gis-item-sub">
+              <small className="gis-item-meta">
+                {isHouseholdMode
+                  ? `${item.household_code} · Brgy. ${item.barangay}`
+                  : isCommunityMode
+                  ? `${item.complaint_id} · Brgy. ${item.barangay}`
+                  : `${item.business_type_name || "Establishment"} · Brgy. ${item.barangay}`}
+              </small>
+              <span className={`status-pill gis-item-pill ${statusClass(itemStatusLabel(item))}`}>
+                {itemStatusLabel(item)}
+              </span>
+            </span>
+            {!item.position ? (
+              <small className="gis-item-note">
+                {isCommunityMode ? "Location unavailable for mapping" : "Missing or unusable coordinates — not mapped"}
+              </small>
+            ) : null}
+          </span>
+        </button>
+        {isSelected && !focus ? (
+          <button type="button" className="gis-row-open" onClick={() => openRecord(item)}>
+            {openLabel}
+          </button>
+        ) : null}
+      </div>
     );
   };
 
@@ -1195,12 +1218,13 @@ function SanitaryGISMap() {
         </div>
 
         <aside className="gis-side">
-          <h3>
+          <h3 className="gis-side-title">
             {isHouseholdMode
               ? "Household Records"
               : isCommunityMode
               ? "Community Reports"
               : "Establishment Records"}
+            {householdUnavailable ? null : <span className="gis-side-count">{visibleListItems.length}</span>}
           </h3>
 
           {selectedBarangayName && !householdUnavailable ? (
@@ -1217,43 +1241,7 @@ function SanitaryGISMap() {
             </p>
           ) : null}
 
-          {selectedItem ? (
-            <div className="gis-selected-card">
-              <strong>
-                {isHouseholdMode
-                  ? selectedItem.household_head
-                  : isCommunityMode
-                  ? selectedItem.complainant_name || "Anonymous Citizen"
-                  : selectedItem.business_name}
-              </strong>
-
-              <p>
-                {isHouseholdMode
-                  ? `${selectedItem.household_code} • Brgy. ${selectedItem.barangay}`
-                  : isCommunityMode
-                  ? `${selectedItem.complaint_id} • Brgy. ${selectedItem.barangay}`
-                  : `${selectedItem.business_type_name || "Establishment"} • Brgy. ${selectedItem.barangay}`}
-              </p>
-
-              <span
-                className={`status-pill ${statusClass(
-                  isHouseholdMode
-                    ? formatHouseholdStatus(selectedItem.status)
-                    : isCommunityMode
-                    ? formatReportStatus(selectedItem.status)
-                    : formatEstablishmentStatus(selectedItem.compliance_status)
-                )}`}
-              >
-                {isHouseholdMode
-                  ? formatHouseholdStatus(selectedItem.status)
-                  : isCommunityMode
-                  ? formatReportStatus(selectedItem.status)
-                  : formatEstablishmentStatus(selectedItem.compliance_status)}
-              </span>
-            </div>
-          ) : null}
-
-          <div className="gis-list">
+          <div className="gis-list" ref={listRef}>
             {householdUnavailable ? (
               <p className="gis-empty">{householdGis.loading ? "Household records are loading." : "Household records unavailable."}</p>
             ) : visibleListItems.length ? (
@@ -1295,7 +1283,7 @@ function HouseholdBarangaySummary({ name, shares, onClear }) {
     <section className="gis-barangay-summary" aria-label="Household status of the selected barangay">
       <div className="gis-barangay-summary-head">
         <h4>Brgy. {name}</h4>
-        <button type="button" onClick={onClear}>Clear selection</button>
+        <button type="button" className="gis-ghost-button" onClick={onClear}>Clear selection</button>
       </div>
       {total === 0 ? (
         <p>No surveyed households</p>
@@ -1312,7 +1300,8 @@ function HouseholdBarangaySummary({ name, shares, onClear }) {
               <li key={status} className={largest.includes(status) ? "largest" : ""}>
                 <i style={{ background: status === "unknown" ? HOUSEHOLD_BAND_COLORS.good_standing : HOUSEHOLD_BAND_COLORS[status] }} />
                 <span>{bandStatusLabels[status]}</span>
-                <strong>{counts[status]} ({percent(counts[status])}%)</strong>
+                <strong>{counts[status]}</strong>{" "}
+                <span className="gis-band-percent">({percent(counts[status])}%)</span>
               </li>
             ))}
           </ul>
