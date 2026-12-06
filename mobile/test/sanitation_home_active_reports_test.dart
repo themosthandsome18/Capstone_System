@@ -100,13 +100,14 @@ void main() {
     expect(find.text('Submission time unavailable'), findsNothing);
   });
 
-  testWidgets('tapping a Home card opens the Report Profile, without reporter data', (tester) async {
+  testWidgets('tapping a Home card opens the Report Profile: the reporter name shown, the phone never', (tester) async {
     await pumpHome(tester, HomeApi());
     await tester.tap(find.byKey(const ValueKey('home-report-6')));
     await settle(tester);
     expect(find.byKey(const ValueKey('report-profile')), findsOneWidget);
     expect(find.textContaining('Description 6'), findsOneWidget);
-    expect(find.textContaining('PRIVATE'), findsNothing);
+    expect(find.text('PRIVATE REPORTER'), findsOneWidget);
+    expect(find.textContaining('PRIVATE CONTACT'), findsNothing);
   });
 
   testWidgets('See all opens the active list, not the pending-only list', (tester) async {
@@ -164,7 +165,7 @@ void main() {
     expect(find.text('Assigned reports could not be checked. Refresh to retry.'), findsOneWidget);
   });
 
-  testWidgets('reporter name and phone are nowhere on Home or the Complaints screen', (tester) async {
+  testWidgets('reporter name and phone are nowhere on the Home or Complaints lists (only on the profile, name only)', (tester) async {
     await pumpHome(tester, HomeApi());
     expect(find.textContaining('PRIVATE'), findsNothing);
     await tester.ensureVisible(find.text('See all'));

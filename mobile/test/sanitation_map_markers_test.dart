@@ -179,6 +179,11 @@ void main() {
     Future<void> withReports(WidgetTester tester, Future<void> Function() body) =>
         http.runWithClient(() async {
           await open(tester);
+          // Fix #20: resolved reports are hidden by default; these tests look at every status's pin.
+          final toggle = find.byKey(const ValueKey('report-map-show-resolved'));
+          await tester.ensureVisible(toggle);
+          await tester.tap(toggle);
+          await tester.pumpAndSettle();
           await body();
         }, () => MockClient((_) async => response(rows)));
 

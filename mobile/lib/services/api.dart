@@ -496,6 +496,17 @@ class TourismApi {
     return sanitationDashboardRows(jsonDecode(response.body));
   }
 
+  /// Marks a community report resolved with the existing staff endpoint (PATCH `/sanitation/complaints/<id>/`; the
+  /// server stamps `resolved_date`). [note], when given, is sent as `action_taken`: the server has no separate
+  /// field for a resolution note. A refusal comes back as an [ApiException] carrying the server's own message.
+  Future<void> resolveSanitationComplaint(int id, {String? actionTaken, required String expectedSessionToken}) async {
+    if (id <= 0) throw ArgumentError('A saved report ID is required.');
+    await _inspectionRequest('PATCH', '/sanitation/complaints/$id/', expectedSessionToken, {
+      'status': 'resolved',
+      if (actionTaken != null && actionTaken.trim().isNotEmpty) 'action_taken': actionTaken.trim(),
+    });
+  }
+
   /// The inspector picker's accounts (`{id, name}`: active sanitation and admin accounts), the list the
   /// server itself uses to turn a report's assigned inspector name into one account.
   Future<List<Map<String, dynamic>>> fetchSanitationInspectors() async {

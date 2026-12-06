@@ -1,6 +1,6 @@
 part of '../main.dart';
 
-/// Authorized report locations and the profile fields of each report; never the reporter's name or contact number.
+/// Authorized report locations and the profile fields of each report; never the reporter's contact number.
 class SanitationReportsMap extends StatefulWidget {
   const SanitationReportsMap({super.key, required this.api});
   final TourismApi api;
@@ -16,6 +16,9 @@ class _SanitationReportsMapState extends State<SanitationReportsMap> {
   String? _error;
   List<SanitationMapReport> _reports = const [];
   int? _selected;
+
+  /// Resolved reports are done with: hidden from the map until staff ask to see them.
+  bool _showResolved = false;
 
   @override
   void initState() {
@@ -97,6 +100,24 @@ class _SanitationReportsMapState extends State<SanitationReportsMap> {
     super.dispose();
   }
 
+  /// The server accepted "resolved" for a report opened from the map: it leaves the map's open pins
+  /// now, without waiting for a reload.
+  void _markResolved(SanitationComplaintItem updated) {
+    if (!mounted) return;
+    setState(() {
+      _reports = [
+        for (final report in _reports)
+          report.id == updated.id
+              ? SanitationMapReport(
+                  id: report.id, reference: report.reference, category: report.category, status: 'resolved',
+                  locationSource: report.locationSource, mapLocationEligible: report.mapLocationEligible,
+                  latitude: report.latitude, longitude: report.longitude, details: updated)
+              : report,
+      ];
+      if (_selected == updated.id && !_showResolved) _selected = null;
+    });
+  }
+
   Color _color(SanitationMapReport report) => switch (report.status) {
     'pending' => AppColors.amber,
     'investigating' => Colors.blue,
@@ -162,7 +183,9 @@ class _SanitationReportsMapState extends State<SanitationReportsMap> {
         ],
       );
     }
-    final pins = _reports.where((report) => report.canMap).toList();
+    final mappable = _reports.where((report) => report.canMap).toList();
+    final hiddenResolved = _showResolved ? 0 : mappable.where((report) => report.status == 'resolved').length;
+    final pins = _showResolved ? mappable : mappable.where((report) => report.status != 'resolved').toList();
     final selected = pins.firstWhereOrNull((report) => report.id == _selected);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -179,20 +202,21 @@ class _SanitationReportsMapState extends State<SanitationReportsMap> {
                   runSpacing: 4,
                   children: [
                     Text('Total: ${_reports.length}'),
-                    Text('Mapped: ${pins.length}'),
-                    Text('Unmapped: ${_reports.length - pins.length}'),
+                    Text('Mapped: ${mappable.length}'),
+                    Text('Unmapped: ${_reports.length - mappable.length}'),
+                    if (hiddenResolved > 0) Text('Resolved hidden: $hiddenResolved'),
                   ],
                 ),
                 const SizedBox(height: 6),
                 if (_reports.isEmpty)
                   const Text('No community reports found.')
-                else if (pins.isEmpty)
+                else if (mappable.isEmpty)
                   Text(
                     'No eligible report locations',
                     style: Theme.of(context).textTheme.titleSmall,
                   ),
                 if (_reports.isNotEmpty)
-                  Text(pins.isEmpty
+                  Text(mappable.isEmpty
                       ? 'These reports have no eligible map points. Unknown and approximate locations stay unmapped.'
                       : 'Unknown and approximate locations stay unmapped. Reported locations are not independently GPS-verified.'),
               ],
@@ -200,6 +224,19 @@ class _SanitationReportsMapState extends State<SanitationReportsMap> {
           ),
         ),
         TextButton(onPressed: reload, child: const Text('Refresh reports')),
+        if (_reports.any((report) => report.status == 'resolved'))
+          SwitchListTile(
+            key: const ValueKey('report-map-show-resolved'),
+            dense: true,
+            contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+            title: const Text('Show resolved'),
+            subtitle: const Text('Resolved reports are hidden from the map by default.'),
+            value: _showResolved,
+            onChanged: (value) => setState(() {
+              _showResolved = value;
+              if (!value && _reports.any((r) => r.id == _selected && r.status == 'resolved')) _selected = null;
+            }),
+          ),
         if (_reports.isNotEmpty)
           SanitationOsmMapFrame(
             mapHeight: 360,
@@ -235,7 +272,7 @@ class _SanitationReportsMapState extends State<SanitationReportsMap> {
                                 alignment: Alignment.topCenter,
                                 child: Semantics(
                                   button: true,
-                                  // The report's id and status only: never the reporter's name or contact.
+                                  // The report's id and status only: never the reporter.
                                   label: '${report.reference} — ${report.statusLabel}',
                                   child: GestureDetector(
                                     key: ValueKey('report-map-pin-${report.id}'),
@@ -274,7 +311,7 @@ class _SanitationReportsMapState extends State<SanitationReportsMap> {
                           ? null
                           : () => Navigator.of(context).push<void>(MaterialPageRoute(
                               builder: (_) => SanitationReportProfilePage(
-                                  report: selected.details!, api: widget.api))),
+                                  report: selected.details!, api: widget.api, onResolved: _markResolved))),
                     ),
                   ),
               ],
@@ -288,7 +325,7 @@ class _SanitationReportsMapState extends State<SanitationReportsMap> {
 }
 
 /// The details of a tapped report, over the lower part of the map (reference, category, status,
-/// where the location came from), with a way into the read-only Report Profile. Never the reporter's name or contact.
+/// where the location came from), with a way into the Report Profile. Never the reporter's name or contact.
 class _ReportDetailsSheet extends StatelessWidget {
   const _ReportDetailsSheet({required this.report, required this.onClose, this.onOpen});
 

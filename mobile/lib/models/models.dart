@@ -873,7 +873,7 @@ class SanitationMapReport {
   final double? latitude, longitude;
 
   /// What the read-only Report Profile shows (description, place, photos, schedule). Built by
-  /// [SanitationComplaintItem.fromJson], which never reads the reporter's name or contact number.
+  /// [SanitationComplaintItem.fromJson], which reads the reporter's name but never the contact number.
   final SanitationComplaintItem? details;
 
   factory SanitationMapReport.fromJson(Map<String, dynamic> row) {
@@ -929,6 +929,7 @@ class SanitationComplaintItem {
     this.locationSource = '',
     this.photoUrls,
     this.assignedInspectorId,
+    this.reporterName = '',
   });
 
   final String reference;
@@ -967,6 +968,22 @@ class SanitationComplaintItem {
   /// The inspector account's id, when the payload carries it (today only the name is sent).
   final int? assignedInspectorId;
 
+  /// Who reported it (the server's `complainant_name`). The contact number is never read.
+  final String reporterName;
+
+  /// This report after staff marked it resolved. [actionTaken], when given, is the new action-taken text.
+  SanitationComplaintItem asResolved({String? actionTaken}) => SanitationComplaintItem(
+    reference: reference, category: category, barangay: barangay, description: description,
+    status: 'resolved', statusLabel: sanitationStatusLabel('resolved'), priority: priority,
+    actionTaken: (actionTaken != null && actionTaken.trim().isNotEmpty) ? actionTaken.trim() : this.actionTaken,
+    locationAddress: locationAddress, createdAt: createdAt, id: id,
+    latitude: latitude, longitude: longitude, mapLocationEligible: mapLocationEligible,
+    establishmentName: establishmentName, assignedInspector: assignedInspector,
+    scheduledDate: scheduledDate, scheduledTime: scheduledTime, scheduleNote: scheduleNote,
+    reportedDate: reportedDate, reportedTime: reportedTime, locationSource: locationSource,
+    photoUrls: photoUrls, assignedInspectorId: assignedInspectorId, reporterName: reporterName,
+  );
+
   /// Not resolved and not rejected: the reports staff still have to deal with.
   bool get isActive => status != 'resolved' && status != 'rejected';
 
@@ -983,12 +1000,15 @@ class SanitationComplaintItem {
     locationSource: locationSource.isEmpty ? other.locationSource : locationSource,
     photoUrls: photoUrls ?? other.photoUrls,
     assignedInspectorId: assignedInspectorId ?? other.assignedInspectorId,
+    reporterName: reporterName.trim().isEmpty ? other.reporterName : reporterName,
   );
 
   /// A point the map may show: an eligible (reporter- or staff-provided) pair, never an approximation.
   bool get canMap =>
       mapLocationEligible && latitude != null && longitude != null &&
-      latitude!.isFinite && longitude!.isFinite && latitude!.abs() <= 90 && longitude!.abs() <= 180;
+      latitude!.isFinite && longitude!.isFinite &&
+      latitude!.abs() >= 0.001 && latitude!.abs() <= 90 &&
+      longitude!.abs() >= 0.001 && longitude!.abs() <= 180;
 
   String get priorityTag => priority == 'high' ? 'URGENT' : 'STANDARD';
 
@@ -1018,6 +1038,7 @@ class SanitationComplaintItem {
       reportedTime: json['reported_time_12h'] is String ? json['reported_time_12h'] as String : '',
       locationSource: json['location_source'] is String ? json['location_source'] as String : '',
       assignedInspectorId: json['assigned_inspector_id'] is int ? json['assigned_inspector_id'] as int : null,
+      reporterName: json['complainant_name'] is String ? (json['complainant_name'] as String).trim() : '',
       photoUrls: json.containsKey('photo_documentation')
           ? (json['photo_documentation'] is String
               ? (json['photo_documentation'] as String)

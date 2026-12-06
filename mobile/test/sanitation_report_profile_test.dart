@@ -118,13 +118,12 @@ void main() {
     });
   });
 
-  testWidgets('the reporter name and contact number are never on the profile', (tester) async {
+  testWidgets('the profile shows the reporter name, never the contact number', (tester) async {
     await withFakes(tester, [fullRow()], () async {
       await openSheetAndProfile(tester);
-      for (final secret in ['PRIVATE REPORTER', 'PRIVATE CONTACT']) {
-        expect(find.textContaining(secret), findsNothing);
-      }
-      expect(find.byType(FilledButton), findsNothing, reason: 'no action on a read-only profile');
+      // Fix #20: the NAME is shown ("Reported by"); the phone number still never is.
+      expect(find.text('PRIVATE REPORTER'), findsOneWidget);
+      expect(find.textContaining('PRIVATE CONTACT'), findsNothing);
     });
   });
 
@@ -204,7 +203,8 @@ void main() {
       expect(profile, findsOneWidget);
       expect(find.textContaining('Brown water from the shared pump.'), findsOneWidget);
       expect(find.byKey(const ValueKey('inspection-photo-section')), findsOneWidget);
-      expect(find.textContaining('PRIVATE'), findsNothing);
+      expect(find.text('PRIVATE REPORTER'), findsOneWidget);
+      expect(find.textContaining('PRIVATE CONTACT'), findsNothing);
       await tester.tap(find.byTooltip('Back'));
       await settle(tester);
       expect(profile, findsNothing);

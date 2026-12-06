@@ -172,6 +172,12 @@ class HouseholdLocationAdapter {
       timeLimit: Duration(seconds: 4),
     ),
   );
+
+  /// A live foreground position stream (a new fix after about 5 m of movement). Foreground only:
+  /// no background service or notification is configured, and the directions page cancels it.
+  Stream<Position> positionStream() => Geolocator.getPositionStream(
+    locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, distanceFilter: 5),
+  );
 }
 
 enum _PendingPhotoUpload { none, uploading, done, failed }
@@ -3676,7 +3682,7 @@ class SanitationDashboardPage extends StatelessWidget {
       child: InkWell(
         borderRadius: BorderRadius.circular(18),
         onTap: () => Navigator.of(context).push<void>(MaterialPageRoute(
-            builder: (_) => SanitationReportProfilePage(report: item, api: api))),
+            builder: (_) => SanitationReportProfilePage(report: item, api: api, onResolved: (_) => unawaited(onRefresh())))),
         child: _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -5077,7 +5083,7 @@ class SanitationReportsPage extends StatelessWidget {
             subtitle: '${complaintLocationLine(item)} - ${item.description}',
             status: item.priority,
             onTap: () => Navigator.of(context).push<void>(MaterialPageRoute(
-                builder: (_) => SanitationReportProfilePage(report: item, api: api))),
+                builder: (_) => SanitationReportProfilePage(report: item, api: api, onResolved: (_) => unawaited(onRefresh())))),
           )),
         ],
         SectionHeader(title: complaintsOnly ? 'Pending complaints' : 'Active community reports'),
@@ -5095,7 +5101,7 @@ class SanitationReportsPage extends StatelessWidget {
                   subtitle: '${complaintLocationLine(item)} - ${item.description}',
                   status: item.priority,
                   onTap: () => Navigator.of(context).push<void>(MaterialPageRoute(
-                      builder: (_) => SanitationReportProfilePage(report: item, api: api))),
+                      builder: (_) => SanitationReportProfilePage(report: item, api: api, onResolved: (_) => unawaited(onRefresh())))),
                 ),
               ),
       ],
