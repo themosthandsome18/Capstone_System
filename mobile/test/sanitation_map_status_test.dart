@@ -297,6 +297,11 @@ void main() {
         coordinate: LatLng(14.185, 121.731),
         point: Offset.zero,
       );
+      // The barangay is chosen by the tap that follows the hit, not by the touch-down itself.
+      tester.widget<FlutterMap>(find.byType(FlutterMap)).options.onTap!(
+        const TapPosition(Offset.zero, Offset.zero),
+        const LatLng(14.185, 121.731),
+      );
       await tester.pumpAndSettle();
       expect(markers(tester), hasLength(1));
       expect(find.text('1 mapped records'), findsOneWidget);

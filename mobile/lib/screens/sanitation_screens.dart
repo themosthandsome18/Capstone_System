@@ -4036,6 +4036,25 @@ class _SanitationMapPageState extends State<SanitationMapPage> {
     }
   }
 
+  /// The barangay whose outline contains [point], by name (the one the polygon layer carries), or null.
+  String? _barangayAt(LatLng point) {
+    for (final barangay in _barangayPolygons) {
+      for (final ring in barangay.polygons) {
+        var inside = false;
+        for (var i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+          final a = ring[i], b = ring[j];
+          if ((a.latitude > point.latitude) != (b.latitude > point.latitude) &&
+              point.longitude <
+                  (b.longitude - a.longitude) * (point.latitude - a.latitude) / (b.latitude - a.latitude) + a.longitude) {
+            inside = !inside;
+          }
+        }
+        if (inside) return barangay.name;
+      }
+    }
+    return null;
+  }
+
   Future<void> _openEstablishment(SanitationEstablishment item) async {
     final open = widget.onOpenEstablishment;
     if (open == null) return;
@@ -4077,10 +4096,9 @@ class _SanitationMapPageState extends State<SanitationMapPage> {
     _loadGeoJson();
     staffSessionRevision.addListener(_closeHouseholdCard);
 
-    _hitNotifier.addListener(() {
-      final hit = _hitNotifier.value;
-      _selectBarangay(hit != null && hit.hitValues.isNotEmpty ? hit.hitValues.first as String : null);
-    });
+    // The barangay is chosen on a TAP (the map's onTap), never on touch-down: the polygon layer's hit notifier
+    // is also written by a drag that starts on empty map (a "miss"), and that used to clear the barangay and
+    // rebuild the page under the finger, so the page took the drag.
   }
 
   Future<void> _loadGeoJson() async {
@@ -4307,6 +4325,8 @@ class _SanitationMapPageState extends State<SanitationMapPage> {
         ),
         const SizedBox(height: 12),
         SanitationOsmMapFrame(
+          // Keyed: the barangay chip above comes and goes, and the map must keep its state (camera, gestures).
+          key: const ValueKey('gis-map-frame'),
           mapHeight: 360,
           borderRadius: 18,
           map: Stack(children: [
@@ -4316,8 +4336,11 @@ class _SanitationMapPageState extends State<SanitationMapPage> {
                 initialZoom: 12,
                 minZoom: 8,
                 maxZoom: 18,
-                // A tap on empty map closes the household card.
-                onTap: (_, _) => _closeHouseholdCard(),
+                // A tap chooses the barangay it lands in, or none (empty map); it also closes a card.
+                onTap: (_, point) {
+                  if (_showHouseholds) _selectBarangay(_barangayAt(point));
+                  _closeHouseholdCard();
+                },
               ),
               children: [
                 TileLayer(
