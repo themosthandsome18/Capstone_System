@@ -10,7 +10,7 @@ import {
   RadialLinearScale,
   Tooltip,
 } from "chart.js";
-import { Bar, Doughnut } from "react-chartjs-2";
+import { Bar } from "react-chartjs-2";
 import {
   FiAlertTriangle,
   FiCalendar,
@@ -28,6 +28,7 @@ import { sameReportParams } from "../context/reportParams";
 import SanitaryVisualAnswer from "../components/SanitaryVisualAnswer";
 import PageLoader from "../../shared/PageLoader";
 import EstablishmentHistoryReport from "./EstablishmentHistoryReport";
+import BarangayComplianceCard from "../components/BarangayComplianceCard";
 
 ChartJS.register(
   CategoryScale,
@@ -196,9 +197,6 @@ function SanitaryReportAnalytics() {
     () => buildBusinessTypeOptions(businessTypes, byType),
     [businessTypes, byType]
   );
-  const totalSp = byType.reduce((total, item) => total + (item.sp || 0), 0);
-  const totalLarge = byType.reduce((total, item) => total + (item.large || 0), 0);
-  const permitTotal = totalSp + totalLarge;
   const lastUpdated = reportData?.generatedAt
     ? formatDateTime(reportData.generatedAt)
     : "Waiting for report data";
@@ -216,7 +214,6 @@ function SanitaryReportAnalytics() {
     renewalAlerts
   );
   const typeChartData = buildTypeChartData(byType);
-  const permitChartData = buildPermitChartData(totalLarge, totalSp);
 
   const [sortConfig, setSortConfig] = useState({
     key: "total",
@@ -511,33 +508,7 @@ function SanitaryReportAnalytics() {
           </div>
         </section>
 
-        <section className="sanitary-report-card pie-chart-card">
-          <h3>Permit Size Distribution</h3>
-          <div className="permit-distribution-visual">
-            <div className="chart-canvas-wrap doughnut-chart">
-              {permitTotal ? (
-                <Doughnut data={permitChartData} options={permitChartOptions} />
-              ) : (
-                <p className="submission-empty">No permit size data.</p>
-              )}
-            </div>
-
-            <div className="permit-distribution-list">
-              <PermitSizeRow
-                label="Large"
-                value={totalLarge}
-                total={permitTotal}
-                tone="large"
-              />
-              <PermitSizeRow
-                label="SP"
-                value={totalSp}
-                total={permitTotal}
-                tone="small"
-              />
-            </div>
-          </div>
-        </section>
+        <BarangayComplianceCard establishments={localEstablishments} />
       </div>
 
       <EstablishmentHistoryReport liveLists={liveLists} registerBackgroundParticipant={registerBackgroundParticipant} />
@@ -952,21 +923,6 @@ function ReportStat({ label, value, color }) {
   );
 }
 
-function PermitSizeRow({ label, value, total, tone }) {
-  const percent = total ? Math.round((value / total) * 100) : 0;
-
-  return (
-    <div className={`permit-size-row ${tone}`}>
-      <span>
-        <i />
-        {label}
-      </span>
-      <strong>{value}</strong>
-      <em>{percent}%</em>
-    </div>
-  );
-}
-
 function MiniSummary({ label, value, color, icon }) {
   return (
     <div className={`mini-summary-card ${color}`}>
@@ -1099,21 +1055,6 @@ function buildTypeChartData(byType) {
   };
 }
 
-function buildPermitChartData(totalLarge, totalSp) {
-  return {
-    labels: ["Large", "SP"],
-    datasets: [
-      {
-        data: [totalLarge, totalSp],
-        backgroundColor: ["#1f7655", "#36a87a"],
-        borderColor: "#ffffff",
-        borderWidth: 3,
-        hoverOffset: 4,
-      },
-    ],
-  };
-}
-
 const typeChartOptions = {
   indexAxis: "y",
   responsive: true,
@@ -1146,22 +1087,6 @@ const typeChartOptions = {
         font: { size: 11, weight: "bold" },
       },
       grid: { display: false },
-    },
-  },
-};
-
-const permitChartOptions = {
-  responsive: true,
-  maintainAspectRatio: false,
-  cutout: "62%",
-  plugins: {
-    legend: {
-      position: "bottom",
-      labels: {
-        boxWidth: 12,
-        color: "#0f172a",
-        font: { size: 11, weight: "bold" },
-      },
     },
   },
 };
