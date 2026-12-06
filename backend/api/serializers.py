@@ -270,18 +270,21 @@ class StartingPriceField(serializers.DecimalField):
     """Pesos, optional. Empty text (or only spaces) is "not set": null, never 0. A negative number, more than two decimals or one too big for
     the column is a 400 with a plain message, never a 500."""
 
+    label_text = "starting price"
+
     def __init__(self, **kwargs):
+        label = self.label_text
         kwargs.setdefault("max_digits", 10)
         kwargs.setdefault("decimal_places", 2)
         kwargs.setdefault("min_value", 0)
         kwargs.setdefault("required", False)
         kwargs.setdefault("allow_null", True)
         kwargs.setdefault("error_messages", {
-            "invalid": "The starting price must be a number.",
-            "min_value": "The starting price cannot be below 0.",
-            "max_decimal_places": "The starting price can have at most 2 decimal places.",
-            "max_digits": "The starting price is too large.",
-            "max_whole_digits": "The starting price is too large.",
+            "invalid": f"The {label} must be a number.",
+            "min_value": f"The {label} cannot be below 0.",
+            "max_decimal_places": f"The {label} can have at most 2 decimal places.",
+            "max_digits": f"The {label} is too large.",
+            "max_whole_digits": f"The {label} is too large.",
         })
         super().__init__(**kwargs)
 
@@ -289,6 +292,16 @@ class StartingPriceField(serializers.DecimalField):
         if isinstance(data, str) and not data.strip():
             data = None
         return super().run_validation(data)
+
+
+class PriceUpToField(StartingPriceField):
+    """The top of a price range: the same parsing and the same 400s as the starting price, with its own words."""
+
+    label_text = "highest price"
+
+
+PRICE_NEEDS_START = "Set a starting price first."
+PRICE_AT_LEAST_START = "Must be at least the starting price."
 
 
 class ResortSerializer(serializers.ModelSerializer):
@@ -305,6 +318,7 @@ class ResortSerializer(serializers.ModelSerializer):
     yearly_arrivals = serializers.SerializerMethodField()
     review_count = serializers.SerializerMethodField()
     starting_price = StartingPriceField()
+    price_up_to = PriceUpToField()
 
     class Meta:
         model = Resort
@@ -326,6 +340,7 @@ class ResortSerializer(serializers.ModelSerializer):
             "yearly_arrivals",
             "review_count",
             "starting_price",
+            "price_up_to",
             "latitude",
             "longitude",
             "coordinates",
@@ -347,6 +362,19 @@ class ResortSerializer(serializers.ModelSerializer):
         if not self.context.get("include_placeholder"):
             data.pop("is_placeholder", None)  # the web's key: the phone's answers do not carry it
         return data
+
+    def validate(self, attrs):
+        # The range is checked against the EFFECTIVE pair: what this request sends, else what is stored (a partial PATCH sends one of them).
+        attrs = super().validate(attrs)
+        stored = self.instance
+        start = attrs["starting_price"] if "starting_price" in attrs else getattr(stored, "starting_price", None)
+        top = attrs["price_up_to"] if "price_up_to" in attrs else getattr(stored, "price_up_to", None)
+        if top is not None:
+            if start is None:
+                raise serializers.ValidationError({"price_up_to": [PRICE_NEEDS_START]})
+            if top < start:
+                raise serializers.ValidationError({"price_up_to": [PRICE_AT_LEAST_START]})
+        return attrs
 
     def update(self, instance, validated_data):
         from api.services.placeholder_resorts import has_placeholder_coordinates

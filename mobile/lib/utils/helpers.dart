@@ -98,6 +98,14 @@ double? jsonPrice(Object? value) {
   return price;
 }
 
+/// The price as every screen says it: "₱1,500–₱2,000" (en dash) for a range, "₱1,500" for one price, null with no starting price. The upper price
+/// counts only when it is above the starting price; an upper price without a starting price is nothing.
+String? formatPriceRange(double? start, double? upTo) {
+  if (start == null) return null;
+  if (upTo != null && upTo > start) return '${formatPeso(start)}–${formatPeso(upTo)}';
+  return formatPeso(start);
+}
+
 /// "₱1,500"; with cents only when there are some: "₱1,500.50".
 String formatPeso(double value) {
   final cents = (value * 100).round();

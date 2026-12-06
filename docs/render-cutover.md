@@ -15,8 +15,8 @@ services. No keys, credentials or production environment values belong in this f
 | Phase | CAPSTONE_BUILD_MODE | CAPSTONE_RUNTIME_MODE | Effect |
 | --- | --- | --- | --- |
 | Maintenance bridge / recovery | maintenance | maintenance | No Django, collectstatic, migrations, upload processing or database connection |
-| Approved upgrade | upgrade | candidate | Validates canonical history/schema and exact pending suffix, migrates through 0088, then collectstatic |
-| Candidate acceptance | serve | candidate | Requires schema through 0088; collectstatic only, no migrations |
+| Approved upgrade | upgrade | candidate | Validates canonical history/schema and exact pending suffix, migrates through 0089, then collectstatic |
+| Candidate acceptance | serve | candidate | Requires schema through 0089; collectstatic only, no migrations |
 | Reopen | serve | open | Same reviewed backend; compatible schema required; no migrations |
 
 Missing/invalid build modes/combinations stop the build before pip/Django.
@@ -60,7 +60,7 @@ The gate protects HTTP only: stop all separate cleanup/ORM/import/SQL writers.
 ## Exact migration guard and limits
 
 Baseline0078 must be recorded. Pending operations must be exactly a forward suffix
-of 0079..0088; other apps' pending migrations, reversals, later API leaves, unknown
+of 0079..0089; other apps' pending migrations, reversals, later API leaves, unknown
 API history and recorder/schema mismatches stop execution. The guard checks new
 column types/nullability/database defaults, admission key/index, Tourism linkage
 FK/unique/provenance and base-inspection FK. No fake, automatic reconciliation,
@@ -84,6 +84,9 @@ inserting profiles while a deploy replaces it. No backfill; its reverse drops th
 0088 (Resort starting price, prepared 2026-12-07, not deployed) adds to `api_resort` one column, `starting_price`
 numeric(10,2) NULL with no database default (checked as `numeric`, nullable, no default). No backfill; reverse drops the column.
 Release runbook: [release-0088-resort-starting-price.md](release-0088-resort-starting-price.md).
+0089 (Resort price range, prepared 2026-12-07, not deployed) adds to `api_resort` one more column, `price_up_to`
+numeric(10,2) NULL with no database default (checked as `numeric`, nullable, no default). No backfill; reverse drops the column.
+Release runbook: [release-0089-resort-price-up-to.md](release-0089-resort-price-up-to.md).
 
 
 ## Controlled sequence (separate explicit owner release approval required)

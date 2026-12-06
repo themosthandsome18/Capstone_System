@@ -1261,7 +1261,7 @@ class DestinationPlaceLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final price = destination.startingPriceLabel;
+    final price = destination.priceLabel;
     return Row(
       children: [
         Icon(Icons.place_outlined, size: iconSize, color: iconColor),
@@ -2671,11 +2671,11 @@ class DestinationFactsPanel extends StatelessWidget {
         child: Column(
           children: [
             // T1: the first row, and only when a price is set.
-            if (destination.startingPriceLabel != null)
+            if (destination.priceLabel != null)
               FactRow(
                 icon: Icons.sell_outlined,
                 label: 'Starting price',
-                value: destination.startingPriceLabel!,
+                value: destination.priceLabel!,
               ),
             FactRow(
               icon: Icons.groups_outlined,

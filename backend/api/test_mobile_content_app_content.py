@@ -27,10 +27,13 @@ GOLDEN_FILE = (HERE / "bootstrap_golden" / "before_appcontent_5ded035.json").rea
 # edited: it stays what the old code sent. The expected bytes are that file with exactly that key put in every resort row, and nothing else
 # moved. Measured with the fixed world: 42 resort rows (referenceTables.resorts, destinations, featuredDestinations, hiddenGems), 22 bytes each.
 STARTING_PRICE_KEY = b'"starting_price":null,'
-GOLDEN = GOLDEN_FILE.replace(b',"latitude":', b"," + STARTING_PRICE_KEY + b'"latitude":')
-GOLDEN_BEFORE_BYTES, GOLDEN_AFTER_BYTES, GOLDEN_RESORT_ROWS = 24764, 25688, 42
+# T2 (migration 0089): and "price_up_to" right after it (null too), 19 bytes more per row.
+PRICE_UP_TO_KEY = b'"price_up_to":null,'
+GOLDEN = GOLDEN_FILE.replace(b',"latitude":', b"," + STARTING_PRICE_KEY + PRICE_UP_TO_KEY + b'"latitude":')
+GOLDEN_BEFORE_BYTES, GOLDEN_AFTER_T1_BYTES, GOLDEN_AFTER_BYTES, GOLDEN_RESORT_ROWS = 24764, 25688, 26486, 42
 assert len(GOLDEN_FILE) == GOLDEN_BEFORE_BYTES and GOLDEN_FILE.count(b',"latitude":') == GOLDEN_RESORT_ROWS
-assert len(GOLDEN) == GOLDEN_AFTER_BYTES == GOLDEN_BEFORE_BYTES + GOLDEN_RESORT_ROWS * len(STARTING_PRICE_KEY)
+assert len(GOLDEN) == GOLDEN_AFTER_BYTES == GOLDEN_AFTER_T1_BYTES + GOLDEN_RESORT_ROWS * len(PRICE_UP_TO_KEY)  # +798
+assert GOLDEN_AFTER_T1_BYTES == GOLDEN_BEFORE_BYTES + GOLDEN_RESORT_ROWS * len(STARTING_PRICE_KEY)
 SEED = json.loads((HERE / "migrations" / "seed_data" / "mobile_content_0061.json").read_text(encoding="utf-8"))
 MARK = b',"appContent":'
 OLD_KEYS = ["referenceTables", "destinations", "featuredDestinations", "barangays", "notifications", "theme", "emergencyContacts"]
