@@ -4288,26 +4288,35 @@ class _SanitationMapPageState extends State<SanitationMapPage> {
                   ),
                 MarkerLayer(
                   markers: _showHouseholds
-                      ? householdPins
+                      // A house stands on its location (its bottom centre); the chosen one is drawn last, on top.
+                      ? [
+                          ...householdPins.where((item) => _householdKey(item) != _selectedHousehold),
+                          ...householdPins.where((item) => _householdKey(item) == _selectedHousehold),
+                        ]
                           .map(
                             (item) => Marker(
                               point: LatLng(
                                 item.latitude,
                                 item.longitude,
                               ),
-                              width: 42,
-                              height: 42,
+                              width: HouseMarker.markerBox,
+                              height: HouseMarker.markerBox,
+                              alignment: Alignment.topCenter,
                               child: Tooltip(
                                 message: '${item.householdHead} · ${householdStatusLabel(item.status)} · ${item.barangay}',
                                 child: Semantics(
                                   button: true,
-                                  label: 'Open household ${item.householdHead}',
+                                  label: '${item.householdHead} — ${householdStatusLabel(item.status)}',
                                   child: GestureDetector(
                                     key: ValueKey('household-map-pin-${item.householdCode}'),
                                     behavior: HitTestBehavior.opaque,
                                     onTap: () => setState(() => _selectedHousehold = _householdKey(item)),
-                                    child: MapPin(
-                                      color: householdMapStatusColor(item.status),
+                                    child: Align(
+                                      alignment: Alignment.bottomCenter,
+                                      child: HouseMarker(
+                                        color: householdMapStatusColor(item.status),
+                                        selected: _householdKey(item) == _selectedHousehold,
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -4380,8 +4389,8 @@ class _SanitationMapPageState extends State<SanitationMapPage> {
                 runSpacing: 6,
                 children: [
                   if (_showHouseholds) ...[
-                    for (final status in ['good_standing', 'for_completion', 'violation'])
-                      _buildLegendItem(householdMapStatusColor(status), householdStatusLabel(status)),
+                    for (final status in ['good_standing', 'for_completion', 'violation', 'unknown'])
+                      _buildLegendItem(householdMapStatusColor(status), householdStatusLabel(status), house: true),
                   ] else ...[
                     for (final entry in sanitationEstablishmentMapStatuses.entries)
                       _buildLegendItem(entry.value.color, entry.value.label, key: ValueKey('establishment-map-legend-${entry.key}')),
@@ -4431,19 +4440,22 @@ class _SanitationMapPageState extends State<SanitationMapPage> {
     );
   }
 
-  Widget _buildLegendItem(Color color, String label, {Key? key}) {
+  Widget _buildLegendItem(Color color, String label, {Key? key, bool house = false}) {
     return Row(
       key: key,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Container(
-          width: 10,
-          height: 10,
-          decoration: BoxDecoration(
-            color: color,
-            shape: BoxShape.circle,
+        if (house)
+          HouseMarker(color: color, width: 18)
+        else
+          Container(
+            width: 10,
+            height: 10,
+            decoration: BoxDecoration(
+              color: color,
+              shape: BoxShape.circle,
+            ),
           ),
-        ),
         const SizedBox(width: 6),
         Flexible(child: Text(
           label,

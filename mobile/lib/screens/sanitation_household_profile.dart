@@ -317,11 +317,15 @@ class _HouseholdProfilePageState extends State<HouseholdProfilePage> {
               MarkerLayer(markers: [
                 Marker(
                   point: point,
-                  width: 42,
-                  height: 42,
+                  width: HouseMarker.markerBox,
+                  height: HouseMarker.markerBox,
+                  alignment: Alignment.topCenter,
                   child: Semantics(
                     label: 'Location of ${_item.householdHead}',
-                    child: MapPin(color: householdMapStatusColor(_item.status)),
+                    child: Align(
+                      alignment: Alignment.bottomCenter,
+                      child: HouseMarker(color: householdMapStatusColor(_item.status)),
+                    ),
                   ),
                 ),
               ]),

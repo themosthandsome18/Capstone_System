@@ -100,7 +100,9 @@ void main() {
 
       await tester.tap(find.text('Households'));
       await tester.pump();
-      expect(find.byType(MapPin), findsOneWidget);
+      // A household is a small house now, not the round pin.
+      expect(find.byType(HouseMarker), findsWidgets);
+      expect(find.byType(MapPin), findsNothing);
       expect(find.byType(PolygonLayer), findsOneWidget);
     },
   );
