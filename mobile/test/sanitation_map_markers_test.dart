@@ -110,7 +110,8 @@ void main() {
       final semantics = tester.ensureSemantics();
       await pumpEstablishments(tester);
       for (final label in shopLabels.values) {
-        expect(find.bySemanticsLabel(label), findsOneWidget, reason: label);
+        // The pin, and its Mapped Establishments card below the map (Fix #15) carry the same name.
+        expect(find.bySemanticsLabel(label), findsNWidgets(2), reason: label);
       }
       semantics.dispose();
     });

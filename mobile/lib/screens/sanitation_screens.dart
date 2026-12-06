@@ -4514,12 +4514,25 @@ class _SanitationMapPageState extends State<SanitationMapPage> {
           ...establishmentPins
               .take(20)
               .map(
-                (item) => SimpleInfoCard(
-                  icon: Icons.apartment_outlined,
-                  title: item.businessName,
-                  subtitle: '${item.businessTypeName} - ${item.barangay}\n${item.locationDetails.description}',
-                  trailing: sanitationEstablishmentMapStatus(item.complianceStatus).label,
-                  statusColor: sanitationEstablishmentMapStatus(item.complianceStatus).color,
+                (item) => Semantics(
+                  // One button-like node for the whole card, named as the pin is.
+                  container: true,
+                  button: true,
+                  excludeSemantics: true,
+                  label: '${item.businessName} — ${sanitationEstablishmentMapStatus(item.complianceStatus).label}',
+                  onTap: widget.onOpenEstablishment == null ? null : () => _openEstablishment(item),
+                  child: GestureDetector(
+                    key: ValueKey('mapped-establishment-${item.id}'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: widget.onOpenEstablishment == null ? null : () => _openEstablishment(item),
+                    child: SimpleInfoCard(
+                      icon: Icons.apartment_outlined,
+                      title: item.businessName,
+                      subtitle: '${item.businessTypeName} - ${item.barangay}\n${item.locationDetails.description}',
+                      trailing: sanitationEstablishmentMapStatus(item.complianceStatus).label,
+                      statusColor: sanitationEstablishmentMapStatus(item.complianceStatus).color,
+                    ),
+                  ),
                 ),
               ),
         ],

@@ -343,8 +343,9 @@ void main() {
     testWidgets('the pin still says "<name> — <status>" to assistive technology', (tester) async {
       final semantics = tester.ensureSemantics();
       await openShell(tester, tab: 2);
-      expect(find.bySemanticsLabel('Alpha Station — Good Standing'), findsOneWidget);
-      expect(find.bySemanticsLabel('Bravo Eatery — Non-Compliant'), findsOneWidget);
+      // The pin and its Mapped Establishments card (Fix #15) carry the same name.
+      expect(find.bySemanticsLabel('Alpha Station — Good Standing'), findsNWidgets(2));
+      expect(find.bySemanticsLabel('Bravo Eatery — Non-Compliant'), findsNWidgets(2));
       semantics.dispose();
     });
 
