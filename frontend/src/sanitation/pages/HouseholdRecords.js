@@ -3,7 +3,8 @@ import RecordedLocation from "../components/RecordedLocation";
 // edit keeps the stored Sitio and a Barangay change makes the server clear it. A stored Sitio
 // is still shown read-only where it was shown before.
 import { applySitioPayload, useRecordSession } from "../components/SitioField";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { requestedRecordId } from "../utils/requestedRecord";
 import { useNavigate } from "react-router-dom";
 import {
   FiAlertTriangle,
@@ -370,6 +371,18 @@ function HouseholdRecords() {
 
   // Modal states
   const [viewRecord, setViewRecord] = useState(null);
+
+  // The GIS map's card links here with ?household=<id>: open that household's details once.
+  const requestedHouseholdId = requestedRecordId("household");
+  const openedRequestedHousehold = useRef(null);
+  useEffect(() => {
+    if (!requestedHouseholdId || openedRequestedHousehold.current === requestedHouseholdId) return;
+    const requested = (householdRecords || []).find((item) => String(item.id) === requestedHouseholdId);
+    if (requested) {
+      openedRequestedHousehold.current = requestedHouseholdId;
+      setViewRecord(requested);
+    }
+  }, [householdRecords, requestedHouseholdId]);
   const [editRecord, setEditRecord] = useState(null);
   const [editSnapshot, setEditSnapshot] = useState(null);
   const [isAddOpen, setIsAddOpen] = useState(false);

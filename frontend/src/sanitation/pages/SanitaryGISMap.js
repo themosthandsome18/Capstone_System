@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useLocation } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import {
   MapContainer,
   TileLayer,
@@ -302,6 +302,7 @@ function statusClass(status = "") {
 
 function SanitaryGISMap() {
   const location = useLocation();
+  const navigate = useNavigate();
   const {
     establishments,
     complaintData,
@@ -319,11 +320,15 @@ function SanitaryGISMap() {
   const [showArchived, setShowArchived] = useState(false);
   const [barangayFilter, setBarangayFilter] = useState("All Barangays");
   const [selectedItemId, setSelectedItemId] = useState(location.state?.reportId || null);
+  // Opened from a "locate" action: only that record is shown, until "Show all" or any filter change.
+  const [focus, setFocus] = useState(() => (location.state?.reportId ? { id: location.state.reportId } : null));
+  const focusMarkerRef = useRef(null);
   const [resetKey, setResetKey] = useState(0);
   const [householdRequestKey, setHouseholdRequestKey] = useState(0);
   const [householdGis, setHouseholdGis] = useState({ rows: [], loading: true, error: "" });
 
   function handleResetView() {
+    setFocus(null);
     setSelectedItemId(null);
     setBarangayFilter("All Barangays");
     setStatusFilter("all");
@@ -335,6 +340,7 @@ function SanitaryGISMap() {
       setMapMode(location.state.mode);
       if (location.state.reportId) {
         setSelectedItemId(location.state.reportId);
+        setFocus({ id: location.state.reportId });
       }
     }
   }, [location.state]);
@@ -468,19 +474,53 @@ function SanitaryGISMap() {
 
   const tileLayer = tileLayers[mapLayer] || tileLayers.street;
 
-  const visibleListItems = sortedItems;
+  // Focus mode: the one record asked for, found among ALL records of its kind (an archived
+  // establishment included), with or without a usable location.
+  const focusItem = useMemo(() => {
+    if (!focus) return null;
+    const source = isHouseholdMode ? householdGis.rows : isCommunityMode ? complaintData?.rows || [] : establishments;
+    const found = source.find((item) => String(item.id) === String(focus.id));
+    if (!found) return null;
+    return { ...found, position: isHouseholdMode ? getHouseholdMapPosition(found)
+      : isCommunityMode ? getComplaintMapPosition(found) : getMapPosition(found) };
+  }, [focus, householdGis.rows, complaintData, establishments, isHouseholdMode, isCommunityMode]);
+  const focusLoading = Boolean(focus) && isHouseholdMode && householdGis.loading;
+  const focusName = focusItem
+    ? (isHouseholdMode ? focusItem.household_head : isCommunityMode ? focusItem.complaint_id || focusItem.category || "this report" : focusItem.business_name)
+    : "this record";
+  const markerItems = focus ? (focusItem?.position ? [focusItem] : []) : filteredItems;
+  const openLabel = isHouseholdMode ? "Open profile" : "Open details";
+  // Each record's own page, with that record opened.
+  function openRecord(item) {
+    navigate(isHouseholdMode ? `/sanitation/households?household=${item.id}`
+      : isCommunityMode ? `/sanitation/community-report?report=${item.id}`
+      : `/sanitation/establishments?establishment=${item.id}`);
+  }
+
+  // The card opens by itself on arrival.
+  const focusedMarkerShown = Boolean(focus && focusItem?.position && !focusLoading);
+  useEffect(() => {
+    if (!focusedMarkerShown) return undefined;
+    const timer = setTimeout(() => focusMarkerRef.current?.openPopup?.(), 0);
+    return () => clearTimeout(timer);
+  }, [focusedMarkerShown, focus?.id]);
+
+  const visibleListItems = focus ? (focusItem ? [focusItem] : []) : sortedItems;
   // In establishment mode a chosen establishment stays chosen by ID: when it
   // no longer matches the filters a notice is shown instead of another record,
   // and it returns when it matches again.
   const chosenItem = visibleListItems.find((item) => item.id === selectedItemId);
-  const selectionDropped = isEstablishmentMode && selectedItemId != null && !chosenItem;
-  const selectedItem = isEstablishmentMode && selectedItemId != null
+  const selectionDropped = !focus && isEstablishmentMode && selectedItemId != null && !chosenItem;
+  const selectedItem = focus
+    ? focusItem
+    : isEstablishmentMode && selectedItemId != null
     ? chosenItem || null
     : chosenItem || visibleListItems[0];
 
   function handleModeChange(nextMode) {
     if (nextMode === "households" && isHouseholdMode) return;
     if (nextMode === "households") setHouseholdGis({ rows: [], loading: true, error: "" });
+    setFocus(null);
     setMapMode(nextMode);
     setStatusFilter("all");
     setBarangayFilter("All Barangays");
@@ -539,7 +579,7 @@ function SanitaryGISMap() {
 
   // Households map: the selected barangay is filled in bands of the statuses of ALL its households
   // (not just the filtered or the mapped ones), as on the mobile app.
-  const selectedBarangayName = isHouseholdMode && barangayFilter !== "All Barangays" ? barangayFilter : null;
+  const selectedBarangayName = isHouseholdMode && !focus && barangayFilter !== "All Barangays" ? barangayFilter : null;
   const householdShares = useMemo(
     () => (selectedBarangayName ? householdBarangayShares(householdGis.rows, selectedBarangayName) : null),
     [selectedBarangayName, householdGis.rows]
@@ -630,6 +670,7 @@ function SanitaryGISMap() {
   };
 
   const handleBarangayClick = (bgyName) => {
+    setFocus(null);
     const matchingOption = barangays.find(
       (b) => normalizeBgy(b) === normalizeBgy(bgyName)
     );
@@ -783,6 +824,7 @@ function SanitaryGISMap() {
             id="gis-status"
             value={statusFilter}
             onChange={(event) => {
+              setFocus(null);
               setStatusFilter(event.target.value);
               if (isHouseholdMode) setSelectedItemId(null);
             }}
@@ -805,6 +847,7 @@ function SanitaryGISMap() {
             id="gis-barangay"
             value={barangayFilter}
             onChange={(event) => {
+              setFocus(null);
               setBarangayFilter(event.target.value);
               if (isHouseholdMode) setSelectedItemId(null);
             }}
@@ -919,6 +962,13 @@ function SanitaryGISMap() {
         )}
       </div> : null}
 
+      {focus && !householdUnavailable ? (
+        <div className="gis-focus-banner" role="status" aria-label="Map focus">
+          <span>Showing only: <strong>{focusItem ? focusName : "record not found"}</strong></span>
+          <button type="button" onClick={() => setFocus(null)}>Show all</button>
+        </div>
+      ) : null}
+
       <div className="gis-layout">
         <div className="gis-map">
           {bandedFeature ? <HouseholdBandsDefs shares={householdShares} feature={bandedFeature} /> : null}
@@ -933,7 +983,8 @@ function SanitaryGISMap() {
             <RemovedMapGuard />
 
             <FitMapToItems
-              items={filteredItems}
+              items={markerItems}
+              focusId={focus?.id ?? null}
               selectedItemId={selectedItemId}
               barangayFilter={barangayFilter}
               resetKey={resetKey}
@@ -952,7 +1003,7 @@ function SanitaryGISMap() {
             />
 
             {/* Color-Coded Map Markers across all modes */}
-            {filteredItems.map((item) => {
+            {markerItems.map((item) => {
               const isSelected = selectedItem?.id === item.id;
               const pinColor = getPinColor(item, mapMode);
               // Named by what it is and its status; a report never carries the reporter's name or phone number.
@@ -969,6 +1020,7 @@ function SanitaryGISMap() {
               return (
                 <Marker
                   key={`${mapMode}-marker-${item.id}`}
+                  ref={focus && focusItem?.id === item.id ? focusMarkerRef : undefined}
                   title={markerName}
                   position={item.position}
                   icon={pinIcon}
@@ -977,6 +1029,7 @@ function SanitaryGISMap() {
                   }}
                 >
                   <Popup eventHandlers={isEstablishmentMode ? KEEP_MAP_STILL_ON_UPDATE : undefined}>
+                   <div className="gis-popup-open-area" onClick={() => openRecord(item)}>
                     {isCommunityMode ? (
                       <div className="gis-popup-card">
                         <div className="gis-popup-header">
@@ -1089,13 +1142,35 @@ function SanitaryGISMap() {
                         </div>
                       </div>
                     )}
+                    <button
+                      type="button"
+                      className="gis-popup-open"
+                      onClick={(event) => { event.stopPropagation(); openRecord(item); }}
+                    >
+                      {openLabel}
+                    </button>
+                   </div>
                   </Popup>
                 </Marker>
               );
             })}
           </MapContainer>
 
-          {!filteredItems.length && !householdUnavailable ? (
+          {focus && !focusLoading && !householdUnavailable && !focusedMarkerShown ? (
+            <div className="gis-map-empty-overlay gis-focus-message">
+              <FiMapPin style={{ marginRight: "6px" }} />
+              {focusItem ? (
+                <>
+                  <span>No location recorded for {focusName}</span>
+                  <button type="button" className="gis-popup-open" onClick={() => openRecord(focusItem)}>{openLabel}</button>
+                </>
+              ) : (
+                <span>That record could not be found.</span>
+              )}
+            </div>
+          ) : null}
+
+          {!focus && !filteredItems.length && !householdUnavailable ? (
             <div className="gis-map-empty-overlay" role="status">
               <FiMapPin style={{ marginRight: "6px" }} />
               {sortedItems.length
@@ -1273,13 +1348,15 @@ function RemovedMapGuard() {
   return null;
 }
 
-function FitMapToItems({ items, selectedItemId, barangayFilter, resetKey, preferItemBounds, ready, fitOnIntentOnly = false, intentKey = "" }) {
+function FitMapToItems({ items, focusId = null, selectedItemId, barangayFilter, resetKey, preferItemBounds, ready, fitOnIntentOnly = false, intentKey = "" }) {
   const map = useMap();
   const fittedHouseholdView = useRef(null);
   // Establishment mode: the view only moves for a user intent (selection,
   // barangay, status, mode, reset) or the first fit with records, never for a
   // data refresh, including changed coordinates (markers move, the map does not).
   const fittedIntent = useRef(null);
+  // Leaving focus mode ("Show all") shows every marker again without moving the map.
+  const lastFocusId = useRef(focusId);
 
   useEffect(() => {
     if (!ready) return undefined;
@@ -1292,6 +1369,12 @@ function FitMapToItems({ items, selectedItemId, barangayFilter, resetKey, prefer
       fittedIntent.current = null;
     }
     const viewKey = JSON.stringify([items.map(({ id, position }) => [id, position]), selectedItemId, barangayFilter, resetKey]);
+    const leavingFocus = lastFocusId.current != null && focusId == null;
+    lastFocusId.current = focusId;
+    if (leavingFocus) {
+      fittedHouseholdView.current = preferItemBounds ? viewKey : null;
+      return undefined;
+    }
     if (preferItemBounds && fittedHouseholdView.current === viewKey) return undefined;
     const fitView = () => {
       fittedHouseholdView.current = preferItemBounds ? viewKey : null;
@@ -1346,7 +1429,7 @@ function FitMapToItems({ items, selectedItemId, barangayFilter, resetKey, prefer
     }
     fitView();
     return undefined;
-  }, [items, map, selectedItemId, barangayFilter, resetKey, preferItemBounds, ready, fitOnIntentOnly, intentKey]);
+  }, [items, map, focusId, selectedItemId, barangayFilter, resetKey, preferItemBounds, ready, fitOnIntentOnly, intentKey]);
 
   return null;
 }

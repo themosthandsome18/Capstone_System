@@ -8113,6 +8113,47 @@
   overflow-y: auto;
 }
 
+.gis-focus-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 10px;
+  padding: 8px 14px;
+  border: 1px solid #99f6e4;
+  border-radius: 10px;
+  background: #f0fdfa;
+  font-size: 14px;
+  color: #115e59;
+}
+
+.gis-focus-banner button,
+.gis-popup-open {
+  border: 1px solid #0f766e;
+  background: #ffffff;
+  color: #0f766e;
+  border-radius: 8px;
+  padding: 5px 12px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.gis-popup-open {
+  margin-top: 8px;
+}
+
+.gis-popup-open-area {
+  cursor: pointer;
+}
+
+.gis-focus-message {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .gis-barangay-summary {
   border: 1px solid #e2e8f0;
   border-radius: 12px;
