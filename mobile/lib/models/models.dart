@@ -657,11 +657,14 @@ class SanitationEstablishment {
     this.sitio = '',
     this.sitioReference,
     this.sitioSource = 'unknown',
+    this.isArchived = false,
   });
 
   final int id;
   final String businessName;
   final String ownerName;
+  /// An archived establishment stays viewable but takes no inspection (the staff list normally leaves it out).
+  final bool isArchived;
   final int businessTypeId;
   final String businessTypeName;
   final String inspectionFrequency;
@@ -751,6 +754,7 @@ class SanitationEstablishment {
       statusLabel: label,
       permitStatus: '${json['permit_status'] ?? 'renewal_due'}',
       permitStatusLabel: '${json['permit_status_label'] ?? 'Renewal Due'}',
+      isArchived: json['is_archived'] == true,
       latitude: jsonDouble(json['latitude']),
       longitude: jsonDouble(json['longitude']),
       contactNumber: '${json['contact_number'] ?? ''}',
