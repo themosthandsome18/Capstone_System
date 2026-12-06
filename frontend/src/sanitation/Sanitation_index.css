@@ -7981,6 +7981,18 @@
   color: #555;
 }
 
+.gis-legend .gis-house-glyph,
+.gis-legend .gis-marker-glyph {
+  flex: none;
+  filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.35));
+}
+
+.gis-house-marker:hover svg,
+.gis-site-marker:hover svg {
+  transform: scale(1.08);
+  transform-origin: 50% 100%;
+}
+
 .gis-legend i {
   width: 14px;
   height: 14px;
@@ -8099,6 +8111,133 @@
   padding: 24px 22px;
   box-shadow: 0 4px 8px rgba(0, 0, 0, 0.22);
   overflow-y: auto;
+}
+
+.gis-focus-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 10px;
+  padding: 8px 14px;
+  border: 1px solid #99f6e4;
+  border-radius: 10px;
+  background: #f0fdfa;
+  font-size: 14px;
+  color: #115e59;
+}
+
+.gis-focus-banner button,
+.gis-popup-open {
+  border: 1px solid #0f766e;
+  background: #ffffff;
+  color: #0f766e;
+  border-radius: 8px;
+  padding: 5px 12px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.gis-popup-open {
+  margin-top: 8px;
+}
+
+.gis-popup-open-area {
+  cursor: pointer;
+}
+
+.gis-focus-message {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.gis-barangay-summary {
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #ffffff;
+  padding: 12px;
+  margin-bottom: 12px;
+  font-size: 13px;
+}
+
+.gis-barangay-summary-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.gis-barangay-summary-head h4 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.gis-barangay-summary-head button {
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  border-radius: 8px;
+  padding: 3px 8px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.gis-barangay-summary p {
+  margin: 6px 0 0;
+}
+
+.gis-barangay-summary ul {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.gis-barangay-summary li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.gis-barangay-summary li span {
+  flex: 1;
+}
+
+.gis-barangay-summary li.largest {
+  font-weight: 800;
+}
+
+.gis-barangay-summary li i {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  flex: none;
+}
+
+.gis-band-bar {
+  display: flex;
+  height: 10px;
+  margin-top: 8px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #e2e8f0;
+}
+
+.gis-band-bar i {
+  display: block;
+  height: 100%;
+}
+
+.gis-band-largest {
+  font-weight: 700;
+}
+
+.gis-band-note {
+  font-size: 12px;
+  color: #64748b;
 }
 
 .gis-side h3 {

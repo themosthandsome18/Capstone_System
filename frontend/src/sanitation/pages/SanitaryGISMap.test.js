@@ -88,8 +88,8 @@ test("community reports map only eligible stored pairs while keeping all reports
   const markers = screen.queryAllByTestId("map-marker");
   expect(markers).toHaveLength(2);
   expect(markers.map(marker => [marker.title, marker.getAttribute("data-position")])).toEqual([
-    ["SYNTH-A: Pending", "[14.192345678,121.734567891]"],
-    ["SYNTH-B: Pending", "[14.195,121.735]"],
+    ["SYNTH-A — Pending", "[14.192345678,121.734567891]"],
+    ["SYNTH-B — Pending", "[14.195,121.735]"],
   ]);
   expect(summary("Total Reports")).toBe("4");
   expect(summary("Pending")).toBe("4");
@@ -161,7 +161,7 @@ test("eligible report pin selection and popups work while unmapped selection cre
   expect(within(markers[0]).getByText('"Synthetic report"')).toBeInTheDocument();
   fireEvent.click(markers[1]);
   expect(within(screen.getByRole("complementary")).getAllByText("Synthetic SYNTH-B")).toHaveLength(2);
-  expect(markers[1].getAttribute("data-icon")).toContain('width: 34px');
+  expect(markers[1].getAttribute("data-icon")).toContain('width: 40px');
   fireEvent.click(screen.getByRole("button", { name: /Synthetic SYNTH-D/ }));
   expect(within(screen.getByRole("complementary")).getAllByText("Synthetic SYNTH-D")).toHaveLength(2);
   expect(screen.queryAllByTestId("map-marker")).toHaveLength(2);
@@ -254,7 +254,7 @@ test.each(["All Barangays", "Daungan", "Lual", "Alitap"].flatMap(b => ["all", ..
   expect(summary("Missing or unusable coordinates")).toBe(String(expected.length - mapped.length));
   expect(document.querySelectorAll(".gis-list .gis-item")).toHaveLength(expected.length);
   const titles = screen.queryAllByTestId("map-marker").map(el => el.title);
-  mapped.forEach(i => expect(titles).toContain(`${i.business_name}: ${statuses.find(s => s[0] === i.compliance_status)[1]}`));
+  mapped.forEach(i => expect(titles).toContain(`${i.business_name} — ${statuses.find(s => s[0] === i.compliance_status)[1]}`));
 });
 test.each([[null, null], [undefined, undefined], ["", ""], [" ", " "], [true, true], [0,0], [14.18, null], ["bad",121.73], [90,180]])("unusable establishment coordinates %s/%s never produce guessed markers", (latitude, longitude) => {
   mockEstablishments = [{...fixtures()[0], latitude, longitude}]; render(<SanitaryGISMap />);
@@ -342,7 +342,7 @@ test.each(["All Barangays", "Daungan", "Lual", "Alitap"].flatMap(b => ["all", ..
   expect(document.querySelectorAll(".gis-list .gis-item")).toHaveLength(expected.length);
   const markers = screen.queryAllByTestId("map-marker"); expect(markers).toHaveLength(mapped.length);
   mapped.forEach(i => {
-    const marker = markers.find(el => el.title.startsWith(`${i.household_head}:`));
+    const marker = markers.find(el => el.title.startsWith(`${i.household_head} —`));
     expect(marker).toHaveAttribute("data-position", JSON.stringify([i.latitude, i.longitude]));
     expect(marker.getAttribute("data-icon")).toContain(householdStatuses.find(s => s[0] === i.status)[2]);
   });

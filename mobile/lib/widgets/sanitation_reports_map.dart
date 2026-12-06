@@ -105,6 +105,46 @@ class _SanitationReportsMapState extends State<SanitationReportsMap> {
     _ => AppColors.muted,
   };
 
+  Widget _legendItem(Color color, String label) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          MegaphoneMarker(color: color, width: 18),
+          const SizedBox(width: 6),
+          Flexible(child: Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600))),
+        ],
+      );
+
+  Widget _legend() => Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: const Color(0xffe2e8f0)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Community Report GIS Status Legend',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.muted),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 16,
+              runSpacing: 6,
+              children: [
+                _legendItem(_color(const SanitationMapReport(id: 0, reference: '', category: '', status: 'pending',
+                    locationSource: '', mapLocationEligible: false)), 'Pending'),
+                _legendItem(Colors.blue, 'Investigating'),
+                _legendItem(AppColors.green, 'Resolved'),
+                _legendItem(AppColors.muted, 'Rejected / Other'),
+              ],
+            ),
+          ],
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     if (_loading) {
@@ -182,15 +222,21 @@ class _SanitationReportsMapState extends State<SanitationReportsMap> {
                         userAgentPackageName: sanitationOsmUserAgentPackageName,
                       ),
                       MarkerLayer(
-                        markers: pins
+                        // A megaphone stands on its location (its bottom centre); the chosen one is drawn last, on top.
+                        markers: [
+                          ...pins.where((report) => report.id != _selected),
+                          ...pins.where((report) => report.id == _selected),
+                        ]
                             .map(
                               (report) => Marker(
                                 point: LatLng(report.latitude!, report.longitude!),
-                                width: 48,
-                                height: 48,
+                                width: MapMarker.markerBox,
+                                height: MapMarker.markerBox,
+                                alignment: Alignment.topCenter,
                                 child: Semantics(
                                   button: true,
-                                  label: 'Report ${report.reference}',
+                                  // The report's id and status only: never the reporter's name or contact.
+                                  label: '${report.reference} — ${report.statusLabel}',
                                   child: GestureDetector(
                                     key: ValueKey('report-map-pin-${report.id}'),
                                     behavior: HitTestBehavior.opaque,
@@ -199,11 +245,11 @@ class _SanitationReportsMapState extends State<SanitationReportsMap> {
                                         setState(() => _selected = report.id);
                                       }
                                     },
-                                    child: Center(
-                                      child: SizedBox(
-                                        width: 42,
-                                        height: 42,
-                                        child: MapPin(color: _color(report)),
+                                    child: Align(
+                                      alignment: Alignment.bottomCenter,
+                                      child: MegaphoneMarker(
+                                        color: _color(report),
+                                        selected: report.id == _selected,
                                       ),
                                     ),
                                   ),
@@ -228,6 +274,8 @@ class _SanitationReportsMapState extends State<SanitationReportsMap> {
               ],
             ),
           ),
+        if (_reports.isNotEmpty) const SizedBox(height: 12),
+        if (_reports.isNotEmpty) _legend(),
       ],
     );
   }

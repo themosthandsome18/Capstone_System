@@ -96,11 +96,15 @@ void main() {
         find.byWidgetPredicate((widget) => widget is SegmentedButton),
         findsOneWidget,
       );
-      expect(find.byType(MapPin), findsOneWidget);
+      // An establishment is a building now, not the round pin.
+      expect(find.byKey(const ValueKey('establishment-map-pin-1')), findsOneWidget);
+      expect(find.byType(MapPin), findsNothing);
 
       await tester.tap(find.text('Households'));
       await tester.pump();
-      expect(find.byType(MapPin), findsOneWidget);
+      // A household is a small house now, not the round pin.
+      expect(find.byType(HouseMarker), findsWidgets);
+      expect(find.byType(MapPin), findsNothing);
       expect(find.byType(PolygonLayer), findsOneWidget);
     },
   );

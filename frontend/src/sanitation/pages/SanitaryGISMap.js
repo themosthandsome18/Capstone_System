@@ -1,6 +1,5 @@
-import { complianceLabel } from "../utils/complianceLabel";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useLocation } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import {
   MapContainer,
   TileLayer,
@@ -14,6 +13,12 @@ import { useSanitationData } from "../context/SanitationDataContext";
 import useSanitationAutoRefresh from "../context/useSanitationAutoRefresh";
 import { fetchHouseholdRecords } from "../services/sanitationApi";
 import { isArchived } from "../utils/establishmentArchive";
+import { HOUSE_DOOR, HOUSE_PATH, HOUSE_VIEW_BOX, houseIconSpec, houseMarkerHtml } from "../utils/houseMarker";
+import { MARKER_SHAPES, MARKER_VIEW_BOX, markerHtml, markerIconSpec } from "../utils/markerShapes";
+import { guardRemovedMapZoomEnd } from "../utils/leafletSafety";
+import {
+  HOUSEHOLD_BAND_COLORS, bandStops, gradientVector, householdBarangayShares, largestStatuses, normalizeBarangayName,
+} from "../utils/householdBands";
 import maubanBarangaysGeoJSON from "../assets/mauban_barangays.json";
 import "leaflet/dist/leaflet.css";
 import L from "leaflet";
@@ -217,32 +222,71 @@ function getPinColor(item, mapMode) {
   return "#0f766e"; // Default
 }
 
-function createCustomPin(color, isSelected = false) {
-  const size = isSelected ? 34 : 26;
-  const height = isSelected ? 44 : 34;
-
-  const svg = `
-    <div style="position: relative; width: ${size}px; height: ${height}px; display: flex; align-items: center; justify-content: center; cursor: pointer;">
-      <svg width="${size}" height="${height}" viewBox="0 0 32 42" fill="none" xmlns="http://www.w3.org/2000/svg" style="filter: drop-shadow(0 3px 6px rgba(0,0,0,0.38)); transition: all 0.2s ease;">
-        <path d="M16 0C7.163 0 0 7.163 0 16c0 10.5 14.2 24.8 14.8 25.4.6.6 1.8.6 2.4 0C17.8 40.8 32 26.5 32 16 32 7.163 24.837 0 16 0z" fill="${color}"/>
-        <circle cx="16" cy="15" r="7" fill="white" opacity="0.95"/>
-        <circle cx="16" cy="15" r="4.2" fill="${color}"/>
-        ${isSelected ? `<circle cx="16" cy="15" r="8.8" stroke="white" stroke-width="2.5" fill="none"/>` : ""}
-      </svg>
-    </div>
-  `;
-
+/** An establishment is a small building and a community report a small megaphone. */
+function createSiteIcon(kind, color, label, isSelected = false) {
+  const { width, height, anchor, popupAnchor } = markerIconSpec(isSelected);
   return L.divIcon({
-    className: `gis-pin-marker ${isSelected ? "selected" : ""}`,
-    html: svg,
-    iconSize: [size, height],
-    iconAnchor: [size / 2, height],
-    popupAnchor: [0, -height + 4],
+    className: `gis-pin-marker gis-site-marker gis-${kind}-marker ${isSelected ? "selected" : ""}`,
+    html: markerHtml(MARKER_SHAPES[kind], { color, selected: isSelected, label }),
+    iconSize: [width, height],
+    iconAnchor: anchor,
+    popupAnchor,
   });
+}
+
+/** A household is a small house (establishments and community reports keep the round pin). */
+function createHouseIcon(color, label, isSelected = false) {
+  const { width, height, anchor, popupAnchor } = houseIconSpec(isSelected);
+  return L.divIcon({
+    className: `gis-pin-marker gis-house-marker ${isSelected ? "selected" : ""}`,
+    html: houseMarkerHtml({ color, selected: isSelected, label }),
+    iconSize: [width, height],
+    iconAnchor: anchor,
+    popupAnchor,
+  });
+}
+
+/** The building or the megaphone, small, for the legend. */
+function MarkerGlyph({ kind, color }) {
+  const shape = MARKER_SHAPES[kind];
+  return (
+    <svg className={`gis-marker-glyph gis-${kind}-glyph`} width="22" height="18" viewBox={MARKER_VIEW_BOX} aria-hidden="true" focusable="false">
+      <path d={shape.path} fill={color} stroke="white" strokeWidth="2.5" strokeLinejoin="round" />
+      {shape.details.map(({ tag: Tag, attrs }, index) => {
+        const props = Object.fromEntries(Object.entries(attrs).map(([name, value]) => [
+          name.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase()), value]));
+        return <Tag key={index} {...props} />;
+      })}
+    </svg>
+  );
+}
+
+/** The same house, small, for the legend. */
+function HouseGlyph({ color }) {
+  return (
+    <svg className="gis-house-glyph" width="22" height="18" viewBox={HOUSE_VIEW_BOX} aria-hidden="true" focusable="false">
+      <path d={HOUSE_PATH} fill={color} stroke="white" strokeWidth="2.5" strokeLinejoin="round" />
+      <rect x={HOUSE_DOOR.x} y={HOUSE_DOOR.y} width={HOUSE_DOOR.width} height={HOUSE_DOOR.height} rx={HOUSE_DOOR.rx} fill="white" opacity="0.95" />
+    </svg>
+  );
 }
 
 function formatHouseholdStatus(status) {
   return householdStatusFilters.slice(1).find((entry) => entry.value === status)?.label || "Unknown status";
+}
+
+// The SVG gradient the selected barangay is filled with (see utils/householdBands.js).
+const HOUSEHOLD_BANDS_ID = "gis-household-bands";
+
+const bandStatusLabels = {
+  violation: "Needs Assistance",
+  for_completion: "For Compliance",
+  good_standing: "Good Standing",
+  unknown: "Unknown status",
+};
+
+function joinNames(names) {
+  return names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0];
 }
 
 function formatReportStatus(status) {
@@ -258,6 +302,7 @@ function statusClass(status = "") {
 
 function SanitaryGISMap() {
   const location = useLocation();
+  const navigate = useNavigate();
   const {
     establishments,
     complaintData,
@@ -275,11 +320,15 @@ function SanitaryGISMap() {
   const [showArchived, setShowArchived] = useState(false);
   const [barangayFilter, setBarangayFilter] = useState("All Barangays");
   const [selectedItemId, setSelectedItemId] = useState(location.state?.reportId || null);
+  // Opened from a "locate" action: only that record is shown, until "Show all" or any filter change.
+  const [focus, setFocus] = useState(() => (location.state?.reportId ? { id: location.state.reportId } : null));
+  const focusMarkerRef = useRef(null);
   const [resetKey, setResetKey] = useState(0);
   const [householdRequestKey, setHouseholdRequestKey] = useState(0);
   const [householdGis, setHouseholdGis] = useState({ rows: [], loading: true, error: "" });
 
   function handleResetView() {
+    setFocus(null);
     setSelectedItemId(null);
     setBarangayFilter("All Barangays");
     setStatusFilter("all");
@@ -291,6 +340,7 @@ function SanitaryGISMap() {
       setMapMode(location.state.mode);
       if (location.state.reportId) {
         setSelectedItemId(location.state.reportId);
+        setFocus({ id: location.state.reportId });
       }
     }
   }, [location.state]);
@@ -424,19 +474,53 @@ function SanitaryGISMap() {
 
   const tileLayer = tileLayers[mapLayer] || tileLayers.street;
 
-  const visibleListItems = sortedItems;
+  // Focus mode: the one record asked for, found among ALL records of its kind (an archived
+  // establishment included), with or without a usable location.
+  const focusItem = useMemo(() => {
+    if (!focus) return null;
+    const source = isHouseholdMode ? householdGis.rows : isCommunityMode ? complaintData?.rows || [] : establishments;
+    const found = source.find((item) => String(item.id) === String(focus.id));
+    if (!found) return null;
+    return { ...found, position: isHouseholdMode ? getHouseholdMapPosition(found)
+      : isCommunityMode ? getComplaintMapPosition(found) : getMapPosition(found) };
+  }, [focus, householdGis.rows, complaintData, establishments, isHouseholdMode, isCommunityMode]);
+  const focusLoading = Boolean(focus) && isHouseholdMode && householdGis.loading;
+  const focusName = focusItem
+    ? (isHouseholdMode ? focusItem.household_head : isCommunityMode ? focusItem.complaint_id || focusItem.category || "this report" : focusItem.business_name)
+    : "this record";
+  const markerItems = focus ? (focusItem?.position ? [focusItem] : []) : filteredItems;
+  const openLabel = isHouseholdMode ? "Open profile" : "Open details";
+  // Each record's own page, with that record opened.
+  function openRecord(item) {
+    navigate(isHouseholdMode ? `/sanitation/households?household=${item.id}`
+      : isCommunityMode ? `/sanitation/community-report?report=${item.id}`
+      : `/sanitation/establishments?establishment=${item.id}`);
+  }
+
+  // The card opens by itself on arrival.
+  const focusedMarkerShown = Boolean(focus && focusItem?.position && !focusLoading);
+  useEffect(() => {
+    if (!focusedMarkerShown) return undefined;
+    const timer = setTimeout(() => focusMarkerRef.current?.openPopup?.(), 0);
+    return () => clearTimeout(timer);
+  }, [focusedMarkerShown, focus?.id]);
+
+  const visibleListItems = focus ? (focusItem ? [focusItem] : []) : sortedItems;
   // In establishment mode a chosen establishment stays chosen by ID: when it
   // no longer matches the filters a notice is shown instead of another record,
   // and it returns when it matches again.
   const chosenItem = visibleListItems.find((item) => item.id === selectedItemId);
-  const selectionDropped = isEstablishmentMode && selectedItemId != null && !chosenItem;
-  const selectedItem = isEstablishmentMode && selectedItemId != null
+  const selectionDropped = !focus && isEstablishmentMode && selectedItemId != null && !chosenItem;
+  const selectedItem = focus
+    ? focusItem
+    : isEstablishmentMode && selectedItemId != null
     ? chosenItem || null
     : chosenItem || visibleListItems[0];
 
   function handleModeChange(nextMode) {
     if (nextMode === "households" && isHouseholdMode) return;
     if (nextMode === "households") setHouseholdGis({ rows: [], loading: true, error: "" });
+    setFocus(null);
     setMapMode(nextMode);
     setStatusFilter("all");
     setBarangayFilter("All Barangays");
@@ -493,8 +577,35 @@ function SanitaryGISMap() {
     return aggregates;
   }, [filteredSourceItems, sourceItems, isHouseholdMode, isCommunityMode]);
 
+  // Households map: the selected barangay is filled in bands of the statuses of ALL its households
+  // (not just the filtered or the mapped ones), as on the mobile app.
+  const selectedBarangayName = isHouseholdMode && !focus && barangayFilter !== "All Barangays" ? barangayFilter : null;
+  const householdShares = useMemo(
+    () => (selectedBarangayName ? householdBarangayShares(householdGis.rows, selectedBarangayName) : null),
+    [selectedBarangayName, householdGis.rows]
+  );
+  const bandedFeature = useMemo(() => (
+    householdShares?.total
+      ? maubanBarangaysGeoJSON.features.find((feature) => normalizeBarangayName(feature.properties?.NAME_3)
+        === normalizeBarangayName(selectedBarangayName))
+      : null
+  ), [householdShares, selectedBarangayName]);
+  const bandsKey = bandedFeature ? Object.values(householdShares.counts).join("-") : "";
+
   // GeoJSON boundary styles: prominent line and subtle tint when selected
   const geoJsonStyle = (feature) => {
+    if (bandedFeature && feature === bandedFeature) {
+      // noClip keeps the whole outline in the path, so the bands do not move as the map is panned.
+      return {
+        fillColor: `url(#${HOUSEHOLD_BANDS_ID})`,
+        fillOpacity: 0.6,
+        weight: 3.5,
+        opacity: 1,
+        color: "#0f172a",
+        dashArray: "",
+        noClip: true,
+      };
+    }
     const bgyName = normalizeBgy(feature.properties?.NAME_3);
     const isSelected =
       barangayFilter !== "All Barangays" &&
@@ -559,6 +670,7 @@ function SanitaryGISMap() {
   };
 
   const handleBarangayClick = (bgyName) => {
+    setFocus(null);
     const matchingOption = barangays.find(
       (b) => normalizeBgy(b) === normalizeBgy(bgyName)
     );
@@ -712,6 +824,7 @@ function SanitaryGISMap() {
             id="gis-status"
             value={statusFilter}
             onChange={(event) => {
+              setFocus(null);
               setStatusFilter(event.target.value);
               if (isHouseholdMode) setSelectedItemId(null);
             }}
@@ -734,6 +847,7 @@ function SanitaryGISMap() {
             id="gis-barangay"
             value={barangayFilter}
             onChange={(event) => {
+              setFocus(null);
               setBarangayFilter(event.target.value);
               if (isHouseholdMode) setSelectedItemId(null);
             }}
@@ -777,29 +891,23 @@ function SanitaryGISMap() {
         <div className="gis-legend">
           {isCommunityMode ? (
             <>
-              <span>
-                <i style={{ background: "#dc2626" }} /> Pending
-              </span>
-              <span>
-                <i style={{ background: "#f59e0b" }} /> Under Investigation
-              </span>
-              <span>
-                <i style={{ background: "#16a34a" }} /> Resolved
-              </span>
+              <span><MarkerGlyph kind="megaphone" color="#dc2626" /> Pending</span>
+              <span><MarkerGlyph kind="megaphone" color="#f59e0b" /> Under Investigation</span>
+              <span><MarkerGlyph kind="megaphone" color="#16a34a" /> Resolved</span>
             </>
           ) : isHouseholdMode ? (
             <>
               {householdStatusFilters.slice(1).map(({ value, label }) => (
-                <span key={value}><i style={{ background: getPinColor({ status: value }, "households") }} />{label}</span>
+                <span key={value}><HouseGlyph color={getPinColor({ status: value }, "households")} />{label}</span>
               ))}
-              <span><i style={{ background: "#64748b" }} />Unknown status</span>
+              <span><HouseGlyph color={getPinColor({ status: "" }, "households")} />Unknown status</span>
             </>
           ) : (
             <>
               {establishmentStatusFilters.slice(1).map(({ value, label }) => (
-                <span key={value}><i style={{ background: getPinColor({ compliance_status: value }, "establishments") }} />{label}</span>
+                <span key={value}><MarkerGlyph kind="building" color={getPinColor({ compliance_status: value }, "establishments")} />{label}</span>
               ))}
-              <span><i style={{ background: "#0f766e" }} />Unknown status</span>
+              <span><MarkerGlyph kind="building" color="#0f766e" />Unknown status</span>
             </>
           )}
         </div>
@@ -854,8 +962,16 @@ function SanitaryGISMap() {
         )}
       </div> : null}
 
+      {focus && !householdUnavailable ? (
+        <div className="gis-focus-banner" role="status" aria-label="Map focus">
+          <span>Showing only: <strong>{focusItem ? focusName : "record not found"}</strong></span>
+          <button type="button" onClick={() => setFocus(null)}>Show all</button>
+        </div>
+      ) : null}
+
       <div className="gis-layout">
         <div className="gis-map">
+          {bandedFeature ? <HouseholdBandsDefs shares={householdShares} feature={bandedFeature} /> : null}
           <MapContainer
             center={maubanCenter}
             zoom={14}
@@ -864,8 +980,11 @@ function SanitaryGISMap() {
           >
             <TileLayer attribution={tileLayer.attribution} url={tileLayer.url} />
 
+            <RemovedMapGuard />
+
             <FitMapToItems
-              items={filteredItems}
+              items={markerItems}
+              focusId={focus?.id ?? null}
               selectedItemId={selectedItemId}
               barangayFilter={barangayFilter}
               resetKey={resetKey}
@@ -877,23 +996,32 @@ function SanitaryGISMap() {
 
             {/* GeoJSON Boundary Layer across all modes */}
             <GeoJSON
-              key={`geojson-${mapMode}-${barangayFilter}-${statusFilter}${isEstablishmentMode ? "" : `-${JSON.stringify(barangayAggregates)}`}`}
+              key={`geojson-${mapMode}-${barangayFilter}-${statusFilter}${isEstablishmentMode ? "" : `-${JSON.stringify(barangayAggregates)}`}${bandsKey ? `-bands-${bandsKey}` : ""}`}
               data={maubanBarangaysGeoJSON}
               style={geoJsonStyle}
               onEachFeature={onEachFeature}
             />
 
             {/* Color-Coded Map Markers across all modes */}
-            {filteredItems.map((item) => {
+            {markerItems.map((item) => {
               const isSelected = selectedItem?.id === item.id;
               const pinColor = getPinColor(item, mapMode);
-              const pinIcon = createCustomPin(pinColor, isSelected);
+              // Named by what it is and its status; a report never carries the reporter's name or phone number.
+              const markerName = isHouseholdMode
+                ? `${item.household_head} — ${formatHouseholdStatus(item.status)}`
+                : isCommunityMode
+                ? `${item.complaint_id || item.category || "Report"} — ${formatReportStatus(item.status)}`
+                : `${item.business_name} — ${formatEstablishmentStatus(item.compliance_status)}`;
+              const pinIcon = isHouseholdMode
+                ? createHouseIcon(pinColor, markerName, isSelected)
+                : createSiteIcon(isCommunityMode ? "megaphone" : "building", pinColor, markerName, isSelected);
               const catMeta = isCommunityMode ? getCategoryMeta(item.category) : null;
 
               return (
                 <Marker
                   key={`${mapMode}-marker-${item.id}`}
-                  title={`${item.business_name || item.household_head || item.complaint_id}: ${isHouseholdMode ? formatHouseholdStatus(item.status) : isCommunityMode ? formatReportStatus(item.status) : formatEstablishmentStatus(item.compliance_status)}`}
+                  ref={focus && focusItem?.id === item.id ? focusMarkerRef : undefined}
+                  title={markerName}
                   position={item.position}
                   icon={pinIcon}
                   eventHandlers={{
@@ -901,6 +1029,7 @@ function SanitaryGISMap() {
                   }}
                 >
                   <Popup eventHandlers={isEstablishmentMode ? KEEP_MAP_STILL_ON_UPDATE : undefined}>
+                   <div className="gis-popup-open-area" onClick={() => openRecord(item)}>
                     {isCommunityMode ? (
                       <div className="gis-popup-card">
                         <div className="gis-popup-header">
@@ -1013,13 +1142,35 @@ function SanitaryGISMap() {
                         </div>
                       </div>
                     )}
+                    <button
+                      type="button"
+                      className="gis-popup-open"
+                      onClick={(event) => { event.stopPropagation(); openRecord(item); }}
+                    >
+                      {openLabel}
+                    </button>
+                   </div>
                   </Popup>
                 </Marker>
               );
             })}
           </MapContainer>
 
-          {!filteredItems.length && !householdUnavailable ? (
+          {focus && !focusLoading && !householdUnavailable && !focusedMarkerShown ? (
+            <div className="gis-map-empty-overlay gis-focus-message">
+              <FiMapPin style={{ marginRight: "6px" }} />
+              {focusItem ? (
+                <>
+                  <span>No location recorded for {focusName}</span>
+                  <button type="button" className="gis-popup-open" onClick={() => openRecord(focusItem)}>{openLabel}</button>
+                </>
+              ) : (
+                <span>That record could not be found.</span>
+              )}
+            </div>
+          ) : null}
+
+          {!focus && !filteredItems.length && !householdUnavailable ? (
             <div className="gis-map-empty-overlay" role="status">
               <FiMapPin style={{ marginRight: "6px" }} />
               {sortedItems.length
@@ -1051,6 +1202,14 @@ function SanitaryGISMap() {
               ? "Community Reports"
               : "Establishment Records"}
           </h3>
+
+          {selectedBarangayName && !householdUnavailable ? (
+            <HouseholdBarangaySummary
+              name={selectedBarangayName}
+              shares={householdShares}
+              onClear={() => { setBarangayFilter("All Barangays"); setSelectedItemId(null); }}
+            />
+          ) : null}
 
           {selectionDropped ? (
             <p className="gis-empty" role="status" aria-label="Selected establishment">
@@ -1111,6 +1270,67 @@ function SanitaryGISMap() {
   );
 }
 
+/** The gradient itself. Its own zero-size SVG, so it does not depend on Leaflet's renderer. */
+function HouseholdBandsDefs({ shares, feature }) {
+  const { x2, y2 } = gradientVector(feature);
+  return (
+    <svg width="0" height="0" aria-hidden="true" focusable="false" style={{ position: "absolute" }}>
+      <defs>
+        <linearGradient id={HOUSEHOLD_BANDS_ID} x1="0" y1="0" x2={x2} y2={y2}>
+          {bandStops(shares).map((stop, index) => (
+            <stop key={index} offset={stop.offset} stopColor={stop.color} />
+          ))}
+        </linearGradient>
+      </defs>
+    </svg>
+  );
+}
+
+function HouseholdBarangaySummary({ name, shares, onClear }) {
+  const { total, counts } = shares;
+  const percent = (count) => Math.round((100 * count) / total);
+  const largest = largestStatuses(counts);
+  const rows = ["violation", "for_completion", "good_standing", ...(counts.unknown ? ["unknown"] : [])];
+  return (
+    <section className="gis-barangay-summary" aria-label="Household status of the selected barangay">
+      <div className="gis-barangay-summary-head">
+        <h4>Brgy. {name}</h4>
+        <button type="button" onClick={onClear}>Clear selection</button>
+      </div>
+      {total === 0 ? (
+        <p>No surveyed households</p>
+      ) : (
+        <>
+          <div className="gis-band-bar" aria-hidden="true">
+            {["violation", "for_completion", "good_standing"].map((status) => {
+              const count = status === "good_standing" ? counts.good_standing + counts.unknown : counts[status];
+              return count ? <i key={status} style={{ width: `${(100 * count) / total}%`, background: HOUSEHOLD_BAND_COLORS[status] }} /> : null;
+            })}
+          </div>
+          <ul>
+            {rows.map((status) => (
+              <li key={status} className={largest.includes(status) ? "largest" : ""}>
+                <i style={{ background: status === "unknown" ? HOUSEHOLD_BAND_COLORS.good_standing : HOUSEHOLD_BAND_COLORS[status] }} />
+                <span>{bandStatusLabels[status]}</span>
+                <strong>{counts[status]} ({percent(counts[status])}%)</strong>
+              </li>
+            ))}
+          </ul>
+          <p>Total: {total} {total === 1 ? "household" : "households"}</p>
+          <p className="gis-band-largest">
+            {largest.length === 1
+              ? `${bandStatusLabels[largest[0]]} is the largest: ${counts[largest[0]]} of ${total} (${percent(counts[largest[0]])}%)`
+              : `${joinNames(largest.map((status) => bandStatusLabels[status]))} are tied as the largest: ${counts[largest[0]]} of ${total} (${percent(counts[largest[0]])}%) each`}
+          </p>
+          {counts.unknown ? (
+            <p className="gis-band-note">Households with an unknown status are shown with the green band, as on the mobile app.</p>
+          ) : null}
+        </>
+      )}
+    </section>
+  );
+}
+
 function MapSummaryCard({ label, value, color }) {
   return (
     <div className="gis-map-summary-card">
@@ -1120,13 +1340,23 @@ function MapSummaryCard({ label, value, color }) {
   );
 }
 
-function FitMapToItems({ items, selectedItemId, barangayFilter, resetKey, preferItemBounds, ready, fitOnIntentOnly = false, intentKey = "" }) {
+/** Leaflet's zoom timer must not run on a map that has been removed (see utils/leafletSafety.js). It
+ * comes before the components that move the map, so it is in place before the first animation. */
+function RemovedMapGuard() {
+  const map = useMap();
+  useEffect(() => guardRemovedMapZoomEnd(map), [map]);
+  return null;
+}
+
+function FitMapToItems({ items, focusId = null, selectedItemId, barangayFilter, resetKey, preferItemBounds, ready, fitOnIntentOnly = false, intentKey = "" }) {
   const map = useMap();
   const fittedHouseholdView = useRef(null);
   // Establishment mode: the view only moves for a user intent (selection,
   // barangay, status, mode, reset) or the first fit with records, never for a
   // data refresh, including changed coordinates (markers move, the map does not).
   const fittedIntent = useRef(null);
+  // Leaving focus mode ("Show all") shows every marker again without moving the map.
+  const lastFocusId = useRef(focusId);
 
   useEffect(() => {
     if (!ready) return undefined;
@@ -1139,6 +1369,12 @@ function FitMapToItems({ items, selectedItemId, barangayFilter, resetKey, prefer
       fittedIntent.current = null;
     }
     const viewKey = JSON.stringify([items.map(({ id, position }) => [id, position]), selectedItemId, barangayFilter, resetKey]);
+    const leavingFocus = lastFocusId.current != null && focusId == null;
+    lastFocusId.current = focusId;
+    if (leavingFocus) {
+      fittedHouseholdView.current = preferItemBounds ? viewKey : null;
+      return undefined;
+    }
     if (preferItemBounds && fittedHouseholdView.current === viewKey) return undefined;
     const fitView = () => {
       fittedHouseholdView.current = preferItemBounds ? viewKey : null;
@@ -1193,7 +1429,7 @@ function FitMapToItems({ items, selectedItemId, barangayFilter, resetKey, prefer
     }
     fitView();
     return undefined;
-  }, [items, map, selectedItemId, barangayFilter, resetKey, preferItemBounds, ready, fitOnIntentOnly, intentKey]);
+  }, [items, map, focusId, selectedItemId, barangayFilter, resetKey, preferItemBounds, ready, fitOnIntentOnly, intentKey]);
 
   return null;
 }

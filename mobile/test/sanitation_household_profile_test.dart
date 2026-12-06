@@ -189,7 +189,7 @@ void main() {
       final map = find.descendant(of: profile(), matching: find.byType(FlutterMap));
       expect(map, findsOneWidget);
       expect(find.byType(SanitationOsmMapFrame), findsOneWidget);
-      expect(find.descendant(of: map, matching: find.byType(MapPin)), findsOneWidget);
+      expect(find.descendant(of: map, matching: find.byType(HouseMarker)), findsOneWidget);
       expect(find.textContaining('OpenStreetMap contributors'), findsOneWidget);
       expect(find.text('No location recorded'), findsNothing);
     });

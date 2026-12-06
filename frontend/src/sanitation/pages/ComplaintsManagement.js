@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { requestedRecordId } from "../utils/requestedRecord";
 import { useNavigate } from "react-router-dom";
 import {
   FiAlertTriangle,
@@ -322,6 +323,20 @@ function ComplaintsManagement() {
       }
     }
   }, [selectedReport, visibleRows]);
+
+  // The GIS map's card links here with ?report=<id>: show that report's details once. This comes
+  // after the effect above, so the first report is not chosen over it.
+  const requestedReportId = requestedRecordId("report");
+  const openedRequestedReport = useRef(null);
+  useEffect(() => {
+    if (!requestedReportId || openedRequestedReport.current === requestedReportId) return;
+    const requested = rows.find((item) => String(item.id) === requestedReportId);
+    if (requested) {
+      openedRequestedReport.current = requestedReportId;
+      setSelectedReport(requested);
+      document.querySelector(".community-detail-panel")?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+    }
+  }, [rows, requestedReportId]);
 
   async function updateReportStatus(report, status, actionTaken = "") {
     setSaving(true);
