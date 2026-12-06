@@ -3001,6 +3001,7 @@ class _SanitationMobileShellState extends State<SanitationMobileShell> {
         onOpenInspection: _openInspection,
         onOpenFrontPhoto: _openEstablishmentPhoto,
         onOpenLocation: _openEstablishmentLocation,
+        onOpenEstablishment: _openEstablishmentProfile,
         onOpenMenu: () => _scaffoldKey.currentState?.openDrawer(),
         onRefresh: _refreshBootstrap,
         refreshing: _refreshing,
@@ -3015,6 +3016,7 @@ class _SanitationMobileShellState extends State<SanitationMobileShell> {
         onRefresh: _refreshBootstrap,
         refreshing: _refreshing,
         onOpenHousehold: _openHouseholdProfile,
+        onOpenEstablishment: _openEstablishmentProfile,
         onSessionError: _expireSession,
       ),
       SanitationHouseholdsPage(
@@ -3281,6 +3283,26 @@ class _SanitationMobileShellState extends State<SanitationMobileShell> {
       builder: (_) => SavedSanitationLocationPage(api: widget.api,
         recordId: establishment.id, household: false, barangays: _bootstrap.barangays)));
     if (mounted && saved == true) await _refreshBootstrap(silent: true);
+  }
+
+  /// The read-only profile; its actions are the Records card's own. The Back button returns to the
+  /// tab and filters the user came from.
+  Future<void> _openEstablishmentProfile(SanitationEstablishment establishment) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => EstablishmentProfilePage(
+          api: widget.api,
+          establishment: establishment,
+          latest: (current) =>
+              _bootstrap.establishments.where((item) => item.id == current.id).firstOrNull ?? current,
+          onInspect: (current) => _openInspection(current),
+          onFrontPhoto: _openEstablishmentPhoto,
+          onLocation: _openEstablishmentLocation,
+          onSessionExpired: widget.onSessionExpired,
+          onLogout: widget.onLogout,
+        ),
+      ),
+    );
   }
 
   Future<void> _openEstablishmentPhoto(SanitationEstablishment establishment) async {
@@ -3718,6 +3740,7 @@ class SanitationEstablishmentsPage extends StatefulWidget {
     required this.onOpenInspection,
     this.onOpenFrontPhoto,
     this.onOpenLocation,
+    this.onOpenEstablishment,
     this.onOpenMenu,
     required this.onRefresh,
     required this.refreshing,
@@ -3729,6 +3752,8 @@ class SanitationEstablishmentsPage extends StatefulWidget {
   final ValueChanged<SanitationEstablishment> onOpenInspection;
   final ValueChanged<SanitationEstablishment>? onOpenFrontPhoto;
   final ValueChanged<SanitationEstablishment>? onOpenLocation;
+  /// Opens an establishment's read-only profile.
+  final ValueChanged<SanitationEstablishment>? onOpenEstablishment;
   final VoidCallback? onOpenMenu;
   final Future<void> Function() onRefresh;
   final bool refreshing;
@@ -3905,6 +3930,8 @@ class _SanitationEstablishmentsPageState
                 (item) => SanitationEstablishmentCard(
                   establishment: item,
                   onInspection: () => widget.onOpenInspection(item),
+                  onOpen: widget.onOpenEstablishment != null && item.id > 0
+                      ? () => widget.onOpenEstablishment!(item) : null,
                   onLocation: widget.onOpenLocation != null && item.id > 0
                       ? () => widget.onOpenLocation!(item) : null,
                   // Photos attach only to saved records with a server id.
@@ -3946,6 +3973,7 @@ class SanitationMapPage extends StatefulWidget {
     required this.onRefresh,
     required this.refreshing,
     this.onOpenHousehold,
+    this.onOpenEstablishment,
     this.onSessionError,
     this.api,
   });
@@ -3958,6 +3986,9 @@ class SanitationMapPage extends StatefulWidget {
   final bool refreshing;
   /// Opens a household's read-only profile; completes when the user is back on the map.
   final Future<void> Function(HouseholdSanitationItem)? onOpenHousehold;
+
+  /// Opens an establishment's read-only profile; completes when the user is back on the map.
+  final Future<void> Function(SanitationEstablishment)? onOpenEstablishment;
 
   /// A rejected sign-in met by the map's household card.
   final ValueChanged<ApiException>? onSessionError;
@@ -3986,6 +4017,8 @@ class _SanitationMapPageState extends State<SanitationMapPage> {
   String? _selectedBarangay;
   // The household whose card is open, and a counter that re-reads it after its profile.
   String? _selectedHousehold;
+  // The establishment whose card is open (the Establishments tab).
+  int? _selectedEstablishment;
   int _cardGeneration = 0;
 
   // Create a hitNotifier for flutter_map 8.0 Polygon layer
@@ -3995,7 +4028,19 @@ class _SanitationMapPageState extends State<SanitationMapPage> {
       '${item.surveyValues?['id'] ?? item.householdCode}';
 
   void _closeHouseholdCard() {
-    if (mounted && _selectedHousehold != null) setState(() => _selectedHousehold = null);
+    if (mounted && (_selectedHousehold != null || _selectedEstablishment != null)) {
+      setState(() {
+        _selectedHousehold = null;
+        _selectedEstablishment = null;
+      });
+    }
+  }
+
+  Future<void> _openEstablishment(SanitationEstablishment item) async {
+    final open = widget.onOpenEstablishment;
+    if (open == null) return;
+    await open(item);
+    if (mounted) setState(() => _cardGeneration++);
   }
 
   /// A changed barangay filter also closes the card.
@@ -4004,6 +4049,7 @@ class _SanitationMapPageState extends State<SanitationMapPage> {
     setState(() {
       _selectedBarangay = name;
       _selectedHousehold = null;
+      _selectedEstablishment = null;
     });
   }
 
@@ -4136,6 +4182,9 @@ class _SanitationMapPageState extends State<SanitationMapPage> {
     final selectedHousehold = _showHouseholds
         ? householdPins.where((item) => _householdKey(item) == _selectedHousehold).firstOrNull
         : null;
+    final selectedEstablishment = !_showHouseholds
+        ? establishmentPins.where((item) => item.id == _selectedEstablishment).firstOrNull
+        : null;
 
     final aggregates = _calculateAggregates();
     
@@ -4227,6 +4276,7 @@ class _SanitationMapPageState extends State<SanitationMapPage> {
                 _mode = value.single;
                 _selectedBarangay = null;
                 _selectedHousehold = null;
+                _selectedEstablishment = null;
               }),
             );
             if (!stackOptions) return selector;
@@ -4324,7 +4374,11 @@ class _SanitationMapPageState extends State<SanitationMapPage> {
                             ),
                           )
                           .toList()
-                      : establishmentPins
+                      // A building stands on its location; the chosen one is drawn last, on top.
+                      : [
+                          ...establishmentPins.where((item) => item.id != _selectedEstablishment),
+                          ...establishmentPins.where((item) => item.id == _selectedEstablishment),
+                        ]
                           .map(
                             (item) => Marker(
                               point: LatLng(
@@ -4340,14 +4394,21 @@ class _SanitationMapPageState extends State<SanitationMapPage> {
                                 // The accessible name is the Semantics label below, not the tooltip text as well.
                                 excludeFromSemantics: true,
                                 child: Semantics(
-                                  // Its own node: pins that are not buttons would otherwise merge into one label.
+                                  // Its own node, and a button: a tap opens the establishment's card.
                                   container: true,
+                                  button: true,
                                   label: '${item.businessName} — ${sanitationEstablishmentMapStatus(item.complianceStatus).label}',
-                                  child: Align(
-                                    alignment: Alignment.bottomCenter,
-                                    child: BuildingMarker(
-                                      key: ValueKey('establishment-map-pin-${item.id}'),
-                                      color: sanitationEstablishmentMapStatus(item.complianceStatus).color,
+                                  child: GestureDetector(
+                                    key: ValueKey('establishment-map-tap-${item.id}'),
+                                    behavior: HitTestBehavior.opaque,
+                                    onTap: () => setState(() => _selectedEstablishment = item.id),
+                                    child: Align(
+                                      alignment: Alignment.bottomCenter,
+                                      child: BuildingMarker(
+                                        key: ValueKey('establishment-map-pin-${item.id}'),
+                                        color: sanitationEstablishmentMapStatus(item.complianceStatus).color,
+                                        selected: item.id == _selectedEstablishment,
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -4358,6 +4419,20 @@ class _SanitationMapPageState extends State<SanitationMapPage> {
                 ),
               ],
             )),
+          if (selectedEstablishment != null)
+            Positioned(
+              left: 8,
+              right: 8,
+              bottom: 8,
+              child: EstablishmentMapCard(
+                key: ValueKey('establishment-card-sheet-${selectedEstablishment.id}-$_cardGeneration'),
+                api: widget.api ?? const TourismApi(),
+                establishment: selectedEstablishment,
+                onOpen: () => _openEstablishment(selectedEstablishment),
+                onClose: _closeHouseholdCard,
+                onSessionError: widget.onSessionError,
+              ),
+            ),
           if (selectedHousehold != null)
             Positioned(
               left: 8,
@@ -5536,10 +5611,13 @@ class SanitationEstablishmentCard extends StatelessWidget {
     required this.onInspection,
     this.onFrontPhoto,
     this.onLocation,
+    this.onOpen,
   });
 
   final SanitationEstablishment establishment;
   final VoidCallback onInspection;
+  /// Opens the establishment's profile (a tap on the card, outside its buttons); null: the card is not tappable.
+  final VoidCallback? onOpen;
   /// Opens the establishment's private front photo; null hides the action.
   final VoidCallback? onFrontPhoto;
   final VoidCallback? onLocation;
@@ -5565,7 +5643,11 @@ class SanitationEstablishmentCard extends StatelessWidget {
         ),
       ),
       margin: const EdgeInsets.only(bottom: 10),
-      child: Padding(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        key: ValueKey('establishment-card-open-${establishment.id}'),
+        onTap: onOpen,
+        child: Padding(
         padding: const EdgeInsets.all(12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -5778,6 +5860,7 @@ class SanitationEstablishmentCard extends StatelessWidget {
             ],
           ],
         ),
+      ),
       ),
     );
   }
