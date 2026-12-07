@@ -6,13 +6,18 @@ import {
   FiAlertCircle,
   FiAlertOctagon,
   FiAlertTriangle,
+  FiCheck,
   FiCheckCircle,
   FiClock,
   FiSearch,
 } from "react-icons/fi";
 import { useSanitationData } from "../context/SanitationDataContext";
 import { useAuth } from "../../auth/AuthContext";
-import { issueSanitationEnforcementStage } from "../services/sanitationApi";
+import {
+  issueSanitationEnforcementStage,
+  markSanitationEnforcementComplied,
+} from "../services/sanitationApi";
+import MarkCompliedDialog, { REINSPECTION_NEEDED } from "../components/MarkCompliedDialog";
 
 const enforcementStages = {
   "": { label: "Not recorded", color: "neutral", next: "warning" },
@@ -22,6 +27,9 @@ const enforcementStages = {
   nov_3: { label: "Notice of Violation 3", color: "orange", next: "suspension" },
   suspension: { label: "Suspension", color: "red" },
 };
+
+// Open cases that "Mark as complied" can close. Suspension is final.
+const CLOSABLE_STAGES = ["warning", "nov_1", "nov_2", "nov_3"];
 
 function enforcementConfig(row) {
   return enforcementStages[row.enforcement_stage ?? ""] || { label: "Unknown stage", color: "neutral" };
@@ -77,6 +85,50 @@ function PermitMonitoring() {
   const [issuing, setIssuing] = useState(false);
   const [refreshRequired, setRefreshRequired] = useState(false);
   const [feedback, setFeedback] = useState(null);
+  // The row as it was when the dialog opened: its stage is the one staff decided on.
+  const [complying, setComplying] = useState(null);
+
+  function openComplied(row) {
+    if (issuingRef.current || refreshRequired || !canIssue) return;
+    setFeedback(null);
+    setComplying({ row, error: "", conflict: false });
+  }
+
+  async function markComplied(note) {
+    if (issuingRef.current || !complying) return;
+    const { row } = complying;
+    issuingRef.current = true;
+    setIssuing(true);
+    setComplying({ row, error: "", conflict: false });
+    let requestError;
+    try {
+      await markSanitationEnforcementComplied(row.id, row.enforcement_stage, note);
+    } catch (error) {
+      requestError = error;
+    }
+    if (requestError) {
+      const details = requestError.details || {};
+      setComplying({
+        row,
+        error: details.detail || details.note?.[0] || requestError.message || "Unable to mark as complied.",
+        conflict: requestError.status === 409,
+      });
+    } else {
+      setComplying(null);
+    }
+    try {
+      await refreshMonitoring();
+      if (!requestError) {
+        setFeedback({ message: `${row.business_name} marked as complied. Enforcement stage: Not recorded.` });
+      }
+    } catch {
+      setRefreshRequired(true);
+      setFeedback({ error: true, message: "Records could not be refreshed. Refresh before making another enforcement decision." });
+    } finally {
+      issuingRef.current = false;
+      setIssuing(false);
+    }
+  }
 
   async function refreshMonitoring() {
     // Both must succeed before a new decision can use the displayed values.
@@ -435,11 +487,25 @@ function PermitMonitoring() {
                       {canIssue && enforcementConfig(row).next ? (
                         <div className="enforcement-action">
                           <small>Next: {enforcementStages[enforcementConfig(row).next].label}</small>
-                          <button type="button" disabled={issuing || refreshRequired}
-                            aria-label={`Issue ${enforcementStages[enforcementConfig(row).next].label} for ${row.business_name}`}
-                            onClick={(event) => { event.stopPropagation(); issueStage(row); }}>
-                            Issue {enforcementStages[enforcementConfig(row).next].label}
-                          </button>
+                          <div className="enforcement-buttons">
+                            <button type="button" disabled={issuing || refreshRequired}
+                              aria-label={`Issue ${enforcementStages[enforcementConfig(row).next].label} for ${row.business_name}`}
+                              onClick={(event) => { event.stopPropagation(); issueStage(row); }}>
+                              Issue {enforcementStages[enforcementConfig(row).next].label}
+                            </button>
+                            {CLOSABLE_STAGES.includes(row.enforcement_stage) ? (
+                              <button type="button" disabled={issuing || refreshRequired}
+                                className={`enforcement-complied${row.compliance_status === "good_standing" ? "" : " is-muted"}`}
+                                aria-label={`Mark as complied for ${row.business_name}`}
+                                aria-describedby={row.compliance_status === "good_standing" ? undefined : `complied-reason-${row.id}`}
+                                onClick={(event) => { event.stopPropagation(); openComplied(row); }}>
+                                <FiCheck aria-hidden="true" /> Mark as complied
+                              </button>
+                            ) : null}
+                          </div>
+                          {CLOSABLE_STAGES.includes(row.enforcement_stage) && row.compliance_status !== "good_standing" ? (
+                            <small id={`complied-reason-${row.id}`}>{REINSPECTION_NEEDED}</small>
+                          ) : null}
                         </div>
                       ) : null}
                     </td>
@@ -456,6 +522,20 @@ function PermitMonitoring() {
           </table>
         </div>
       </section>
+
+      {complying ? (
+        <MarkCompliedDialog
+          name={complying.row.business_name}
+          stageLabel={enforcementConfig(complying.row).label}
+          complianceText={complianceLabel(complying.row.compliance_status, complying.row.compliance_status_label)}
+          eligible={complying.row.compliance_status === "good_standing"}
+          busy={issuing}
+          error={complying.error}
+          conflict={complying.conflict}
+          onCancel={() => setComplying(null)}
+          onConfirm={markComplied}
+        />
+      ) : null}
     </div>
   );
 }

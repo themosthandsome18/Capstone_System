@@ -4370,6 +4370,18 @@
 .enforcement-action { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 8px; }
 .enforcement-action button { max-width: 100%; padding: 6px 10px; white-space: normal; cursor: pointer; }
 .enforcement-action button:disabled { cursor: wait; opacity: 0.6; }
+.enforcement-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.enforcement-action button.enforcement-complied { display: inline-flex; align-items: center; gap: 5px; border: 1px solid #0f6b42; border-radius: 6px; background: #ffffff; color: #0f6b42; font-weight: 700; }
+.enforcement-action button.enforcement-complied.is-muted { border-color: #cbd5e1; color: #64748b; background: #f8fafc; }
+.enforcement-complied-dialog { max-width: 520px; }
+.enforcement-complied-dialog h3 { color: #111827; font-size: 20px; font-weight: 800; margin: 0 0 10px; }
+.enforcement-complied-dialog p { color: #374151; line-height: 1.5; }
+.enforcement-complied-dialog .establishment-detail-actions { margin-top: 14px; }
+.enforcement-complied-note { display: flex; flex-direction: column; gap: 6px; margin: 12px 0; font-weight: 700; }
+.enforcement-complied-note textarea { width: 100%; box-sizing: border-box; border: 1px solid #cbd5e1; border-radius: 8px; padding: 10px; font: inherit; font-weight: 400; resize: vertical; }
+.enforcement-complied-note small { color: #64748b; font-weight: 400; }
+.enforcement-complied-confirm { border: 1px solid #0f6b42; border-radius: 8px; background: #0f6b42; color: #ffffff; font-weight: 700; padding: 10px 16px; cursor: pointer; }
+.enforcement-complied-confirm:disabled { cursor: not-allowed; opacity: 0.5; }
 
 /* 🔴 CRITICAL / MALALA: Suspended */
 .permit-alert-card.permit-alert--critical {

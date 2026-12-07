@@ -701,6 +701,29 @@ class SanitaryBusinessTypeSerializer(serializers.ModelSerializer):
         ]
 
 
+ENFORCEMENT_COMPLIANCE_NOTE_MAX = 150
+
+
+class SanitaryEnforcementComplianceSerializer(serializers.Serializer):
+    expected_previous_stage = serializers.ChoiceField(
+        choices=["", "warning", "nov_1", "nov_2", "nov_3", "suspension"],
+        allow_blank=True,
+    )
+    note = serializers.CharField(max_length=ENFORCEMENT_COMPLIANCE_NOTE_MAX)
+
+    def to_internal_value(self, data):
+        if isinstance(data, dict):
+            unexpected = set(data) - set(self.fields)
+            if unexpected:
+                raise serializers.ValidationError({
+                    key: "This field is not accepted." for key in unexpected
+                })
+        return super().to_internal_value(data)
+
+    def validate_note(self, value):
+        return " ".join(value.split())
+
+
 class SanitaryEnforcementIssuanceSerializer(serializers.Serializer):
     stage = serializers.ChoiceField(choices=[
         "warning", "nov_1", "nov_2", "nov_3", "suspension",
