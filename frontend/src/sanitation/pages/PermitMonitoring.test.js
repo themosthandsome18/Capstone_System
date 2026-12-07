@@ -87,7 +87,9 @@ test.each(stageCases.slice(0, 5))("%s offers only its exact next stage with conf
   mockCtx.establishments = [record(stage)];
   render(<PermitMonitoring />);
   expect(within(tableRow()).getByText(`Next: ${nextLabel}`)).toBeInTheDocument();
-  expect(within(tableRow()).getAllByRole("button")).toHaveLength(1);
+  // Warning to NOV 3 also carry "Mark as complied" (PermitMonitoring.complied.test.js).
+  expect(within(tableRow()).getAllByRole("button", { name: /^Issue / })).toHaveLength(1);
+  expect(within(tableRow()).getAllByRole("button")).toHaveLength(stage ? 2 : 1);
   fireEvent.click(action(nextLabel));
   expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining(`Current enforcement stage: ${label}\nIssue: ${nextLabel}?`));
   expect(window.confirm.mock.calls[0][0].includes("This also suspends the permit")).toBe(next === "suspension");

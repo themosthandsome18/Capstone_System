@@ -121,6 +121,16 @@ export function issueSanitationEnforcementStage(id, stage, expectedPreviousStage
 }
 
 
+// Closes an open case after the owner complies; the stage returns to Not recorded.
+export function markSanitationEnforcementComplied(id, expectedPreviousStage, note) {
+  return save(
+    sanitationPath(`/establishments/${encodeURIComponent(id)}/enforcement-stage/complied/`),
+    "POST",
+    { expected_previous_stage: expectedPreviousStage, note }
+  );
+}
+
+
 export function deleteSanitationEstablishment(id) {
   return remove(sanitationPath(`/establishments/${encodeURIComponent(id)}/`));
 }

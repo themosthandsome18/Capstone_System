@@ -322,6 +322,16 @@ def _enforcement_stage(establishment, stage=""):
     )
 
 
+def _enforcement_complied(establishment, stage=""):
+    return dict(
+        title="Enforcement case closed",
+        message=(f"{establishment.business_name} was marked as complied. "
+                 f"The {ENFORCEMENT_LABELS.get(stage, stage)} stage was closed."),
+        related_model="SanitaryEnforcementStage", related_object_id=establishment.pk,
+        action_url=_establishment_url(establishment.pk),
+    )
+
+
 def _staff(title, text):
     def build(user, **_details):
         return dict(title=title, message=text(user), related_model="StaffAccount", related_object_id=user.pk,
@@ -411,6 +421,7 @@ EVENT_POLICY = {
     # its inspector changes.
     "inspection_assigned": (assigned_inspector_recipients, _inspection_assigned),
     "enforcement_stage_changed": (MANAGEMENT, _enforcement_stage),
+    "enforcement_stage_complied": (MANAGEMENT, _enforcement_complied),
     "staff_account_created": (ACCOUNT_ADMINS, _staff(
         "Staff account created", lambda user: f"{_account_label(user)} was created as {_account_type_name(user)}.")),
     "staff_account_type_changed": (ACCOUNT_ADMINS, _staff(

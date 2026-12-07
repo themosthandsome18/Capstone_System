@@ -884,3 +884,14 @@ Evidence: Windows Temp capstone-mobile-m1-batch4-c1s6gdw6; Batch 5 review/build/
 - Owner-approved consultation deferrals are recorded in the preceding M1 section. No permanent per-IP policy, extra hardening, mandatory-base R1 or non-critical baseline work was added. Production activation, installed-APK replacement, push and deployment remain separately gated. All 31 owner hashes remain preserved.
 
 Browser screenshots/receipt and isolated build evidence: Windows Temp capstone-batch5-z9057_fg. Existing successful full suites were not repeated. No production/.env access or production migration occurred.
+
+
+## Mark as complied: closing an enforcement case (2026-12-07; no migration)
+
+`POST /api/sanitation/establishments/<id>/enforcement-stage/complied/` with `{expected_previous_stage, note}` (admin and
+sanitation; `services/enforcement.mark_enforcement_complied`). Only Warning to NOV 3, and only when the establishment's
+`compliance_status` is `good_standing`; Suspension is final. The note is required, at most 150 characters (it is stored in
+the 255-character ActivityLog label). Archived 409, stale stage 409. The stage returns to blank (next issuance is Warning)
+and the permit status is never changed. One ActivityLog row (`new_stage` "complied") and a staff notice; the establishment
+is not told. Web: Permit Monitoring button and dialog. Tests: `api.test_sanitation_enforcement_complied`,
+`PermitMonitoring.complied.test.js`.

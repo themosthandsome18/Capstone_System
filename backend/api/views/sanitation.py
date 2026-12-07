@@ -46,6 +46,7 @@ from api.serializers import (
     SanitaryBusinessTypeSerializer,
     SanitaryComplaintSerializer,
     SanitaryEstablishmentSerializer,
+    SanitaryEnforcementComplianceSerializer,
     SanitaryEnforcementIssuanceSerializer,
     SanitaryInspectionCreateSerializer,
     SanitaryInspectionSerializer,
@@ -82,7 +83,7 @@ from api.services.establishment_retention import (
 from api.services.establishment_archive import (
     archived_response_body, can_archive, clean_reason, ensure_not_archived, set_archived,
 )
-from api.services.enforcement import issue_enforcement_stage
+from api.services.enforcement import issue_enforcement_stage, mark_enforcement_complied
 from api.services.household import build_household_dashboard_payload
 from api.services.tracking_codes import (
     ENCRYPTION_NOT_CONFIGURED_MESSAGE,
@@ -283,6 +284,25 @@ def sanitation_establishment_enforcement_stage(request, establishment_id):
         "changed": event is not None,
         "event_id": event.pk if event else None,
         "issued_at": event.created_at.isoformat() if event else None,
+    })
+
+
+@api_view(["POST"])
+@module_required("sanitation")
+def sanitation_establishment_enforcement_complied(request, establishment_id):
+    """Body {"expected_previous_stage": "...", "note": "..."}."""
+    serializer = SanitaryEnforcementComplianceSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    establishment, event = mark_enforcement_complied(
+        establishment_id, request.user, **serializer.validated_data,
+    )
+    return Response({
+        "id": establishment.pk,
+        "enforcement_stage": establishment.enforcement_stage,
+        "enforcement_stage_label": establishment.get_enforcement_stage_display(),
+        "changed": True,
+        "event_id": event.pk,
+        "complied_at": event.created_at.isoformat(),
     })
 
 
