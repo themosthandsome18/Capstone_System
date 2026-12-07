@@ -20,6 +20,7 @@ import { API_BASE_URL } from "../../shared/apiClient";
 import { fetchSanitationInspectors } from "../services/sanitationApi";
 // Reporter-typed text goes into the print window's HTML, so it is escaped.
 import { escapeSlipText } from "../utils/escapeSlipText";
+import EvidencePhoto from "../components/EvidencePhoto";
 
 export const REPORT_LIMIT_MAX = 5;
 
@@ -1122,9 +1123,9 @@ function ReportDetail({ report, saving, onDelete, onStatus, onSchedule, onLocati
               if (!fullUrl) return null;
 
               return (
-                <div key={index} className="community-photo-image">
-                  <img
-                    src={fullUrl}
+                <div key={`${report.id}-${index}`} className="community-photo-image">
+                  <EvidencePhoto
+                    url={fullUrl}
                     alt={`Concern Evidence ${index + 1}`}
                     style={{
                       width: "100%",
@@ -1133,9 +1134,6 @@ function ReportDetail({ report, saving, onDelete, onStatus, onSchedule, onLocati
                       borderRadius: "8px",
                       border: "1px solid #e2e8f0",
                       backgroundColor: "#f8fafc",
-                    }}
-                    onError={(e) => {
-                      e.currentTarget.style.display = "none";
                     }}
                   />
                 </div>

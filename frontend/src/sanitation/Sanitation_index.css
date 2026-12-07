@@ -11104,6 +11104,16 @@
   gap: 10px;
 }
 
+.community-photo-button { display: block; width: 100%; padding: 0; border: 0; border-radius: 8px; background: transparent; cursor: pointer; }
+.community-photo-button img { display: block; transition: filter 0.15s, box-shadow 0.15s; }
+.community-photo-button:hover img { filter: brightness(0.92); box-shadow: 0 0 0 2px #0f6b42; }
+.community-photo-button:focus-visible { outline: 3px solid #2563eb; outline-offset: 2px; }
+.photo-preview-backdrop { position: fixed; inset: 0; z-index: 2000; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.88); }
+.photo-preview-image { max-width: 90vw; max-height: 90vh; object-fit: contain; }
+.photo-preview-close { position: absolute; top: 12px; right: 12px; display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border: 1px solid #ffffff; border-radius: 50%; background: rgba(0, 0, 0, 0.6); color: #ffffff; font-size: 20px; cursor: pointer; }
+.photo-preview-link { position: absolute; right: 16px; bottom: 10px; padding: 4px 10px; border-radius: 6px; background: rgba(0, 0, 0, 0.6); color: #ffffff; font-size: 13px; text-decoration: underline; }
+.photo-preview-close:focus-visible, .photo-preview-link:focus-visible { outline: 3px solid #93c5fd; outline-offset: 2px; }
+
 .community-photo-note,
 .community-photo-empty {
   min-height: 125px;
