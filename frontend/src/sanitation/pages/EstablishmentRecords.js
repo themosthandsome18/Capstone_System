@@ -56,6 +56,8 @@ import {
   submitNewEstablishment,
   toApiValues,
   validatePayload,
+  isReinstatement,
+  reinstatementError,
 } from "../utils/establishmentForm";
 
 // Kept exported from this page for existing importers and tests.
@@ -506,7 +508,8 @@ function EstablishmentRecords() {
     }
 
     const values = toApiValues(form);
-    const validationError = validatePayload(values, editingEstablishment);
+    const validationError = validatePayload(values, editingEstablishment)
+      || reinstatementError(form, editingEstablishment);
 
     if (validationError) {
       setFormError(validationError);
@@ -521,6 +524,10 @@ function EstablishmentRecords() {
       // Nothing was changed, so there is nothing to save.
       closeModal();
       return;
+    }
+
+    if (changes && isReinstatement(editingEstablishment, values.permit_status)) {
+      changes.reinstatement_reason = form.reinstatement_reason.trim();
     }
 
     if (changes && ("latitude" in changes || "longitude" in changes)) {

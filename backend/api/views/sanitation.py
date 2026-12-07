@@ -215,6 +215,7 @@ def sanitation_establishment_detail(request, establishment_id):
             establishment,
             data=request.data,
             partial=request.method == "PATCH",
+            context={"actor": request.user},
         )
         serializer.is_valid(raise_exception=True)
         establishment = serializer.save()

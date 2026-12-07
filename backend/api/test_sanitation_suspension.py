@@ -158,7 +158,10 @@ class SuspensionProtectionTests(IssuanceFixture, TestCase):
                     before = SanitaryEstablishment.objects.values().get(pk=self.record.pk)
                     response = getattr(self.client, method)(detail, {**base, "permit_status": status}, format="json")
                     self.assertEqual(response.status_code, 400)
-                    self.assertIn("permit_status", response.data)
+                    # No reason is sent. The fixture is not in Good Standing, and No Permit is
+                    # never a target (lifting itself: test_sanitation_reinstatement).
+                    self.assertEqual(response.data["code"],
+                                     "reinstatement_status" if status == "no_permit" else "not_good_standing")
                     self.assertEqual(SanitaryEstablishment.objects.values().get(pk=self.record.pk), before)
             response = getattr(self.client, method)(detail, {**base, "remarks": "Legitimate edit"}, format="json")
             self.assertEqual(response.status_code, 200, response.data)
@@ -217,7 +220,7 @@ class SuspensionAdminTests(IssuanceFixture, TestCase):
                    "compliance_status": "violation", "permit_status": "active", "_save": "Save"}
         response = self.client.post(url, payload)
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Reinstatement is unavailable")
+        self.assertContains(response, "Lift a suspension from Establishment Records")
         self.record.refresh_from_db()
         self.assertEqual(self.record.permit_status, "suspended")
         payload.pop("permit_status")

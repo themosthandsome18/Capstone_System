@@ -208,7 +208,7 @@ class SanitaryEstablishmentAdminForm(forms.ModelForm):
                         and "permit_status" in self.data
                         and self.data["permit_status"] != "suspended"):
                     raise forms.ValidationError(
-                        "Reinstatement is unavailable for enforcement-suspended permits."
+                        "Lift a suspension from Establishment Records in the web app, with a reason."
                     )
         return cleaned
 

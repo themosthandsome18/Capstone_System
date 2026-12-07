@@ -143,7 +143,7 @@ function PermitMonitoring() {
     const nextLabel = enforcementStages[config.next].label;
     const confirmed = window.confirm(
       `${row.business_name}\nCurrent enforcement stage: ${config.label}\nIssue: ${nextLabel}?` +
-      (config.next === "suspension" ? "\nThis also suspends the permit. Reinstatement is unavailable." : "")
+      (config.next === "suspension" ? "\nThis also suspends the permit. Lifting it needs a passing re-inspection and a reason." : "")
     );
     if (!confirmed) {
       issuingRef.current = false;
@@ -489,6 +489,7 @@ function PermitMonitoring() {
                           <small>Next: {enforcementStages[enforcementConfig(row).next].label}</small>
                           <div className="enforcement-buttons">
                             <button type="button" disabled={issuing || refreshRequired}
+                              className={`enforcement-issue${enforcementConfig(row).next === "suspension" ? " is-suspension" : ""}`}
                               aria-label={`Issue ${enforcementStages[enforcementConfig(row).next].label} for ${row.business_name}`}
                               onClick={(event) => { event.stopPropagation(); issueStage(row); }}>
                               Issue {enforcementStages[enforcementConfig(row).next].label}
