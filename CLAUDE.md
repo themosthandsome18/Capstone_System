@@ -895,3 +895,15 @@ the 255-character ActivityLog label). Archived 409, stale stage 409. The stage r
 and the permit status is never changed. One ActivityLog row (`new_stage` "complied") and a staff notice; the establishment
 is not told. Web: Permit Monitoring button and dialog. Tests: `api.test_sanitation_enforcement_complied`,
 `PermitMonitoring.complied.test.js`.
+
+
+## Reinstatement: lifting a Suspension from the establishment edit (2026-12-07; no migration)
+
+An edit (PATCH/PUT `/api/sanitation/establishments/<id>/`) that changes a suspended establishment's `permit_status` to
+`active`, `renewal_due` ("Active - Renewal Due") or `conditional` lifts the Suspension when it carries
+`reinstatement_reason` (required, at most 150 characters) and `compliance_status` is `good_standing`
+(`services/enforcement.reinstate_suspension`). The stage returns to blank (next issuance is Warning), with one ActivityLog
+row (`action` "reinstated") and a staff notice. Any other target status, or a missing reason or Good Standing, is a 400 and
+nothing is saved; archived 409. Direct writes of `enforcement_stage` stay refused, and the model `save()` backstop and
+Django admin still block plain writes that would un-suspend. In Permit Monitoring the "Issue ..." actions are real
+outlined buttons. Tests: `api.test_sanitation_reinstatement`, `EstablishmentRecords.reinstatement.test.js`.

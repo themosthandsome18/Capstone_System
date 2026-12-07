@@ -224,3 +224,31 @@ test("existing permit, compliance, renewal indicators, filters and row navigatio
   fireEvent.click(row);
   expect(mockNavigate).toHaveBeenCalledWith("/sanitation/establishments?search=Synthetic%20cafe");
 });
+
+test.each(stageCases.slice(0, 5))("%s: the Issue action is a real outlined button", (stage, label, color, next, nextLabel) => {
+  mockCtx.establishments = [record(stage)];
+  render(<PermitMonitoring />);
+  const button = action(nextLabel);
+  expect(button.tagName).toBe("BUTTON");
+  expect(button).toHaveAttribute("type", "button");
+  expect(button).toHaveClass("enforcement-issue");
+  expect(button.classList.contains("is-suspension")).toBe(next === "suspension");
+});
+
+test("the stylesheet gives the Issue button a border, pointer, hover and focus ring", () => {
+  const css = fs.readFileSync(path.join(__dirname, "../Sanitation_index.css"), "utf8");
+  expect(css).toMatch(/button\.enforcement-issue[^{]*\{[^}]*border:\s*1px solid/);
+  expect(css).toMatch(/button\.enforcement-issue\.is-suspension\s*\{[^}]*#b91c1c/);
+  expect(css).toMatch(/button\.enforcement-issue:hover:not\(:disabled\)/);
+  expect(css).toMatch(/button\.enforcement-issue:focus-visible[^{]*\{[^}]*outline:/);
+  expect(css).toMatch(/\.enforcement-action button\s*\{[^}]*cursor:\s*pointer/);
+});
+
+test("the Suspension confirmation no longer says reinstatement is unavailable", () => {
+  window.confirm.mockReturnValue(false);
+  mockCtx.establishments = [record("nov_3")];
+  render(<PermitMonitoring />);
+  fireEvent.click(action("Suspension"));
+  expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining(
+    "This also suspends the permit. Lifting it needs a passing re-inspection and a reason."));
+});

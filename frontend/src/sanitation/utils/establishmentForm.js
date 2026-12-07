@@ -99,6 +99,24 @@ export const permitStatusOptions = [
   { value: "no_permit", label: "No Permit" },
 ];
 
+// Lifting a Suspension from the edit form (the server enforces the same rules).
+const REINSTATEMENT_STATUSES = ["active", "renewal_due", "conditional"];
+export const REINSTATEMENT_REASON_MAX = 150;
+export const REINSPECTION_NEEDED_MESSAGE = "Needs a passing re-inspection first.";
+
+export function isReinstatement(establishment, permitStatus) {
+  return establishment?.enforcement_stage === "suspension"
+    && permitStatus !== establishment.permit_status
+    && REINSTATEMENT_STATUSES.includes(permitStatus);
+}
+
+export function reinstatementError(form, establishment) {
+  if (!isReinstatement(establishment, form.permit_status)) return "";
+  if (establishment.compliance_status !== "good_standing") return REINSPECTION_NEEDED_MESSAGE;
+  if (!trimmedText(form.reinstatement_reason)) return "Enter a reason for reinstatement.";
+  return "";
+}
+
 /**
  * Registering an establishment does not issue a sanitary permit, so a new
  * record starts with no permit on record rather than an invented permit

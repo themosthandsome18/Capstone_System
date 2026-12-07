@@ -4370,9 +4370,20 @@
 .enforcement-action { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 8px; }
 .enforcement-action button { max-width: 100%; padding: 6px 10px; white-space: normal; cursor: pointer; }
 .enforcement-action button:disabled { cursor: wait; opacity: 0.6; }
-.enforcement-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.enforcement-action button.enforcement-complied { display: inline-flex; align-items: center; gap: 5px; border: 1px solid #0f6b42; border-radius: 6px; background: #ffffff; color: #0f6b42; font-weight: 700; }
+.enforcement-buttons { display: flex; flex-direction: column; align-items: stretch; gap: 6px; max-width: 100%; }
+.enforcement-action button.enforcement-issue,
+.enforcement-action button.enforcement-complied { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 34px; padding: 6px 12px; border: 1px solid #475569; border-radius: 6px; background: #ffffff; color: #1e293b; font-weight: 700; line-height: 1.35; }
+.enforcement-action button.enforcement-issue.is-suspension { border-color: #b91c1c; color: #b91c1c; }
+.enforcement-action button.enforcement-complied { border-color: #0f6b42; color: #0f6b42; }
 .enforcement-action button.enforcement-complied.is-muted { border-color: #cbd5e1; color: #64748b; background: #f8fafc; }
+.enforcement-action button.enforcement-issue:hover:not(:disabled) { background: #f1f5f9; }
+.enforcement-action button.enforcement-issue.is-suspension:hover:not(:disabled) { background: #fef2f2; }
+.enforcement-action button.enforcement-complied:not(.is-muted):hover:not(:disabled) { background: #ecfdf5; }
+.enforcement-action button.enforcement-issue:focus-visible,
+.enforcement-action button.enforcement-complied:focus-visible { outline: 3px solid #2563eb; outline-offset: 2px; }
+.reinstatement-blocked { display: block; margin-top: 4px; color: #b45309; font-weight: 600; }
+.reinstatement-field textarea { width: 100%; box-sizing: border-box; border: 1px solid #cbd5e1; border-radius: 8px; padding: 10px; font: inherit; resize: vertical; }
+.reinstatement-field small { display: block; margin-top: 4px; color: #64748b; }
 .enforcement-complied-dialog { max-width: 520px; }
 .enforcement-complied-dialog h3 { color: #111827; font-size: 20px; font-weight: 800; margin: 0 0 10px; }
 .enforcement-complied-dialog p { color: #374151; line-height: 1.5; }

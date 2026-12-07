@@ -332,6 +332,16 @@ def _enforcement_complied(establishment, stage=""):
     )
 
 
+def _suspension_lifted(establishment):
+    return dict(
+        title="Suspension lifted",
+        message=(f"{establishment.business_name}: the Suspension was lifted. "
+                 f"Permit status: {establishment.get_permit_status_display()}."),
+        related_model="SanitaryEnforcementStage", related_object_id=establishment.pk,
+        action_url=_establishment_url(establishment.pk),
+    )
+
+
 def _staff(title, text):
     def build(user, **_details):
         return dict(title=title, message=text(user), related_model="StaffAccount", related_object_id=user.pk,
@@ -422,6 +432,7 @@ EVENT_POLICY = {
     "inspection_assigned": (assigned_inspector_recipients, _inspection_assigned),
     "enforcement_stage_changed": (MANAGEMENT, _enforcement_stage),
     "enforcement_stage_complied": (MANAGEMENT, _enforcement_complied),
+    "suspension_lifted": (MANAGEMENT, _suspension_lifted),
     "staff_account_created": (ACCOUNT_ADMINS, _staff(
         "Staff account created", lambda user: f"{_account_label(user)} was created as {_account_type_name(user)}.")),
     "staff_account_type_changed": (ACCOUNT_ADMINS, _staff(

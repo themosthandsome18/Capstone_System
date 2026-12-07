@@ -24,6 +24,7 @@ from .services.inspection_rules import (
 )
 from .services.upload import absolute_media_url, relative_media_url
 from .services.establishment_archive import ensure_not_archived
+from .services.enforcement import reinstate_suspension
 from .location_serializers import SanitationLocationSerializer
 from .models import (
     ActivityLog,
@@ -779,6 +780,10 @@ class SanitaryEstablishmentSerializer(SanitationLocationSerializer):
     open_complaints = serializers.SerializerMethodField()
     # Archive (read-only here; written only by the archive / unarchive endpoints).
     archived_by_name = serializers.SerializerMethodField()
+    # Only used when an edit lifts a Suspension; recorded in the Activity Log, never stored here.
+    reinstatement_reason = serializers.CharField(
+        write_only=True, required=False, allow_blank=True, max_length=ENFORCEMENT_COMPLIANCE_NOTE_MAX,
+    )
 
     class Meta:
         model = SanitaryEstablishment
@@ -805,6 +810,7 @@ class SanitaryEstablishmentSerializer(SanitationLocationSerializer):
             "permit_status_label",
             "enforcement_stage",
             "enforcement_stage_label",
+            "reinstatement_reason",
             "latitude",
             "longitude",
             "coordinates",
@@ -843,9 +849,14 @@ class SanitaryEstablishmentSerializer(SanitationLocationSerializer):
             })
         return super().to_internal_value(data)
 
+    def create(self, validated_data):
+        validated_data.pop("reinstatement_reason", None)
+        return super().create(validated_data)
+
     def update(self, instance, validated_data):
         # Validate against the locked row, including when issuance completed
         # after the endpoint first loaded this establishment.
+        reason = validated_data.pop("reinstatement_reason", "")
         using = instance._state.db
         with transaction.atomic(using=using):
             current = SanitaryEstablishment.objects.using(using).select_for_update().get(pk=instance.pk)
@@ -853,9 +864,9 @@ class SanitaryEstablishmentSerializer(SanitationLocationSerializer):
             if (current.enforcement_stage == "suspension"
                     and "permit_status" in validated_data
                     and validated_data["permit_status"] != "suspended"):
-                raise serializers.ValidationError({
-                    "permit_status": "Reinstatement is unavailable for enforcement-suspended permits.",
-                })
+                # Any refusal here rejects the whole save.
+                reinstate_suspension(current, self.context.get("actor"),
+                                     validated_data["permit_status"], reason)
             return super().update(current, validated_data)
 
     def get_archived_by_name(self, obj):

@@ -1,5 +1,5 @@
 // Register New / Edit Establishment form (moved unchanged from pages/EstablishmentRecords.js).
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { FiAlertTriangle, FiX } from "react-icons/fi";
 import LocationPicker from "../../shared/LocationPicker";
 import RecordedLocation from "./RecordedLocation";
@@ -13,6 +13,9 @@ import {
   generatePermitNumber,
   permitStatusOptions,
   statusOptions,
+  isReinstatement,
+  REINSTATEMENT_REASON_MAX,
+  REINSPECTION_NEEDED_MESSAGE,
 } from "../utils/establishmentForm";
 
 /**
@@ -60,6 +63,13 @@ export default function RegisterEstablishmentModal({
   notice = null, // optional extra content under the intro (e.g. Tourism reference); none by default
 }) {
   const modalRef = useRef(null);
+  // The error line sits at the bottom of the scrolling form, below a pinned Save button, so
+  // bring it into view after each save attempt that leaves one.
+  const errorRef = useRef(null);
+  const [attempts, setAttempts] = useState(0);
+  useEffect(() => {
+    if (formError) errorRef.current?.scrollIntoView?.({ block: "center" });
+  }, [formError, attempts]);
   useEffect(() => {
     const previousFocus = document.activeElement;
     modalRef.current?.querySelector("input")?.focus();
@@ -82,6 +92,8 @@ export default function RegisterEstablishmentModal({
     }
   }
   const isEditing = Boolean(editingEstablishment);
+  const reinstating = isReinstatement(editingEstablishment, form.permit_status);
+  const needsReinspection = reinstating && editingEstablishment.compliance_status !== "good_standing";
   const { groups, unmapped } = groupBusinessTypesByCategory(businessTypes);
 
   // "No Permit" is hidden while a permit is held, unless the record already
@@ -97,7 +109,7 @@ export default function RegisterEstablishmentModal({
 
   return (
     <div className="establishment-modal-backdrop">
-      <form ref={modalRef} onKeyDown={handleModalKeyDown} className="establishment-modal registration-form" onSubmit={onSubmit} role="dialog" aria-modal="true" aria-labelledby="registration-title" aria-describedby="registration-intro" aria-busy={saving}>
+      <form ref={modalRef} onKeyDown={handleModalKeyDown} className="establishment-modal registration-form" onSubmit={(event) => { setAttempts((count) => count + 1); onSubmit(event); }} role="dialog" aria-modal="true" aria-labelledby="registration-title" aria-describedby="registration-intro" aria-busy={saving}>
         <button type="button" className="modal-close-btn" onClick={onClose} disabled={saving} aria-label="Close establishment form">
           <FiX />
         </button>
@@ -311,6 +323,8 @@ export default function RegisterEstablishmentModal({
                 <select
                   value={form.permit_status}
                   disabled={!form.has_permit}
+                  aria-label="Permit Status"
+                  aria-describedby={needsReinspection ? "reinstatement-blocked" : undefined}
                   onChange={(event) => onChange("permit_status", event.target.value)}
                 >
                   {selectableStatuses(permitStatusOptions, form.permit_status).map(
@@ -321,8 +335,32 @@ export default function RegisterEstablishmentModal({
                     )
                   )}
                 </select>
+                {needsReinspection ? (
+                  <small id="reinstatement-blocked" className="reinstatement-blocked">
+                    {REINSPECTION_NEEDED_MESSAGE}
+                  </small>
+                ) : null}
               </label>
             </div>
+
+            {reinstating ? (
+              <div className="modal-field full reinstatement-field">
+                <label htmlFor="reinstatement-reason">Reason for reinstatement</label>
+                <textarea
+                  id="reinstatement-reason"
+                  rows={3}
+                  aria-required="true"
+                  maxLength={REINSTATEMENT_REASON_MAX}
+                  value={form.reinstatement_reason || ""}
+                  aria-describedby="reinstatement-help"
+                  onChange={(event) => onChange("reinstatement_reason", event.target.value)}
+                />
+                <small id="reinstatement-help">
+                  This lifts the Suspension. The enforcement stage returns to Not recorded and the
+                  reason is saved in the Activity Log.
+                </small>
+              </div>
+            ) : null}
 
             <label className="modal-field full">
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
@@ -481,7 +519,7 @@ export default function RegisterEstablishmentModal({
         </section>
         </fieldset>
         {saving ? <p role="status" className="registration-saving">Saving establishment. Please wait...</p> : null}
-        {formError ? <p role="alert" className="sanitation-error-text">{formError}</p> : null}
+        {formError ? <p ref={errorRef} role="alert" className="sanitation-error-text">{formError}</p> : null}
 
         <div className="modal-actions">
           <button
