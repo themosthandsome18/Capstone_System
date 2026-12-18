@@ -123,3 +123,126 @@
   .household-page .household-right-tools { flex-wrap: wrap; }
   .household-page .activity-pager { flex-wrap: wrap; justify-content: center; }
 }
+
+/* High Risk Households by Barangay (all barangays): Needs Assistance as a share of each barangay's
+   households, highest first, with a thin Needs Assistance / For Compliance / Good Standing bar. */
+.hh-risk-share {
+  margin-top: 10px;
+  display: grid;
+  gap: 8px;
+}
+
+.hh-risk-share-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  font-size: 11.5px;
+  color: #4b5563;
+}
+
+.hh-risk-share-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.hh-risk-share-key i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+.hh-risk-share-key.needs-assistance i,
+.hh-risk-share-bar .needs-assistance { background: #ef4444; }
+.hh-risk-share-key.for-compliance i,
+.hh-risk-share-bar .for-compliance { background: #f59e0b; }
+.hh-risk-share-key.good-standing i,
+.hh-risk-share-bar .good-standing { background: #10b981; }
+
+/* R1b: the card keeps its fixed height; the rows (10 per page) and the no-survey block scroll
+   inside it and the pager sits at the bottom. */
+.household-chart-card:has(.hh-risk-share) {
+  display: flex;
+  flex-direction: column;
+}
+
+.hh-risk-share {
+  flex: 1;
+  min-height: 0;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+
+.hh-risk-share-scroll {
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 8px;
+  display: grid;
+  gap: 10px;
+  align-content: start;
+}
+
+.hh-risk-share-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 9px;
+}
+
+@media print {
+  .household-chart-card:has(.hh-risk-share) { height: auto; overflow: visible; }
+  .hh-risk-share-scroll { overflow: visible; }
+}
+
+.hh-risk-share-row {
+  display: grid;
+  gap: 4px;
+}
+
+.hh-risk-share-line {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 12.5px;
+  color: #374151;
+}
+
+.hh-risk-share-line span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hh-risk-share-line strong {
+  flex: none;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #111;
+}
+
+.hh-risk-share-bar {
+  display: flex;
+  height: 7px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: #eef2f0;
+}
+
+.hh-risk-share-bar span {
+  height: 100%;
+}
+
+/* Priority Area badge: it now also shows the share ("60% · 6 of 10"), so let it grow instead of
+   overflowing its fixed box on narrow screens. */
+.household-chart-title .risk-badge {
+  flex: none;
+  height: auto;
+  min-height: 58px;
+  margin-left: 12px;
+}
+
+.household-chart-title .risk-badge strong {
+  overflow-wrap: anywhere;
+}

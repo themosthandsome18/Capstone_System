@@ -25,6 +25,18 @@ import { datedCsvFilename, exportCsv } from "../../shared/csvExport";
 import { useSanitationData } from "../context/SanitationDataContext";
 import HouseholdFrontPhoto from "../components/HouseholdFrontPhoto";
 import { ActivityPager } from "../../shared/pages/ActivityLogsPage";
+import {
+  BarangayPager,
+  NoSurveyBarangays,
+  OFF_PAGE_CLASS,
+  useBarangayPage,
+} from "../components/BarangayListControls";
+import {
+  STATUS_SEGMENTS,
+  countStatusesByBarangay,
+  needsAssistanceLabel,
+  rankBarangaysByNeedsAssistance,
+} from "../utils/householdRiskShare";
 import "./HouseholdRecords.css";
 
 export const OFFICIAL_MAUBAN_BARANGAYS = [
@@ -445,33 +457,16 @@ function HouseholdRecords() {
     };
   }, [barangayFilter, householdDashboardData, barangayRecords]);
 
-  const riskByBarangay = useMemo(() => {
-    if (barangayFilter !== "all") {
-      const atRisk = barangayRecords.filter(
-        (item) => item.status === "violation"
-      ).length;
-      const forCompletion = barangayRecords.filter(
-        (item) => item.status === "for_completion"
-      ).length;
-      const goodStanding = barangayRecords.filter(
-        (item) => item.status === "good_standing"
-      ).length;
-      return [
-        {
-          barangay: barangayFilter,
-          total: barangayRecords.length,
-          atRisk,
-          forCompletion,
-          goodStanding,
-        },
-      ];
-    }
-    let globalRisk = householdDashboardData?.riskByBarangay || [];
-    // Filter out barangays with 0 risk and sort descending
-    return globalRisk
-      .filter((item) => item.atRisk > 0)
-      .sort((a, b) => b.atRisk - a.atRisk);
-  }, [householdDashboardData, barangayFilter, barangayRecords]);
+  // All barangays: Needs Assistance as a share of each barangay's own surveyed households,
+  // highest first, then the barangays with no survey yet (see utils/householdRiskShare.js).
+  // Counted from the loaded records (kept current after a save); the server's per-barangay
+  // counts are used only while no record is loaded, like the summary above.
+  const riskShareByBarangay = useMemo(() => {
+    const counts = householdRecords.length
+      ? countStatusesByBarangay(householdRecords)
+      : householdDashboardData?.riskByBarangay || [];
+    return rankBarangaysByNeedsAssistance(counts, barangayOptions.filter((name) => name !== "all"));
+  }, [householdRecords, householdDashboardData, barangayOptions]);
 
   const toiletDistribution = useMemo(() => {
     let waterSealed = 0;
@@ -572,20 +567,10 @@ function HouseholdRecords() {
     };
   }, [barangayRecords]);
 
-  const highestRiskBarangay = useMemo(() => {
-    const rowsWithRisk = riskByBarangay.filter((item) => item.atRisk > 0);
-
-    if (!rowsWithRisk.length) {
-      return null;
-    }
-
-    return [...rowsWithRisk].sort((a, b) => b.atRisk - a.atRisk)[0];
-  }, [riskByBarangay]);
-
-  const maxRiskValue = Math.max(
-    ...riskByBarangay.map((item) => item.atRisk || 0),
-    1
-  );
+  // Priority Area: the top-ranked barangay, out of its own households (never the municipal total).
+  const highestRiskBarangay = riskShareByBarangay.surveyed[0]?.atRisk > 0
+    ? riskShareByBarangay.surveyed[0]
+    : null;
 
   const maxToiletValue = Math.max(
     toiletDistribution.waterSealed || 0,
@@ -1003,7 +988,7 @@ function HouseholdRecords() {
           <div className="household-chart-title">
             <div>
               <h3>High Risk Households {barangayFilter !== "all" ? `(Brgy. ${barangayFilter})` : "by Barangay"}</h3>
-              <p>{barangayFilter !== "all" ? `Brgy. ${barangayFilter} - status and risk indicators` : "Across all barangays - Needs Assistance status"}</p>
+              <p>{barangayFilter !== "all" ? `Brgy. ${barangayFilter} - status and risk indicators` : "Share of each barangay's surveyed households needing assistance, highest first"}</p>
             </div>
 
             {barangayFilter === "all" && highestRiskBarangay ? (
@@ -1011,7 +996,7 @@ function HouseholdRecords() {
                 <span>Priority Area</span>
                 <strong>Brgy. {highestRiskBarangay.barangay}</strong>
                 <small>
-                  {highestRiskBarangay.atRisk} of {summary.totalHouseholds || 0}
+                  {highestRiskBarangay.percent.needsAssistance}% · {highestRiskBarangay.atRisk} of {highestRiskBarangay.total}
                 </small>
               </div>
             ) : null}
@@ -1020,34 +1005,8 @@ function HouseholdRecords() {
           {barangayFilter !== "all" ? (
             <HouseholdBarangayBreakdown barangay={barangayFilter} breakdown={barangayBreakdown} />
           ) : (
-          <div className="risk-bar-list">
-            {riskByBarangay.length ? (
-              riskByBarangay.map((item) => (
-                <div className="risk-row" key={item.barangay}>
-                  <span>{item.barangay}</span>
-
-                  <div className="risk-track">
-                    <b
-                      className={item.atRisk > 0 ? "red" : ""}
-                      style={{
-                        width:
-                          item.atRisk > 0
-                            ? `${Math.max(
-                                8,
-                                Math.round((item.atRisk / maxRiskValue) * 100)
-                              )}%`
-                            : "0%",
-                      }}
-                    />
-                  </div>
-
-                  <strong>{item.atRisk}</strong>
-                </div>
-              ))
-            ) : (
-              <p className="household-empty-text">No barangay risk data found.</p>
-            )}
-          </div>
+            <HouseholdRiskShareList ranked={riskShareByBarangay} resetKey={barangayFilter}
+              onSelectBarangay={setBarangayFilter} />
           )}
         </section>
 
@@ -1641,6 +1600,57 @@ function HouseholdStatusPreview({ form }) {
           <span className="hh-status-preview-empty">—</span>
         )}
       </div>
+    </div>
+  );
+}
+
+// All barangays: one row per barangay with its Needs Assistance share and a thin bar split into
+// Needs Assistance / For Compliance / Good Standing (exact widths), 10 per page, then one
+// collapsed block for the barangays with no survey yet (R1b). Print shows every row.
+function HouseholdRiskShareList({ ranked, resetKey, onSelectBarangay }) {
+  const { surveyed, noSurvey } = ranked;
+  const pager = useBarangayPage(surveyed.length, resetKey);
+  if (!surveyed.length && !noSurvey.length) {
+    return <p className="household-empty-text">No barangay risk data found.</p>;
+  }
+  return (
+    <div className="hh-risk-share">
+      <div className="hh-risk-share-legend" data-legend>
+        {STATUS_SEGMENTS.map((segment) => (
+          <span key={segment.key} className={`hh-risk-share-key ${segment.tone}`}>
+            <i aria-hidden="true" />
+            <span>{segment.label}</span>
+          </span>
+        ))}
+      </div>
+      <div className="hh-risk-share-scroll">
+      {surveyed.length ? (
+      <ol className="hh-risk-share-list" aria-label="High risk households by barangay">
+        {surveyed.map((row, index) => (
+          <li className={`hh-risk-share-row${pager.isOnPage(index) ? "" : ` ${OFF_PAGE_CLASS}`}`}
+            key={row.barangay}>
+            <div className="hh-risk-share-line">
+              <span data-barangay-name>{row.barangay}</span>
+              <strong>{needsAssistanceLabel(row)}</strong>
+            </div>
+            <div className="hh-risk-share-bar" role="img"
+              aria-label={STATUS_SEGMENTS.map((segment) =>
+                `${segment.label} ${row.percent[segment.key]}%`).join(", ")}>
+              {STATUS_SEGMENTS.map((segment) => (
+                <span key={segment.key} data-segment={segment.tone} className={segment.tone}
+                  style={{ width: `${row.width[segment.key]}%` }}
+                  title={`${segment.label}: ${row.percent[segment.key]}% (${row[segment.count] || 0} of ${row.total})`} />
+              ))}
+            </div>
+          </li>
+        ))}
+      </ol>
+      ) : (
+        <p className="household-empty-text">No surveyed barangay yet.</p>
+      )}
+      <NoSurveyBarangays names={noSurvey} onSelect={onSelectBarangay} />
+      </div>
+      <BarangayPager pager={pager} label="High risk barangay" />
     </div>
   );
 }

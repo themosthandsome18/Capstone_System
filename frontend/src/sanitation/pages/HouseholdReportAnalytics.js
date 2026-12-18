@@ -22,7 +22,22 @@ import { useSanitationData } from "../context/SanitationDataContext";
 import SanitaryVisualAnswer from "../components/SanitaryVisualAnswer";
 import PageLoader from "../../shared/PageLoader";
 import { buildBarangayHouseholdAnswers } from "./householdReportAnswers";
+import {
+  STATUS_SEGMENTS,
+  rankBarangaysByNeedsAssistance,
+} from "../utils/householdRiskShare";
+import {
+  BarangayPager,
+  NoSurveyBarangays,
+  OFF_PAGE_CLASS,
+  useBarangayPage,
+} from "../components/BarangayListControls";
+import { prepareChartsForPrint, restoreChartsAfterPrint } from "../utils/householdReportPrint";
 import "./HouseholdReportAnalytics.css";
+
+// Barangays plotted in "Households per Barangay" (highest Needs Assistance share first); the
+// breakdown table below lists every barangay.
+const CHART_BARANGAY_LIMIT = 8;
 
 ChartJS.register(
   CategoryScale,
@@ -108,6 +123,8 @@ function HouseholdReportContent({ data, selectedBarangay, setSelectedBarangay })
     reportData,
     refreshReportData,
   } = data;
+  // Breakdown table order; the default is the highest Needs Assistance share first.
+  const [tableSort, setTableSort] = useState("needs_assistance");
 
   useEffect(() => {
     if (!reportData && refreshReportData) {
@@ -115,22 +132,18 @@ function HouseholdReportContent({ data, selectedBarangay, setSelectedBarangay })
     }
   }, [reportData, refreshReportData]);
 
+  // Redraw every chart at its printed card size before printing, and at its screen size afterwards
+  // (see utils/householdReportPrint.js).
   useEffect(() => {
-    const prepareCharts = () => {
-      document.querySelectorAll(".household-report-page canvas").forEach((canvas) => {
-        const chart = ChartJS.getChart(canvas);
-        if (chart) {
-          chart.stop();
-          chart.resize();
-          chart.update("none");
-        }
-      });
-    };
-    window.addEventListener("beforeprint", prepareCharts);
-    window.addEventListener("afterprint", prepareCharts);
+    const report = () => document.querySelector(".household-report-page");
+    const getChart = (canvas) => ChartJS.getChart(canvas);
+    const beforePrint = () => prepareChartsForPrint(report(), getChart);
+    const afterPrint = () => restoreChartsAfterPrint(report(), getChart);
+    window.addEventListener("beforeprint", beforePrint);
+    window.addEventListener("afterprint", afterPrint);
     return () => {
-      window.removeEventListener("beforeprint", prepareCharts);
-      window.removeEventListener("afterprint", prepareCharts);
+      window.removeEventListener("beforeprint", beforePrint);
+      window.removeEventListener("afterprint", afterPrint);
     };
   }, []);
 
@@ -185,51 +198,35 @@ function HouseholdReportContent({ data, selectedBarangay, setSelectedBarangay })
     [activeRecords]
   );
 
-  const topBarangaysForChart = useMemo(() => {
-    const list = [...barangayData].filter((b) => (b.totalHouseholds || 0) > 0);
-    if (list.length === 0) return barangayData.slice(0, 8);
-    return list
-      .sort((a, b) => (b.totalHouseholds || 0) - (a.totalHouseholds || 0))
-      .slice(0, 8);
-  }, [barangayData]);
+  // Needs Assistance as a share of each barangay's own households, highest first (ties: more
+  // Needs Assistance households, then name), then the barangays with no survey yet.
+  const rankedBarangays = useMemo(
+    () => rankBarangaysByNeedsAssistance(
+      barangayData.map((b) => ({ ...b, total: b.totalHouseholds })),
+      selectedBarangay === "all" ? barangays.map((b) => b?.name || b) : []
+    ),
+    [barangayData, barangays, selectedBarangay]
+  );
 
+  const topBarangaysForChart = useMemo(
+    () => rankedBarangays.surveyed.slice(0, CHART_BARANGAY_LIMIT),
+    [rankedBarangays]
+  );
+
+  // 100% stacked: each bar is one barangay's households split by status (exact shares).
   const barangayBarChartData = useMemo(() => {
     return {
       labels: topBarangaysForChart.map((b) => b.barangay),
-      datasets: [
-        {
-          label: "Good Standing",
-          data: topBarangaysForChart.map((b) => b.goodStanding || 0),
-          backgroundColor: "#10b981",
-          borderRadius: 4,
-          maxBarThickness: 26,
-        },
-        {
-          label: "For Compliance",
-          data: topBarangaysForChart.map((b) => b.forCompletion || 0),
-          backgroundColor: "#f59e0b",
-          borderRadius: 4,
-          maxBarThickness: 26,
-        },
-        {
-          label: "Needs Assistance",
-          data: topBarangaysForChart.map((b) => b.atRisk || 0),
-          backgroundColor: "#ef4444",
-          borderRadius: 4,
-          maxBarThickness: 26,
-        },
-      ],
+      datasets: STATUS_SEGMENTS.map((segment) => ({
+        label: segment.label,
+        data: topBarangaysForChart.map((b) => b.width[segment.key]),
+        backgroundColor: segment.color,
+        maxBarThickness: 26,
+      })),
     };
   }, [topBarangaysForChart]);
 
   const barangayBarChartOptions = useMemo(() => {
-    const maxVal = Math.max(
-      ...topBarangaysForChart.map((b) =>
-        Math.max(b.goodStanding || 0, b.forCompletion || 0, b.atRisk || 0)
-      ),
-      5
-    );
-
     return {
       responsive: true,
       maintainAspectRatio: false,
@@ -254,12 +251,18 @@ function HouseholdReportContent({ data, selectedBarangay, setSelectedBarangay })
           titleFont: { size: 12, weight: "bold" },
           bodyFont: { size: 11.5 },
           callbacks: {
-            label: (ctx) => ` ${ctx.dataset.label}: ${ctx.parsed.y} households`,
+            label: (ctx) => {
+              const row = topBarangaysForChart[ctx.dataIndex];
+              const segment = STATUS_SEGMENTS[ctx.datasetIndex];
+              if (!row || !segment) return ` ${ctx.dataset.label}`;
+              return ` ${segment.label}: ${row.percent[segment.key]}% (${row[segment.count] || 0} of ${row.total} households)`;
+            },
           },
         },
       },
       scales: {
         x: {
+          stacked: true,
           grid: { display: false },
           ticks: {
             font: { size: 11.5, weight: "600" },
@@ -269,19 +272,32 @@ function HouseholdReportContent({ data, selectedBarangay, setSelectedBarangay })
           },
         },
         y: {
+          stacked: true,
           beginAtZero: true,
-          suggestedMax: Math.ceil(maxVal * 1.15),
+          max: 100,
           grid: { color: "#f1f5f9" },
           ticks: {
-            precision: 0,
             font: { size: 11 },
             color: "#64748b",
-            stepSize: 1,
+            stepSize: 25,
+            callback: (value) => `${value}%`,
           },
         },
       },
     };
   }, [topBarangaysForChart]);
+
+  const tableBarangays = useMemo(() => {
+    const surveyed = [...rankedBarangays.surveyed];
+    if (tableSort === "name") surveyed.sort((a, b) => a.barangay.localeCompare(b.barangay));
+    if (tableSort === "total") {
+      surveyed.sort((a, b) => b.total - a.total || a.barangay.localeCompare(b.barangay));
+    }
+    return { surveyed, noSurvey: rankedBarangays.noSurvey };
+  }, [rankedBarangays, tableSort]);
+
+  // 10 surveyed barangays per screen page; a new sort or barangay filter starts again at page 1.
+  const tablePager = useBarangayPage(tableBarangays.surveyed.length, `${tableSort}|${selectedBarangay}`);
 
   const wasteChartData = useMemo(() => {
     return {
@@ -633,7 +649,10 @@ function HouseholdReportContent({ data, selectedBarangay, setSelectedBarangay })
             <div className="household-report-card-header">
               <h3>Households per Barangay</h3>
               <small className="hh-chart-subtitle">
-                Comparative compliance and risk monitoring across top {topBarangaysForChart.length} barangays
+                Share of each barangay's households by status, highest Needs Assistance first
+                {rankedBarangays.surveyed.length > topBarangaysForChart.length
+                  ? ` (top ${topBarangaysForChart.length} of ${rankedBarangays.surveyed.length}; all in the table below)`
+                  : ""}
               </small>
             </div>
             <div className="hh-chart-container">
@@ -675,7 +694,7 @@ function HouseholdReportContent({ data, selectedBarangay, setSelectedBarangay })
       {/* ── Table Section: Municipal Infrastructure or Specific Barangay Household List ── */}
       {!isSpecificBarangay ? (
         <section className="infra-card">
-          <div className="infra-card-header">
+          <div className="infra-card-header hh-print-keep-with-next">
             <div className="infra-title">
               <FiMapPin />
               <div>
@@ -689,6 +708,16 @@ function HouseholdReportContent({ data, selectedBarangay, setSelectedBarangay })
               <span>Piped Water</span>
               <span>Proper Waste</span>
             </div>
+
+            <label className="hh-table-sort">
+              <span>Sort by</span>
+              <select aria-label="Sort barangays" value={tableSort}
+                onChange={(event) => setTableSort(event.target.value)}>
+                <option value="needs_assistance">Needs Assistance % (highest first)</option>
+                <option value="name">Barangay name</option>
+                <option value="total">Total households</option>
+              </select>
+            </label>
           </div>
 
           <div className="infra-table-container">
@@ -705,14 +734,15 @@ function HouseholdReportContent({ data, selectedBarangay, setSelectedBarangay })
               </thead>
 
               <tbody>
-                {barangayData.length ? (
-                  barangayData.map((item) => {
+                {tableBarangays.surveyed.length ? (
+                  tableBarangays.surveyed.map((item, index) => {
                     const toiletPercent = getPercent(item.safeToilet, item.totalHouseholds);
                     const waterPercent = getPercent(item.pipedWater, item.totalHouseholds);
                     const wastePercent = getPercent(item.properWaste, item.totalHouseholds);
 
                     return (
-                      <tr key={item.barangay}>
+                      <tr key={item.barangay}
+                        className={tablePager.isOnPage(index) ? undefined : OFF_PAGE_CLASS}>
                         <td>
                           <button
                             type="button"
@@ -786,7 +816,7 @@ function HouseholdReportContent({ data, selectedBarangay, setSelectedBarangay })
                               </span>
                               <span className="hh-chip hh-chip-risk" title="Needs Assistance">
                                 <span className="hh-chip-dot" />
-                                <strong>{item.atRisk}</strong> Assistance
+                                <strong>{item.atRisk}</strong> Assistance ({item.percent.needsAssistance}%)
                               </span>
                             </div>
                           </div>
@@ -804,11 +834,16 @@ function HouseholdReportContent({ data, selectedBarangay, setSelectedBarangay })
               </tbody>
             </table>
           </div>
+
+          <div className="hh-table-footer">
+            <BarangayPager pager={tablePager} label="Infrastructure barangay" />
+            <NoSurveyBarangays names={tableBarangays.noSurvey} onSelect={setSelectedBarangay} />
+          </div>
         </section>
       ) : (
         /* Specific Barangay Detailed Household Roster */
         <section className="infra-card">
-          <div className="infra-card-header">
+          <div className="infra-card-header hh-print-keep-with-next">
             <div className="infra-title">
               <FiUserCheck />
               <div>
@@ -875,23 +910,9 @@ function HouseholdReportContent({ data, selectedBarangay, setSelectedBarangay })
         </section>
       )}
 
-      {/* ── Official Sign-off block for Printouts ── */}
-      <div className="household-print-signatures">
-        <div className="signature-box">
-          <div className="sign-line" />
-          <strong>Sanitary Inspector / Encoder</strong>
-          <span>Municipal Health Office - Mauban</span>
-        </div>
-        <div className="signature-box">
-          <div className="sign-line" />
-          <strong>Dr. Municipal Health Officer</strong>
-          <span>Head of Municipal Health Services</span>
-        </div>
-      </div>
-
       {/* Insights Section */}
-      <div style={{ marginTop: "24px" }}>
-        <h3 style={{ margin: "0 0 16px", fontSize: "18px", fontWeight: "800", color: "#0f172a" }}>
+      <div className="household-insights-section" style={{ marginTop: "24px" }}>
+        <h3 className="hh-print-keep-with-next" style={{ margin: "0 0 16px", fontSize: "18px", fontWeight: "800", color: "#0f172a" }}>
           Household Insights &amp; Actionables
         </h3>
         <div className="household-insights-grid">
@@ -978,6 +999,20 @@ function HouseholdReportContent({ data, selectedBarangay, setSelectedBarangay })
             })}
         </div>
       </div>
+
+      {/* ── Official Sign-off block for Printouts (printed last, after the insights) ── */}
+      <div className="household-print-signatures">
+        <div className="signature-box">
+          <div className="sign-line" />
+          <strong>Sanitary Inspector / Encoder</strong>
+          <span>Municipal Health Office - Mauban</span>
+        </div>
+        <div className="signature-box">
+          <div className="sign-line" />
+          <strong>Dr. Municipal Health Officer</strong>
+          <span>Head of Municipal Health Services</span>
+        </div>
+      </div>
     </div>
   );
 }
@@ -1001,7 +1036,7 @@ function Progress({ color, value, percent }) {
       <div className="infra-progress">
         <span className={color} style={{ width: `${percent}%` }} />
       </div>
-      <strong>{value}</strong>
+      <strong className="infra-progress-value">{value}</strong>
     </div>
   );
 }
