@@ -32,6 +32,7 @@ import {
   OFF_PAGE_CLASS,
   useBarangayPage,
 } from "../components/BarangayListControls";
+import { prepareChartsForPrint, restoreChartsAfterPrint } from "../utils/householdReportPrint";
 import "./HouseholdReportAnalytics.css";
 
 // Barangays plotted in "Households per Barangay" (highest Needs Assistance share first); the
@@ -131,22 +132,18 @@ function HouseholdReportContent({ data, selectedBarangay, setSelectedBarangay })
     }
   }, [reportData, refreshReportData]);
 
+  // Redraw every chart at its printed card size before printing, and at its screen size afterwards
+  // (see utils/householdReportPrint.js).
   useEffect(() => {
-    const prepareCharts = () => {
-      document.querySelectorAll(".household-report-page canvas").forEach((canvas) => {
-        const chart = ChartJS.getChart(canvas);
-        if (chart) {
-          chart.stop();
-          chart.resize();
-          chart.update("none");
-        }
-      });
-    };
-    window.addEventListener("beforeprint", prepareCharts);
-    window.addEventListener("afterprint", prepareCharts);
+    const report = () => document.querySelector(".household-report-page");
+    const getChart = (canvas) => ChartJS.getChart(canvas);
+    const beforePrint = () => prepareChartsForPrint(report(), getChart);
+    const afterPrint = () => restoreChartsAfterPrint(report(), getChart);
+    window.addEventListener("beforeprint", beforePrint);
+    window.addEventListener("afterprint", afterPrint);
     return () => {
-      window.removeEventListener("beforeprint", prepareCharts);
-      window.removeEventListener("afterprint", prepareCharts);
+      window.removeEventListener("beforeprint", beforePrint);
+      window.removeEventListener("afterprint", afterPrint);
     };
   }, []);
 
@@ -697,7 +694,7 @@ function HouseholdReportContent({ data, selectedBarangay, setSelectedBarangay })
       {/* ── Table Section: Municipal Infrastructure or Specific Barangay Household List ── */}
       {!isSpecificBarangay ? (
         <section className="infra-card">
-          <div className="infra-card-header">
+          <div className="infra-card-header hh-print-keep-with-next">
             <div className="infra-title">
               <FiMapPin />
               <div>
@@ -846,7 +843,7 @@ function HouseholdReportContent({ data, selectedBarangay, setSelectedBarangay })
       ) : (
         /* Specific Barangay Detailed Household Roster */
         <section className="infra-card">
-          <div className="infra-card-header">
+          <div className="infra-card-header hh-print-keep-with-next">
             <div className="infra-title">
               <FiUserCheck />
               <div>
@@ -913,23 +910,9 @@ function HouseholdReportContent({ data, selectedBarangay, setSelectedBarangay })
         </section>
       )}
 
-      {/* ── Official Sign-off block for Printouts ── */}
-      <div className="household-print-signatures">
-        <div className="signature-box">
-          <div className="sign-line" />
-          <strong>Sanitary Inspector / Encoder</strong>
-          <span>Municipal Health Office - Mauban</span>
-        </div>
-        <div className="signature-box">
-          <div className="sign-line" />
-          <strong>Dr. Municipal Health Officer</strong>
-          <span>Head of Municipal Health Services</span>
-        </div>
-      </div>
-
       {/* Insights Section */}
-      <div style={{ marginTop: "24px" }}>
-        <h3 style={{ margin: "0 0 16px", fontSize: "18px", fontWeight: "800", color: "#0f172a" }}>
+      <div className="household-insights-section" style={{ marginTop: "24px" }}>
+        <h3 className="hh-print-keep-with-next" style={{ margin: "0 0 16px", fontSize: "18px", fontWeight: "800", color: "#0f172a" }}>
           Household Insights &amp; Actionables
         </h3>
         <div className="household-insights-grid">
@@ -1016,6 +999,20 @@ function HouseholdReportContent({ data, selectedBarangay, setSelectedBarangay })
             })}
         </div>
       </div>
+
+      {/* ── Official Sign-off block for Printouts (printed last, after the insights) ── */}
+      <div className="household-print-signatures">
+        <div className="signature-box">
+          <div className="sign-line" />
+          <strong>Sanitary Inspector / Encoder</strong>
+          <span>Municipal Health Office - Mauban</span>
+        </div>
+        <div className="signature-box">
+          <div className="sign-line" />
+          <strong>Dr. Municipal Health Officer</strong>
+          <span>Head of Municipal Health Services</span>
+        </div>
+      </div>
     </div>
   );
 }
@@ -1039,7 +1036,7 @@ function Progress({ color, value, percent }) {
       <div className="infra-progress">
         <span className={color} style={{ width: `${percent}%` }} />
       </div>
-      <strong>{value}</strong>
+      <strong className="infra-progress-value">{value}</strong>
     </div>
   );
 }

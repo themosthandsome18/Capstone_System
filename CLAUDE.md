@@ -61,6 +61,28 @@ finalized inspection's `finalized_at` is not null and is at or after the environ
 (nothing sensitive logged). Findings and follow-up instructions never reach the portal. The staff requirement-state
 endpoint carries no notes. Tests: `api.test_inspection_notes_visibility` (isolated checklist runner, real HTTP).
 
+## Household risk by barangay and report print layout (2026-12-18; frontend only)
+
+High-risk Households by Barangay = Needs Assistance (household status `violation`) as a percentage of THAT barangay's
+surveyed households; per-record risk_score/risk_level are unchanged. Helper: `frontend/src/sanitation/utils/householdRiskShare.js`
+(whole-percent labels, rounded independently so a row may sum to 99/101; bar widths and sorting use exact shares; sort:
+share desc, then count desc, then name). Household Records panel: one segmented bar per barangay (Needs Assistance / For
+Compliance / Good Standing), highest first; the Priority Area badge uses the barangay's own total. Report & Analytics: the
+"Households per Barangay" chart is 100% stacked, top 8 by Needs Assistance %; the breakdown table sorts by Needs
+Assistance % by default (Sort by control). Both lists show 10 surveyed barangays per page and fold barangays with no
+survey into one collapsible block (`frontend/src/sanitation/components/BarangayListControls.js`); print shows all rows and
+the no-survey names on one line. CSV export is unchanged.
+
+Household Report & Analytics print: named page `household-report` (A4 portrait, 12 mm margins, only this report). On
+`beforeprint` every chart is redrawn at its printed card width, at `afterprint` back to screen size
+(`frontend/src/sanitation/utils/householdReportPrint.js`; its constants must match the print block at the end of
+`HouseholdReportAnalytics.css`). Fixed table columns with nowrap values, header repeated on each page, rows, cards and
+heading-with-table never split, signatures last. Screen layout unchanged.
+
+Known, not fixed: `src/tourism/pages/BookingManagement.instant.test.js` fails intermittently on origin/main too (likely
+date-dependent); Priority Households lines start with ", " (shared `SanitaryVisualAnswer`); some household status pills
+("Needs Assistance", "For Compliance") print without colour.
+
 # Running the tests
 
 ## Backend (from `backend/`)
